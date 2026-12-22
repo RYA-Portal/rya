@@ -51,36 +51,55 @@ Then turn on two-step login in **My account**. Every other role is given out in 
 
 Email and mySailingResults are sent by Edge Functions that the database calls. Do this once.
 
-1. Set two secrets in a terminal, or in Supabase under **Edge Functions > Secrets**. Each is a long random value, such as the output of `openssl rand -hex 32`. Never put them in the Portal, in chat or in this repository.
-
-   ```sh
-   npx supabase secrets set CRON_SECRET=<random value> LINK_SECRET=<another random value>
-   ```
-
-   `LINK_SECRET` signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
-2. Tell the database where to call. Run this in the Supabase **SQL editor**:
+1. Run this in the Supabase **SQL editor**. It makes the secret the database uses to call the functions, saves the address to call, and shows the secret. Put your project's reference in the address first.
 
    ```sql
-   select vault.create_secret('<the same CRON_SECRET>', 'cron_secret');
    select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'functions_url');
+   select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'cron_secret');
+   select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret';
    ```
+2. In Supabase, open **Edge Functions > Secrets** and add two secrets. Never put them in the Portal, in chat or in this repository.
+   - `CRON_SECRET`: the value step 1 showed.
+   - `LINK_SECRET`: another long random value, at least 32 characters. It signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
+
+   To make a value:
+
+   ```sh
+   openssl rand -hex 32                                                  # Mac or Linux
+   [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')     # Windows PowerShell
+   ```
+
+To add secrets from a terminal instead, run `npx supabase login` and `npx supabase link --project-ref <project-ref>` once, then `npx supabase secrets set NAME=value`.
 
 The migrations add the schedules. They do nothing until both values are there.
 
 ## 5. Email
 
+The **Send from** address in the Portal decides how email goes out. A Gmail address goes through Gmail. Any other address goes through Resend, which needs a domain you own.
+
+### Gmail, for the pilot
+
+1. Turn on 2-Step Verification for the Google account, then make an [app password](https://myaccount.google.com/apppasswords). It gives access to the mailbox, so put it only in Supabase.
+2. In Supabase, open **Edge Functions > Secrets** and add `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`.
+3. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.gmail.com`, port `465`, the Gmail address as username and sender, and the same app password.
+4. In the Portal, open **ARYA > System > Email sending**, enter the same Gmail address, tick **Send emails** and save. Then choose **Send me a test**.
+
+Gmail allows about 500 emails a day. Everyone sees the address, replies go to it unless the club has its own contact address, and it keeps a copy of each Portal email. Bounces arrive in its inbox: the Portal does not learn about them, so **Sent** in the Email log does not mean delivered. To cut the Portal off, delete the app password in the Google account.
+
+### Resend, once there is a domain
+
 1. In [Resend](https://resend.com), add a domain or subdomain, such as `mail.example.org`, and add the DNS records it shows. Wait until it says **Verified**.
-2. Create an API key with **Sending access** only, then set it: `npx supabase secrets set RESEND_API_KEY=<key>`.
-3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Set its signing secret: `npx supabase secrets set RESEND_WEBHOOK_SECRET=<whsec_...>`.
+2. Create an API key with **Sending access** only, then add it in Supabase under **Edge Functions > Secrets** as `RESEND_API_KEY`.
+3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Add its signing secret, which starts with `whsec_`, in the same place as `RESEND_WEBHOOK_SECRET`.
 4. Leave open and click tracking off for the domain.
-5. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
-6. In the Portal, open **ARYA > System > Email sending**, enter the address, tick **Send emails** and save. Then choose **Send me a test**.
+5. **Sign-in emails:** change the SMTP settings to host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
+6. In the Portal, change **Send from** to an address at the domain, save, and send a test. Then update the privacy policy, which names the email service.
 
 Emails written before you turn it on stay in the log and are not sent. To stop all Portal email, untick **Send emails**. Sign-in emails carry on. The Resend free plan allows 100 emails a day, sign-in emails included. When it is used up, Portal emails wait for the next day.
 
 ## 6. mySailingResults
 
-1. Do section 4, then set the club's key in a terminal: `npx supabase secrets set MSR_API_KEY_SMMC=<the club's key>`.
+1. Do section 4, then add the club's key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_SMMC`.
 2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`. The queue is sent every 5 minutes.
 
 ## 7. Backups

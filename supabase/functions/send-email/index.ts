@@ -1,6 +1,7 @@
-// Sends the email log through Resend. Called every minute by a schedule while something waits, with x-cron-secret.
+// Sends the email log through Resend, or through Gmail when the Send from address is a Gmail one. Called every minute by a schedule while something waits, with x-cron-secret.
 // The database decides what to send (svc_email_claim) and what an answer means (svc_email_result).
 import { json, logFault, rpc } from "../_shared/api.ts";
+import { Gmail, isGmail } from "../_shared/gmail.ts";
 import { sign } from "../_shared/links.ts";
 
 type Mail = { id: string; key: string; from: string; site: string; org: string | null; reply_to: string | null; to: string; subject: string; body: string; kind: string; public_ticket: string | null; path: string };
@@ -29,13 +30,17 @@ async function build(m: Mail) {
 Deno.serve(async (req) => {
   const secret = Deno.env.get("CRON_SECRET");
   if (!secret || req.headers.get("x-cron-secret") !== secret) return json(401, { error: "unauthorised" });
-  const tally: Record<string, number> = {}, key = Deno.env.get("RESEND_API_KEY");
+  const tally: Record<string, number> = {}, key = Deno.env.get("RESEND_API_KEY"), gmail = new Gmail();
   try {
     let stop = false, misses = 0;
     for (const m of await rpc<Mail[]>("svc_email_claim", { p_limit: 20 })) {
       let http = -1, body: { id?: string; name?: string; message?: string } = {};
       if (!stop) {
-        if (!key) { http = 401; body = { message: "RESEND_API_KEY is not set" }; }
+        if (isGmail(m.from)) {
+          const a = await gmail.send(await build(m), `${m.key}@${new URL(m.site).hostname}`);
+          http = a.http; body = a;
+        }
+        else if (!key) { http = 401; body = { message: "RESEND_API_KEY is not set" }; }
         else {
           const mail = await build(m);
           try {
@@ -58,5 +63,5 @@ Deno.serve(async (req) => {
   } catch (err) {
     await logFault("integration", "EMAIL_SEND", err);
     return json(500, { error: "server", ...tally });
-  }
+  } finally { gmail.close(); }
 });
