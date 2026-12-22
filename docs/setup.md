@@ -51,11 +51,14 @@ Then turn on two-step login in **My account**. Every other role is given out in 
 
 Email and mySailingResults are sent by Edge Functions that the database calls. Do this once.
 
-1. Set two secrets in a terminal, or in Supabase under **Edge Functions > Secrets**. Each is a long random value, such as the output of `openssl rand -hex 32`. Never put them in the Portal, in chat or in this repository.
+1. In Supabase, open **Edge Functions > Secrets** and add `CRON_SECRET` and `LINK_SECRET`. Each is its own long random value. Never put them in the Portal, in chat or in this repository. To make a value:
 
    ```sh
-   npx supabase secrets set CRON_SECRET=<random value> LINK_SECRET=<another random value>
+   openssl rand -hex 32                                                  # Mac or Linux
+   [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')     # Windows PowerShell
    ```
+
+   To use a terminal instead, run `npx supabase login` and `npx supabase link --project-ref <project-ref>` once, then `npx supabase secrets set NAME=value`.
 
    `LINK_SECRET` signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
 2. Tell the database where to call. Run this in the Supabase **SQL editor**:
@@ -70,8 +73,8 @@ The migrations add the schedules. They do nothing until both values are there.
 ## 5. Email
 
 1. In [Resend](https://resend.com), add a domain or subdomain, such as `mail.example.org`, and add the DNS records it shows. Wait until it says **Verified**.
-2. Create an API key with **Sending access** only, then set it: `npx supabase secrets set RESEND_API_KEY=<key>`.
-3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Set its signing secret: `npx supabase secrets set RESEND_WEBHOOK_SECRET=<whsec_...>`.
+2. Create an API key with **Sending access** only, then add it in Supabase under **Edge Functions > Secrets** as `RESEND_API_KEY`.
+3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Add its signing secret, which starts with `whsec_`, in the same place as `RESEND_WEBHOOK_SECRET`.
 4. Leave open and click tracking off for the domain.
 5. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
 6. In the Portal, open **ARYA > System > Email sending**, enter the address, tick **Send emails** and save. Then choose **Send me a test**.
@@ -80,7 +83,7 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 
 ## 6. mySailingResults
 
-1. Do section 4, then set the club's key in a terminal: `npx supabase secrets set MSR_API_KEY_SMMC=<the club's key>`.
+1. Do section 4, then add the club's key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_SMMC`.
 2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`. The queue is sent every 5 minutes.
 
 ## 7. Backups
