@@ -126,6 +126,40 @@ test("a new person signs up by email, and an invitation waits for them", async (
   await p.locator("h1", { hasText: "Home" }).waitFor(); await p.getByText("Viewer").waitFor();
 });
 
+test("a visitor asks for help with no sign-in, and a system admin runs email", async () => {
+  await makeUser(mail("root"), "arya", "system_admin"); await makeUser(mail("web"), "smmc", "club_admin");
+  const SITE = PORTAL.replace("portal/", ""), v = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); v.setDefaultTimeout(8000);
+  v.on("pageerror", (e) => faults.push(`visitor: ${e.message}`)); v.on("console", (m) => m.type() === "error" && /Content Security/.test(m.text()) && faults.push(m.text()));
+  await v.goto(SITE + "help/"); await v.getByText("Something else").waitFor(); assert.equal(await v.locator("[data-ask]").isVisible(), false, "the form is hidden while email is off");
+  const s = await open(mail("root")); await twoStep(s); await go(s, `/org/${id("arya")}/system`); const box = s.locator("section", { hasText: "Email sending" });
+  await box.locator("[name=p_from]").fill("notify@mail.example"); await box.locator("[name=p_on]").check(); await press(box, "Save"); await toast(s, "Saved"); await s.getByText("Emails are sent from notify@mail.example").waitFor();
+  try {
+    assert.equal(sql("select value #>> '{}' from public.app_settings where key = 'site_url'"), SITE);
+    await press(s, "Send me a test"); await toast(s, "Test on its way");
+    sql("delete from public.rate_limits where bucket like 'help-%'");
+    await v.goto(`${SITE}help/?for=${club}`); await v.getByLabel("Your email address").fill(mail("visitor")); await v.getByLabel("Subject").fill(`Boats <b>${run}</b>`); await v.getByLabel("Your question").fill("Can I borrow one?");
+    assert.equal(await v.getByLabel("Your club or State").inputValue(), club); assert.ok(await v.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+    await press(v, "Send question"); await v.getByRole("heading", { name: "Check your email" }).waitFor();
+    const q = sql(`select id from public.ticket_requests where email = '${mail("visitor")}'`), token = `${q}.${createHmac("sha256", "test-link-secret-only-for-tests-0123456789").update(`ticket:${q}`).digest("hex")}`;
+    await v.goto(`${SITE}help/ticket/#${token}`); await v.getByRole("heading", { name: `Boats <b>${run}</b>` }).waitFor(); await press(v, "Send my question"); await v.getByText("We email you when there is a reply").waitFor();
+    const c = await open(mail("web")); await go(c, "/support"); await c.getByRole("link", { name: /^NSW-/ }).first().waitFor(); await go(c, `/support/${q}`); await c.getByText("who has no sign-in").waitFor();
+    await c.locator("[name=p_body]").fill("Yes, on Saturdays"); await press(c, "Send reply"); await c.getByText("Yes, on Saturdays").waitFor();
+    await v.reload(); await v.getByText("Yes, on Saturdays").waitFor(); assert.equal(await v.getByText(mail("web")).count(), 0, "staff addresses stay private");
+    await v.getByLabel("Add a reply").fill("Great"); await press(v, "Send reply"); await v.getByText("Great", { exact: true }).waitFor(); await press(v, "Close my question"); await v.getByText("This question is closed").waitFor();
+    await v.goto(`${SITE}help/ticket/#wrong`); await v.reload(); await v.getByText("does not work any more").waitFor();
+    sql(`update public.email_outbox set status = 'failed', last_error = 'Test failure' where recipient = '${mail("root")}'`);
+    await go(s, `/org/${id("arya")}/emails`); const line = s.locator("tr", { hasText: "Test failure" }); await press(line, "Send again"); await toast(s, "It goes out"); assert.match(sql(`select status || generation from public.email_outbox where recipient = '${mail("root")}'`), /1$/);
+  } finally { sql(`update public.app_settings set value = '"log"' where key = 'email_mode'; update public.email_outbox set status = 'logged' where status = 'pending'`); }
+});
+
+test("a script error on a page reaches the System screen", async () => {
+  sql("delete from public.rate_limits where bucket like 'error-%'");
+  const p = await (await browser.newContext()).newPage(); await p.goto(PORTAL.replace("portal/", "")); await p.waitForLoadState("networkidle");
+  const got = p.waitForResponse((r) => r.url().endsWith("/public/v1/errors") && r.request().method() === "POST");
+  await p.evaluate((m) => { const e = new Error(m); e.stack = `Error: ${m}\n    at ${location.origin}/assets/site.js:1:1`; Promise.reject(e); }, `Broken ${run}`);
+  assert.equal((await got).status(), 202); assert.equal(sql(`select count(*) from public.client_errors where message = 'Broken ${run}'`), "1");
+});
+
 test("no screen threw an error, and none is wider than a phone", async () => {
   await makeUser(mail("sys"), "arya", "system_admin"); const p = await open(mail("sys")); await twoStep(p); await p.setViewportSize({ width: 390, height: 844 });
   for (const o of [id("arya"), nsw, club]) {

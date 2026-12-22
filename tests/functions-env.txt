@@ -2,3 +2,7 @@
 CRON_SECRET=test-secret
 MSR_API_KEY_TEST=test-msr-key
 MSR_API_URL=http://host.docker.internal:9797/api/v1
+RESEND_API_KEY=test-resend-key
+RESEND_API_URL=http://host.docker.internal:9798
+RESEND_WEBHOOK_SECRET=whsec_dGVzdC13ZWJob29rLXNlY3JldC1vbmx5LWZvci10ZXN0cw==
+LINK_SECRET=test-link-secret-only-for-tests-0123456789

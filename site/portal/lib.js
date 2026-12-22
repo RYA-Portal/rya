@@ -1,5 +1,6 @@
 // Building blocks for every Portal screen. Text always goes in as text, never as HTML.
 import { md } from "../assets/md.js";
+import { report } from "../assets/report.js";
 const { createClient } = window.supabase;
 const cfg = window.RYA ?? {};
 export const db = cfg.url && createClient(cfg.url, cfg.key, { auth: { flowType: "pkce", detectSessionInUrl: true } });
@@ -89,7 +90,7 @@ export const statusBadge = (s) => badge(STATUS[s] ?? words(s), s === "sanctioned
 // ------------------------------------------------------------ feedback
 let timer;
 export function toast(text) { const t = document.getElementById("toast"); t.textContent = text; t.classList.add("on"); clearTimeout(timer); timer = setTimeout(() => t.classList.remove("on"), 5000); }
-export const problem = (e) => { if (!(e instanceof AppError)) console.error(e); return h("p", { class: "notice error", role: "alert" }, e.message || "Something went wrong."); };
+export const problem = (e) => { if (!(e instanceof AppError)) { console.error(e); report(e); } return h("p", { class: "notice error", role: "alert" }, e.message || "Something went wrong."); };
 
 /** A button that waits for its work, and shows what went wrong beside itself. */
 export function action(label, work, { kind = "", confirm: ask } = {}) {

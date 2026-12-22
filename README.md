@@ -29,7 +29,7 @@ Follow [docs/setup.md](docs/setup.md).
 | Folder | What it holds |
 |---|---|
 | `supabase/migrations` | The database: tables, access rules, and the functions the Portal calls |
-| `supabase/functions` | Feed API, mySailingResults links |
+| `supabase/functions` | Feed API, mySailingResults links, sending email, and what visitors can do without a sign-in |
 | `supabase/seed.sql` | NSW clubs and events copied from radiosailing.org.au on 22 December 2026, and an example SMMC season |
 | `scripts` | Builds the public pages and calendar files |
 | `site` | Styles, the calendar embed and the Portal |
@@ -41,7 +41,9 @@ Follow [docs/setup.md](docs/setup.md).
 |---|---|
 | `npm test` | Calendar files, page text, and every link on every page |
 | `npm run test:db` | Who can see and change what, calendar rules, services |
-| `npm run test:functions` | Feed API and mySailingResults |
+| `npm run test:functions` | Feed API, mySailingResults, email, and the public help form |
 | `npm run test:portal` | The Portal in a real browser. Needs `npm start` running, and `npx playwright install chromium` once |
+
+Run these one at a time. The function and Portal tests switch email on in the local database, which the database tests expect to be off.
 
 Never put a key, a password or anyone's personal details in this repository. It is public.
