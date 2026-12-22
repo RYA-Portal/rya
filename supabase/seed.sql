@@ -73,7 +73,7 @@ declare v_smmc uuid := (select id from public.orgs where type = 'club' and slug 
 begin
   insert into public.org_classes select v_smmc, id from public.classes where code in ('DF65','DF95','IOM','SOL');
   insert into public.club_msr_config (club_id, msr_club_id) values (v_smmc, 54);
-  insert into public.venues (org_id, name, address, lat, lng, waterway) values (v_smmc, 'Norwest Lake', 'Solent Circuit, Bella Vista', -33.7335, 150.9610, 'Norwest Lake') returning id into v_venue;
+  insert into public.venues (org_id, name, address, lat, lng, waterway) values (v_smmc, 'Norwest Lake', 'Solent Circuit, Bella Vista', null, null, 'Norwest Lake') returning id into v_venue;
   insert into public.club_schedules (club_id, name, weekday, week_of_month, months, time_slots, venue_id, show_on_state)
   values (v_smmc, 'Saturday club racing', 6, '{1,2,3,4,5}', '{7,8,9,10,11,2,3,4,5}', '[{"start":"11:00","end":"13:00"},{"start":"14:00","end":"16:00"}]', v_venue, true) returning id into v_pattern;
   insert into public.club_series (club_id, schedule_id, name, class_id, scoring, week_of_month, slot_start)

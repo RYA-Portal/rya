@@ -1,0 +1,240 @@
+// Page templates for the public site. Every value goes through html`...`, which escapes it.
+import { html, raw } from "./html.mjs";
+import { md } from "../../site/assets/md.js";
+import { addDays } from "./ics.mjs";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const TIERS = { national: "National", state: "State", regional: "Regional", club: "Club" };
+const STATUS = { provisional: "Provisional", reschedule_pending: "Date under review", postponed: "Postponed", withdrawn: "Cancelled" };
+const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL"];
+
+const parts = (d) => ({ y: +d.slice(0, 4), m: +d.slice(5, 7) - 1, d: +d.slice(8), w: new Date(d + "T00:00:00Z").getUTCDay() });
+export const longDate = (d) => { const p = parts(d); return `${DAYS[p.w]} ${p.d} ${LONG[p.m]} ${p.y}`; };
+export function dateRange(a, b) {
+  if (a === b) return longDate(a);
+  const p = parts(a), q = parts(b);
+  if (p.y !== q.y) return `${longDate(a)} to ${longDate(b)}`;
+  return p.m === q.m ? `${DAYS[p.w]} ${p.d} to ${DAYS[q.w]} ${q.d} ${LONG[p.m]} ${p.y}` : `${DAYS[p.w]} ${p.d} ${LONG[p.m]} to ${DAYS[q.w]} ${q.d} ${LONG[q.m]} ${p.y}`;
+}
+export const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "am" : "pm"}`; };
+export const https = (u) => (/^https:\/\//i.test(u ?? "") ? u : null);
+const webUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : null);
+const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c : null);
+
+/** Black or white text, whichever reads better on a club's colour. */
+export function textOn(colour) {
+  const lin = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? "#06141f" : "#ffffff";
+}
+
+export function pages(data, cfg) {
+  const u = (p) => cfg.base + p;
+  const asset = (p) => (p?.startsWith("/assets/") ? u(p) : https(p));
+  const abs = (p) => cfg.origin + u(p);
+  const classBy = Object.fromEntries(data.classes.map((c) => [c.code, c]));
+  const stateBy = Object.fromEntries(data.states.map((s) => [s.slug, s]));
+  const siteBy = Object.fromEntries(data.sites.map((s) => [s.club_id, s.published]));
+  const by = (list, key) => list.reduce((m, x) => ((m[x[key]] ??= []).push(x), m), {});
+  const officialsBy = by(data.officials, "org_id"), venuesBy = by(data.venues, "org_id");
+  const clubPath = (c) => `/${c.state_slug}/c/${c.slug}/`;
+  const hostPath = (e) => (e.host_type === "club" ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : "/");
+  const live = (e) => e.end_date >= cfg.today;
+
+  const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
+  const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}">${sail(code)}${code}</span>`;
+  const badge = (e) => STATUS[e.status] && html`<span class="badge b-${e.status}">${STATUS[e.status]}</span>`;
+
+  function layout({ title, path, nav, body, club, desc, noindex }) {
+    const c = club && siteBy[club.id];
+    const brand = hex(c?.brand_colour), accent = hex(c?.accent_colour);
+    const style = brand && `--brand:${brand};--on-brand:${textOn(brand)};` + (accent ? `--club-accent:${accent};--on-accent:${textOn(accent)}` : "");
+    const link = (href, text, on) => html`<a href="${u(href)}"${on && raw(' aria-current="page"')}>${text}</a>`;
+    const st = nav?.state && stateBy[nav.state];
+    const menu = club && c?.mode === "full"
+      ? [["", "Home"], ["events/", "Calendar"], ["join/", "Join"], ["about/", "About"]].map(([p, t]) => link(clubPath(club) + p, t, path === clubPath(club) + p))
+      : st ? [link(`/${st.slug}/clubs/`, "Clubs", nav.on === "clubs"), link(`/${st.slug}/events/`, "Calendar", nav.on === "events"), link("/help/", "Help")]
+      : [link("/clubs/", "Clubs", nav?.on === "clubs"), link("/events/", "Calendar", nav?.on === "events"), link("/help/", "Help", nav?.on === "help")];
+    const logo = asset(c?.logo_url);
+    return "<!doctype html>\n" + html`<html lang="en-AU"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>${desc && html`<meta name="description" content="${desc}">`}
+${(noindex || cfg.preview) && html`<meta name="robots" content="noindex">`}
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'">
+<meta name="theme-color" content="#071b2c">
+<link rel="icon" href="${u("/assets/icon.svg")}" type="image/svg+xml">
+<link rel="preload" href="${u("/assets/fonts/saira.woff2")}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>
+</head><body${style && html` class="clubsite" style="${style}"`}>
+<a class="skip" href="#main">Skip to content</a>
+${cfg.preview && html`<p class="preview">Preview site. The club list and events were copied from radiosailing.org.au on ${longDate(cfg.copied).slice(4)}. Check dates with the host club.</p>`}
+<header class="top"><div class="wrap">
+${club && c?.mode === "full"
+      ? html`<a class="brand" href="${u(clubPath(club))}">${logo && html`<img src="${logo}" alt="" width="40" height="40">`}<span>${club.short_name ?? club.name}</span></a>`
+      : html`<a class="brand" href="${u(st ? `/${st.slug}/` : "/")}">${sail()}<span>${st ? `Radio Sailing ${st.short_name}` : "Radio Sailing Australia"}</span></a>`}
+<nav aria-label="Main">${menu}</nav></div></header>
+<main id="main">${body}</main>
+<footer><div class="wrap"><p>${club && c?.mode === "full" ? html`${club.name}. Part of ${link(`/${club.state_slug}/`, stateBy[club.state_slug].name)}.` : html`${link("/", "All of Australia")} ${data.states.map((s) => link(`/${s.slug}/`, s.name))}`}</p>
+<p>${link("/portal/", "Portal sign in")} ${link("/help/", "Help")} ${link("/privacy/", "Privacy")} ${link("/status/", "Site status")}</p></div></footer>
+</body></html>`;
+  }
+
+  // ------------------------------------------------------------ events
+  function row(e, { month, ownPage } = {}) {
+    const p = parts(e.start_date), q = parts(e.end_date), multi = e.start_date !== e.end_date;
+    const off = e.status === "postponed" || e.status === "withdrawn";
+    return html`<li class="ev${off && " off"}" data-start="${e.start_date}" data-end="${e.end_date}" data-tier="${e.tier}" data-classes="${e.classes.join(" ")}" data-host="${e.host_slug}" data-state="${e.state_slug ?? "national"}">
+<a href="${u(`/events/${e.id}/`)}"><span class="when"><b>${p.d}${multi && html`<i>–${q.d}</i>`}</b><span>${month ? `${DAYS[p.w]}, ${MONTHS[p.m]}` : multi ? `${DAYS[p.w]}–${DAYS[q.w]}` : DAYS[p.w]}</span></span>
+<span class="what"><strong>${e.name}</strong><span class="where">${e.venue_label}${e.start_time && html`<span>${clock(e.start_time)}</span>`}${!ownPage && html`<span>${e.host_type === "club" ? e.host_name : TIERS[e.tier] + " event"}</span>`}</span>
+${e.moved_from_start && html`<span class="moved">Moved from <s>${dateRange(e.moved_from_start, e.moved_from_end)}</s></span>`}</span>
+<span class="tags">${badge(e)}${e.classes.map(classTag)}</span></a></li>`;
+  }
+  function byMonth(list, opts) {
+    const months = new Map();
+    for (const e of list) { const k = e.start_date.slice(0, 7); months.set(k, [...(months.get(k) ?? []), e]); }
+    return [...months].map(([k, evs]) => html`<section class="month"><h2>${LONG[+k.slice(5) - 1]} ${k.slice(0, 4)}</h2><ul class="evs">${evs.map((e) => row(e, opts))}</ul></section>`);
+  }
+  function filters(list, { states, clubs, clubEvents }) {
+    const codes = data.classes.map((c) => c.code).filter((c) => list.some((e) => e.classes.includes(c)));
+    const tiers = Object.keys(TIERS).filter((t) => t !== "club" && list.some((e) => e.tier === t));
+    return html`<form class="filters" data-filters>
+<fieldset><legend>Class</legend>${codes.map((c) => html`<label class="chip"><input type="checkbox" name="class" value="${c}">${classTag(c)}</label>`)}</fieldset>
+<div class="row"><label>Level <select name="tier"><option value="">All levels</option>${tiers.map((t) => html`<option value="${t}">${TIERS[t]}</option>`)}</select></label>
+${states && html`<label>State <select name="state"><option value="">All states</option>${data.states.map((s) => html`<option value="${s.slug}">${s.name}</option>`)}</select></label>`}
+${clubEvents && html`<label>Club events <select name="club"><option value="">Hide</option><option value="all">Show all clubs</option>${clubs.map((c) => html`<option value="${c.slug}">${c.name}</option>`)}</select></label>`}
+<label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form>`;
+  }
+  const subscribe = (path, what) => {
+    const url = abs(path);
+    return html`<details class="subscribe"><summary>Subscribe to this calendar</summary><div>
+<p>Add this address to your calendar app as a subscribed calendar. It then keeps ${what} up to date.</p>
+<p class="copy"><input readonly value="${url}" aria-label="Calendar address"><button type="button" class="btn" data-copy>Copy address</button></p>
+<p><a href="${url.replace(/^https?:/, "webcal:")}">Open in my calendar app</a></p></div></details>`;
+  };
+  const empty = (text) => html`<p class="empty">${text}</p>`;
+  const calendar = (list, opts) => html`${filters(list, opts)}<p class="count" role="status" data-count></p><div data-list>${byMonth(list)}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match. Clear a filter to see more.</p>`;
+
+  function horizon(list) {
+    const first = parts(cfg.today), start = Date.UTC(first.y, first.m, 1), end = Date.UTC(first.y, first.m + 12, 1);
+    const x = (d) => ((Date.parse(d + "T00:00:00Z") - start) / (end - start)) * 100;
+    const seen = {};
+    const boats = list.filter((e) => Date.parse(e.start_date) < end && !["withdrawn", "postponed"].includes(e.status)).map((e) => {
+      const wk = Math.floor(x(e.start_date) / 3.2), lane = (seen[wk] = (seen[wk] ?? -1) + 1);
+      return html`<a tabindex="-1" class="boat ${e.tier === "national" ? "near" : "far"} c${CLASS_HUES.indexOf(e.classes[0])}" style="--x:${x(e.start_date).toFixed(2)};--lane:${lane % 3}" href="${u(`/events/${e.id}/`)}" data-end="${e.end_date}" data-label="${e.name}, ${dateRange(e.start_date, e.end_date)}">
+<svg viewBox="0 0 40 64"><path class="jib" d="M17 48 3 48 17 14z"/><path class="main" d="M19 50V2c9 12 15 30 17 48z"/><path class="hull" d="M3 53h34l-6 6H8z"/></svg><b>${e.classes[0]}</b></a>`;
+    });
+    const months = Array.from({ length: 12 }, (_, i) => { const m = (first.m + i) % 12; return html`<span>${MONTHS[m]}</span>`; });
+    const next = list.find((e) => live(e) && e.tier === "national") ?? list[0];
+    return html`<div class="horizon" aria-hidden="true"><div class="scroll"><div class="sea">${boats}</div><div class="months">${months}</div></div>
+<p class="wrap caption" data-caption>${next && html`Next national event: ${next.name}, ${dateRange(next.start_date, next.end_date)}`}</p></div>`;
+  }
+
+  // ------------------------------------------------------------ clubs
+  const clubRow = (c, state) => html`<li data-name="${`${c.name} ${c.short_name ?? ""} ${c.location ?? ""}`.toLowerCase()}" data-classes="${c.classes.join(" ")}" data-state="${c.state_slug}"><a href="${u(clubPath(c))}"><strong>${c.name}</strong><span>${c.location}${state && html`, ${c.state_code}`}</span><span class="tags">${c.status === "lapsed" && html`<span class="badge">Lapsed</span>`}${c.classes.map(classTag)}</span></a></li>`;
+  function register(list, { state } = {}) {
+    const codes = data.classes.map((c) => c.code).filter((c) => list.some((k) => k.classes.includes(c)));
+    return html`<form class="filters" data-clubs><div class="row"><label class="grow">Find a club <input type="search" name="q" placeholder="Name, suburb or lake"></label>
+${codes.length > 0 && html`<label>Class <select name="class"><option value="">Any class</option>${codes.map((c) => html`<option>${c}</option>`)}</select></label>`}
+${!state && html`<label>State <select name="state"><option value="">All states</option>${data.states.map((s) => html`<option value="${s.slug}">${s.name}</option>`)}</select></label>`}</div></form>
+<p class="count" role="status" data-count></p><ul class="clubs" data-list>${list.map((c) => clubRow(c, !state))}</ul><p class="empty" data-none hidden>No clubs match. Try a suburb, or clear the class.</p>`;
+  }
+  const head = (title, lead, extra) => html`<div class="head"><div class="wrap"><h1>${title}</h1>${lead && html`<p>${lead}</p>`}${extra}</div></div>`;
+  const people = (list) => list?.length && html`<section><h2>Officials</h2><dl class="people">${list.map((o) => html`<div><dt>${o.title}</dt><dd>${o.person_name}</dd></div>`)}</dl></section>`;
+  const mapLink = (v) => `https://www.openstreetmap.org/${v.lat != null ? `?mlat=${v.lat}&mlon=${v.lng}#map=17/${v.lat}/${v.lng}` : `search?query=${encodeURIComponent([v.name, v.address].filter(Boolean).join(", "))}`}`;
+  const venueList = (list) => list?.length && html`<section><h2>Where we sail</h2>${list.map((v) => html`<p><strong>${v.name}</strong><br>${v.address}<br><a href="${mapLink(v)}" rel="noopener">Find it on the map</a></p>`)}</section>`;
+  const nextUp = (list, n = 3, ownPage) => html`<ul class="evs" data-next="${n}">${list.slice(0, n + 8).map((e) => row(e, { month: true, ownPage }))}</ul>`;
+
+  const out = {};
+  const add = (path, page) => { out[path + "index.html"] = layout({ path, ...page }); };
+  const upcoming = data.events.filter(live);
+  const major = upcoming.filter((e) => e.tier !== "club");
+  const soon = addDays(cfg.today, 56);
+  const clubSoon = (e) => e.tier === "club" && e.show_on_state && e.start_date <= soon;
+
+  add("/", { title: "Radio Sailing Australia", desc: "Radio sailing clubs and events across Australia.", nav: {}, body: html`
+<section class="hero"><div class="wrap"><h1>Every regatta on the horizon</h1><p>Find a radio sailing club near you, and see what is racing this year.</p>
+<p class="actions"><a class="btn primary" href="${u("/clubs/")}">Find a club</a> <a class="btn" href="${u("/events/")}">See the calendar</a></p></div>${horizon(major)}</section>
+<div class="wrap cols"><section class="wide"><h2>Next events</h2>${major.length ? nextUp(major, 6) : empty("No events are listed yet.")}<p><a href="${u("/events/")}">See the full calendar</a></p></section>
+<section><h2>States</h2><ul class="states">${data.states.map((s) => { const n = data.clubs.filter((c) => c.state_slug === s.slug).length; return html`<li><a href="${u(`/${s.slug}/`)}"><strong>${s.name}</strong><span>${n ? `${n} clubs` : "Clubs not listed yet"}</span></a></li>`; })}</ul></section></div>` });
+
+  add("/events/", { title: "Racing calendar", desc: "National, State and Regional radio sailing events.", nav: { on: "events" }, body: html`${head("Racing calendar", "National, State and Regional events.", subscribe("/events.ics", "every event"))}<div class="wrap">${major.length ? calendar(major, { states: true }) : empty("No events are listed yet.")}</div>` });
+  add("/clubs/", { title: "Find a club", desc: "Radio sailing clubs in Australia.", nav: { on: "clubs" }, body: html`${head("Find a club", `${data.clubs.length} clubs are listed so far.`)}<div class="wrap">${register(data.clubs)}</div>` });
+
+  for (const s of data.states) {
+    const clubs = data.clubs.filter((c) => c.state_slug === s.slug), nav = { state: s.slug };
+    const mine = major.filter((e) => e.tier === "national" || e.state_slug === s.slug), own = mine.filter((e) => e.state_slug === s.slug);
+    const keys = data.keyDates.filter((k) => k.state_slug === s.slug && k.end_date >= cfg.today);
+    add(`/${s.slug}/`, { title: `Radio Sailing ${s.short_name}`, desc: `Radio sailing clubs and events in ${s.name}.`, nav, body: html`<section class="hero"><div class="wrap"><h1>${s.name}</h1><p>${clubs.length ? `${clubs.length} radio sailing clubs, and the season's State and National events.` : "Clubs and events appear here as they join."}</p>
+<p class="actions"><a class="btn primary" href="${u(`/${s.slug}/clubs/`)}">Find a club</a> <a class="btn" href="${u(`/${s.slug}/events/`)}">See the calendar</a></p></div>${mine.length > 0 && horizon(mine)}</section>
+<div class="wrap cols"><section class="wide"><h2>Next events in ${s.short_name}</h2>${own.length ? nextUp(own, 6) : empty(`No ${s.short_name} events are listed yet. National events are in the calendar.`)}<p><a href="${u(`/${s.slug}/events/`)}">See the full calendar</a></p></section>
+<div>${keys.length > 0 && html`<section><h2>Key dates</h2><ul class="keys">${keys.map((k) => html`<li><strong>${k.label}</strong><span>${dateRange(k.start_date, k.end_date)}</span></li>`)}</ul></section>`}${people(officialsBy[s.id])}
+<section><h2>Run a club?</h2><p>Keep your details, officials and calendar up to date in the Portal.</p><p><a href="${u("/portal/")}">Sign in to the Portal</a></p></section></div></div>` });
+    add(`/${s.slug}/clubs/`, { title: `Clubs in ${s.name}`, nav: { ...nav, on: "clubs" }, body: html`${head(`Clubs in ${s.name}`)}<div class="wrap">${clubs.length ? register(clubs, { state: s }) : empty("No clubs are listed yet.")}</div>` });
+    const list = upcoming.filter((e) => mine.includes(e) || (e.state_slug === s.slug && clubSoon(e)));
+    add(`/${s.slug}/events/`, { title: `${s.short_name} racing calendar`, nav: { ...nav, on: "events" }, body: html`${head(`${s.short_name} racing calendar`, "State and National events. Club events for the next 8 weeks are in the filter.", subscribe(`/${s.slug}/events.ics`, `State and National events`))}<div class="wrap">${list.length ? calendar(list, { clubEvents: true, clubs: clubs.filter((c) => list.some((e) => e.host_slug === c.slug)) }) : empty("No events are listed yet.")}</div>` });
+  }
+
+  for (const c of data.clubs) {
+    const site = siteBy[c.id], full = site?.mode === "full", path = clubPath(c), nav = { state: c.state_slug };
+    const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug);
+    const joinUrl = webUrl(site?.join_url), web = webUrl(c.website_url);
+    const lapsed = c.status === "lapsed" && html`<p class="notice">This club's affiliation has lapsed. Check with the club before you travel.</p>`;
+    if (!full) {
+      add(path, { title: c.name, nav, desc: `${c.name}, ${c.location ?? c.state_code}`, body: html`${head(c.name, c.location, html`<p class="tags">${c.classes.map(classTag)}</p>`)}<div class="wrap cols"><div class="wide">${lapsed}
+${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section></div>
+<div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}<section><h2>Is this your club?</h2><p>Sign in to the Portal to add classes, officials and events.</p><p><a href="${u("/portal/")}">Ask for access</a></p></section></div></div>` });
+      continue;
+    }
+    const tiers = site.tiers ?? [], money = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
+    const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.lines ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.lines ?? []).length > 0 && html`<p class="price">${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.lines ?? []).length > 1 && html`<dl>${t.lines.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
+    const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
+    const constitution = webUrl(site.constitution_url) && html`<p><a href="${webUrl(site.constitution_url)}" rel="noopener">Read the club constitution</a></p>`;
+    const hero = asset(site.hero_url), logo = asset(site.logo_url);
+    const weekend = html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}<p><a href="${u(path + "events/")}">See the full calendar</a></p></section>`;
+    const member = html`<section><h2>Membership</h2>${site.membership_intro && html`<p>${site.membership_intro}</p>`}${tierList}<p>${joinBtn}</p>${constitution}</section>`;
+    add(path, { title: c.name, club: c, nav, desc: site.intro, body: html`<section class="clubhero layout-${site.home_layout ?? "a"}">${hero && html`<img class="photo" src="${hero}" alt="">`}<div class="wrap">${logo && html`<img class="mark" src="${logo}" alt="${c.name} logo">`}<div>
+<h1>${site.headline || c.name}</h1>${site.eyebrow && html`<p class="since">${site.eyebrow}</p>`}<p>${site.intro}</p><p class="actions">${joinBtn} <a class="btn" href="#next">What's on next</a></p></div></div></section>
+<div class="wrap${site.home_layout === "b" && " cols two"}">${lapsed}${weekend}${member}</div>` });
+    add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}</div>` });
+    add(path + "join/", { title: `Join ${c.name}`, club: c, nav, body: html`${head(`Join ${c.name}`, site.membership_intro)}<div class="wrap">${tierList}${joinUrl ? html`<p>${joinBtn}</p>` : html`<p>Come along to a race day and talk to one of the officials. Online joining is not open yet.</p><p><a href="${u(path + "events/")}">See when we sail next</a></p>`}${constitution}</div>` });
+    add(path + "about/", { title: `About ${c.name}`, club: c, nav, body: html`${head(`About ${c.short_name ?? c.name}`)}<div class="wrap cols"><div class="wide prose">${raw(md(site.about_md ?? ""))}${c.classes.length > 0 && html`<h2>Classes we sail</h2><p class="tags">${c.classes.map((k) => html`${classTag(k)} <span class="cname">${classBy[k]?.name}</span>`)}</p>`}</div><div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}</div></div>` });
+  }
+
+  for (const e of data.events) {
+    const host = html`<a href="${u(hostPath(e))}">${e.host_type === "national" ? "Australian Radio Yachting Association" : e.host_name}</a>`;
+    const place = [e.venue_label, e.venue_address].filter(Boolean).join(", ");
+    const entry = webUrl(e.entry_url), source = webUrl(e.source_url), off = ["postponed", "withdrawn"].includes(e.status);
+    const club = e.host_type === "club" ? data.clubs.find((c) => c.id === e.host_id) : null;
+    add(`/events/${e.id}/`, { title: `${e.name}, ${dateRange(e.start_date, e.end_date)}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head(e.name, null, html`<p class="tags">${badge(e)}<span class="badge plain">${TIERS[e.tier]}</span>${e.classes.map(classTag)}</p>`)}<div class="wrap event">
+${e.status === "withdrawn" && html`<p class="notice">This event is cancelled.</p>`}${e.status === "postponed" && html`<p class="notice">This event is postponed. A new date is not set yet.</p>`}
+${e.proposed_start && html`<p class="notice">The host has asked to move this event to ${dateRange(e.proposed_start, e.proposed_end)}. The date below stands until that is decided.</p>`}
+<dl class="facts"><div><dt>Date</dt><dd>${off ? html`<s>${dateRange(e.start_date, e.end_date)}</s>` : dateRange(e.start_date, e.end_date)}${e.moved_from_start && html`<br><small>Moved from <s>${dateRange(e.moved_from_start, e.moved_from_end)}</s></small>`}</dd></div>
+${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time && ` to ${clock(e.end_time)}`}</dd></div>`}
+${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
+<div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
+${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
+${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
+  }
+
+  // ------------------------------------------------------------ help, privacy, status
+  const helpList = data.help.filter((h) => h.category !== "Feed API");
+  const cats = [...new Set(helpList.map((h) => h.category))];
+  add("/help/", { title: "Help", nav: { on: "help" }, body: html`${head("Help")}<div class="wrap prose">${cats.map((cat) => html`<h2>${cat}</h2>${helpList.filter((h) => h.category === cat).map((h) => html`<details id="${h.slug}"><summary>${h.title}</summary><div>${raw(md(h.body_md, 3))}</div></details>`)}`)}
+<h2>Something else</h2><p>Sign in to the Portal and raise a ticket. Your club or State answers first.</p><p><a href="${u("/portal/#/support")}">Raise a ticket</a></p><p>Connecting a club system? <a href="${u("/help/api/")}">Read the Feed API guide</a>.</p></div>` });
+  const feed = data.help.filter((h) => h.category === "Feed API");
+  const anchors = (s) => s.replace(/<h4>([^<]+)<\/h4>/g, (_, t) => `<h3 id="${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}">${t}</h3>`);
+  add("/help/api/", { title: "Feed API guide", nav: { on: "help" }, body: html`${head("Feed API guide", "For clubs that keep their officials and events in their own system.")}<div class="wrap prose">
+<h2>Send your records</h2><p>Create a key in <strong>Portal &gt; Club settings &gt; Feed keys</strong>. Send it in the <code>X-Club-Key</code> header. The key already says which club you are.</p>
+<pre><code>${`curl -X POST ${cfg.api ?? "https://YOUR-PROJECT.supabase.co"}/functions/v1/feed/v1/events \\
+  -H "X-Club-Key: YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"rows":[{"ext_id":"2027-001","name":"Autumn Cup","start_date":"2027-04-10","classes":["IOM"]}]}'`}</code></pre>
+<p>Each row comes back as created, updated, unchanged or rejected, with a reason you can act on. Sending the same row twice changes nothing.</p><p><a href="${u("/help/openapi.yaml")}">Download the full specification</a></p>${feed.map((h) => html`<h2>${h.title}</h2>${raw(anchors(md(h.body_md)))}`)}</div>` });
+  const policy = data.privacy.find((p) => p.org_type === "national");
+  add("/privacy/", { title: "Privacy", nav: {}, body: html`${head("Privacy")}<div class="wrap prose">${policy ? raw(md(policy.body_md)) : html`<p>The full privacy policy is being prepared and will be published here before the Portal opens to clubs.</p><p>This site shows club names, venues and events. It sets no cookies and has no tracking. Calendar filters are kept in the page address, not on your device.</p>`}</div>` });
+  add("/status/", { title: "Site status", nav: {}, body: html`${head("Site status")}<div class="wrap prose"><p>These pages were last updated on <strong>${longDate(cfg.builtAt.slice(0, 10))} at ${clock(cfg.builtAt.slice(11, 16))}</strong>, Sydney time.</p><p>${cfg.preview ? "They were made from the preview copy. The Portal is not connected yet." : "They are made again every hour, so a change in the Portal can take up to an hour to show here."}</p></div>` });
+  out["/404.html"] = layout({ path: "/404", title: "Page not found", nav: {}, noindex: true, body: html`${head("Page not found", "The page may have moved, or the event may have been removed.")}<div class="wrap"><p class="actions"><a class="btn primary" href="${u("/events/")}">See the calendar</a> <a class="btn" href="${u("/clubs/")}">Find a club</a></p></div>` });
+  return { out, major, clubPath };
+}

@@ -12,7 +12,7 @@ const REASON: Record<string, string> = {
   RATE_LIMITED: "Too many requests. The limit is 60 a minute",
 };
 const fail = (status: number, code: string, reason: string, headers = {}) =>
-  json(status, { error: code, reason, help: `/help/#${code.toLowerCase().replaceAll("_", "-")}` }, headers);
+  json(status, { error: code, reason, help: `/help/api/#${code.toLowerCase().replaceAll("_", "-")}` }, headers);
 
 Deno.serve(async (req) => {
   const area = new URL(req.url).pathname.match(/\/v1\/(club|officials|events|status)\/?$/)?.[1];

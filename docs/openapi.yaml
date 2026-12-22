@@ -1,0 +1,115 @@
+openapi: 3.1.0
+info:
+  title: RYA Feed API
+  version: "1.0"
+  description: |
+    A club's own system sends its officials and events here. The key already says which club is calling.
+    Every row carries `ext_id`, your own id for the record, so sending the same row again changes nothing.
+    One bad row never stops the others: each row comes back with its own result.
+servers:
+  - url: https://{project}.supabase.co/functions/v1/feed/v1
+    variables:
+      project: { default: YOUR-PROJECT, description: Shown in Portal > Club settings > Feed keys }
+security: [{ ClubKey: [] }]
+paths:
+  /club:
+    post:
+      summary: Update the club's own details
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Club" } } } }
+      responses: &results
+        "200": { description: One result for each row, content: { application/json: { schema: { $ref: "#/components/schemas/Results" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /officials:
+    post:
+      summary: Add or change officials, up to 500 at a time
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Official" } } } } } } }
+      responses: *results
+  /events:
+    post:
+      summary: Add or change club events, up to 500 at a time
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Event" } } } } } } }
+      responses: *results
+  /status:
+    get:
+      summary: What changed on the club's events, and which rows were rejected
+      parameters:
+        - { name: since, in: query, description: Only changes after this moment, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Changes since that moment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  as_of: { type: string, format: date-time, description: Send this as `since` next time }
+                  events: { type: array, items: { type: object, properties: { ext_id: { type: [string, "null"] }, id: { type: string }, name: { type: string }, tier: { type: string }, status: { type: string }, start_date: { type: string }, end_date: { type: string }, updated_at: { type: string } } } }
+                  rejected: { type: array, items: { type: object, properties: { at: { type: string }, area: { type: string }, rows: { type: array, items: { $ref: "#/components/schemas/Result" } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    ClubKey: { type: apiKey, in: header, name: X-Club-Key }
+  responses:
+    Error:
+      description: The whole request was refused
+      content:
+        application/json:
+          schema: { type: object, properties: { error: { type: string, examples: [KEY_INVALID] }, reason: { type: string }, help: { type: string } } }
+  schemas:
+    Club:
+      type: object
+      properties:
+        website_url: { type: string }
+        location: { type: string }
+        contact_email: { type: string, format: email, description: Never shown in public }
+    Official:
+      type: object
+      required: [ext_id, name, title]
+      properties:
+        ext_id: { type: string }
+        name: { type: string }
+        title: { type: string, examples: [Commodore] }
+        email: { type: string, format: email, description: Never shown in public }
+        show_public: { type: boolean, default: true }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        deleted: { type: boolean, description: Ends the role today }
+    Event:
+      type: object
+      required: [ext_id, name, start_date]
+      properties:
+        ext_id: { type: string }
+        name: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date, description: Defaults to start_date }
+        start_time: { type: string, examples: ["13:00"] }
+        end_time: { type: string, examples: ["16:30"] }
+        venue: { type: string, description: Matched to the club's venues by name }
+        classes: { type: array, items: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL] } }
+        status: { type: string, enum: [scheduled, postponed, cancelled], default: scheduled }
+        show_on_state: { type: boolean, default: false, description: Also list it on the State calendar }
+        entry_url: { type: string }
+        description: { type: string }
+        deleted: { type: boolean, description: Cancels the event }
+    Result:
+      type: object
+      properties:
+        ext_id: { type: [string, "null"] }
+        id: { type: string }
+        status: { type: string, enum: [created, updated, unchanged, rejected] }
+        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED] }
+        reason: { type: string }
+        help: { type: string }
+    Results:
+      type: object
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/Result" } }
+        summary: { type: object, properties: { created: { type: integer }, updated: { type: integer }, unchanged: { type: integer }, rejected: { type: integer } } }

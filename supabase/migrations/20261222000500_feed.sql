@@ -94,7 +94,7 @@ end $$;
 
 create function app.reject(p_ext text, p_code text, p_reason text) returns jsonb
 language sql immutable set search_path = '' as $$
-  select jsonb_build_object('ext_id', p_ext, 'status', 'rejected', 'code', p_code, 'reason', p_reason, 'help', '/help/#' || lower(replace(p_code, '_', '-')))
+  select jsonb_build_object('ext_id', p_ext, 'status', 'rejected', 'code', p_code, 'reason', p_reason, 'help', '/help/api/#' || lower(replace(p_code, '_', '-')))
 $$;
 
 create function public.svc_feed_club(p_club uuid, p_row jsonb) returns jsonb
