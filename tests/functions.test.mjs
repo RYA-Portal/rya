@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { createServer as createTcp } from "node:net";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { sql, stack } from "./stack.mjs";
 
@@ -133,6 +134,38 @@ test("send-email: one failure of the service holds the rest back", async () => {
   sql(`update email_outbox set next_attempt_at = now() where recipient like 'h%-${tag}@mail.example'`);
   mailAnswer = () => [200, { id: "re_2" }];
   assert.deepEqual(await send(), { sent: 3 }); assert.equal(sent[0].headers, undefined, "a personal email has no unsubscribe");
+});
+test("send-email: a Gmail address sends through Gmail", async () => {
+  let got = [], talks = 0, refuse = () => null;
+  const gmail = createTcp((c) => {
+    let buf = "", data = false; talks++; c.on("error", () => {}); c.write("220 ready\r\n");
+    c.on("data", (d) => {
+      buf += d;
+      for (let at; (at = buf.indexOf(data ? "\r\n.\r\n" : "\r\n")) >= 0;) {
+        const line = buf.slice(0, at); buf = buf.slice(at + (data ? 5 : 2)); got.push(line);
+        const no = refuse(line); if (no) { c.write(`${no}\r\n`); continue; }
+        if (data) { data = false; c.write("250 2.0.0 OK\r\n"); } else if (line === "DATA") { data = true; c.write("354 Go\r\n"); }
+        else c.write(line.startsWith("AUTH") ? "235 2.7.0 Accepted\r\n" : line.startsWith("EHLO") ? "250-hello\r\n250 AUTH PLAIN\r\n" : "250 2.1.0 OK\r\n");
+      }
+    });
+  });
+  await new Promise((r) => gmail.listen(9799, "0.0.0.0", r));
+  const from = (a) => sql(`update app_settings set value = '"${a}"' where key = 'email_from'`), again = (n) => sql(`update email_outbox set next_attempt_at = now() where recipient = '${mail(n)}'`);
+  try {
+    from("portal@gmail.example");
+    sql(`select app.queue_email('EVENT_CHANGED', (select id from orgs where slug = 'nsw'), '${mail("g1")}', '{"event":"Régate d’été à Sydney"}', 'test', null, 'g')`); queue("TEST_EMAIL", mail("g2"));
+    assert.deepEqual(await send(), { sent: 2 }); assert.equal(sent.length, 0, "nothing goes to Resend"); assert.equal(talks, 1, "one connection for the batch");
+    assert.equal(Buffer.from(got.find((l) => l.startsWith("AUTH")).slice(11), "base64").toString(), "\0portal@gmail.example\0testtesttesttest");
+    const m = got.find((l) => l.includes(`To: ${mail("g1")}`)), parts = [...m.matchAll(/base64\r\n\r\n([\s\S]*?)\r\n--/g)].map((p) => Buffer.from(p[1], "base64").toString());
+    assert.ok(got.includes("MAIL FROM:<portal@gmail.example>") && got.includes(`RCPT TO:<${mail("g1")}>`)); assert.match(m, /^From: "New South Wales via RYA Portal" <portal@gmail\.example>\r\n/);
+    assert.match(m, /List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n/); assert.match(parts[0], /Régate d’été à Sydney/); assert.match(parts[1], /^<!doctype html>/); assert.ok(m.split("\r\n").every((l) => l.length <= 998 && /^[\x20-\x7e]*$/.test(l)));
+    // What each refusal means for the queue.
+    queue("TEST_EMAIL", mail("g3")); refuse = (l) => l.startsWith("AUTH") && "535-5.7.8 Username and Password not accepted\r\n535 5.7.8 See help";
+    assert.deepEqual(await send(), { pending: 1 }); again("g3"); refuse = (l) => l.startsWith("MAIL") && "550 5.4.5 Daily user sending limit exceeded";
+    assert.deepEqual(await send(), { pending: 1 }); again("g3"); refuse = (l) => l.startsWith("RCPT") && "553 5.1.3 Not a valid address";
+    assert.deepEqual(await send(), { failed: 1 });
+    from("someone-else@gmail.com"); queue("TEST_EMAIL", mail("g4")); assert.deepEqual(await send(), { pending: 1 }); assert.equal(sent.length, 0);
+  } finally { from("notify@mail.example"); gmail.close(); sql(`update email_outbox set status = 'logged' where status = 'pending' and recipient like 'g%-${tag}@mail.example'`); }
 });
 test("email-webhook: refuses a wrong or old signature", async () => {
   assert.equal((await hook({ type: "email.delivered" }, { secret: "bm9wZQ==" })).status, 401);

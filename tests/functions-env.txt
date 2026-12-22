@@ -6,3 +6,6 @@ RESEND_API_KEY=test-resend-key
 RESEND_API_URL=http://host.docker.internal:9798
 RESEND_WEBHOOK_SECRET=whsec_dGVzdC13ZWJob29rLXNlY3JldC1vbmx5LWZvci10ZXN0cw==
 LINK_SECRET=test-link-secret-only-for-tests-0123456789
+GMAIL_ADDRESS=portal@gmail.example
+GMAIL_APP_PASSWORD=test test test test
+GMAIL_SMTP_URL=smtp://host.docker.internal:9799

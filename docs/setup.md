@@ -75,12 +75,25 @@ The migrations add the schedules. They do nothing until both values are there.
 
 ## 5. Email
 
+The **Send from** address in the Portal decides how email goes out. A Gmail address goes through Gmail. Any other address goes through Resend, which needs a domain you own.
+
+### Gmail, for the pilot
+
+1. Turn on 2-Step Verification for the Google account, then make an [app password](https://myaccount.google.com/apppasswords). It gives access to the mailbox, so put it only in Supabase.
+2. In Supabase, open **Edge Functions > Secrets** and add `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`.
+3. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.gmail.com`, port `465`, the Gmail address as username and sender, and the same app password.
+4. In the Portal, open **ARYA > System > Email sending**, enter the same Gmail address, tick **Send emails** and save. Then choose **Send me a test**.
+
+Gmail allows about 500 emails a day. Everyone sees the address, replies go to it unless the club has its own contact address, and it keeps a copy of each Portal email. Bounces arrive in its inbox: the Portal does not learn about them, so **Sent** in the Email log does not mean delivered. To cut the Portal off, delete the app password in the Google account.
+
+### Resend, once there is a domain
+
 1. In [Resend](https://resend.com), add a domain or subdomain, such as `mail.example.org`, and add the DNS records it shows. Wait until it says **Verified**.
 2. Create an API key with **Sending access** only, then add it in Supabase under **Edge Functions > Secrets** as `RESEND_API_KEY`.
 3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Add its signing secret, which starts with `whsec_`, in the same place as `RESEND_WEBHOOK_SECRET`.
 4. Leave open and click tracking off for the domain.
-5. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
-6. In the Portal, open **ARYA > System > Email sending**, enter the address, tick **Send emails** and save. Then choose **Send me a test**.
+5. **Sign-in emails:** change the SMTP settings to host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
+6. In the Portal, change **Send from** to an address at the domain, save, and send a test. Then update the privacy policy, which names the email service.
 
 Emails written before you turn it on stay in the log and are not sent. To stop all Portal email, untick **Send emails**. Sign-in emails carry on. The Resend free plan allows 100 emails a day, sign-in emails included. When it is used up, Portal emails wait for the next day.
 
