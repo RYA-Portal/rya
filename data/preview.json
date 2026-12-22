@@ -47,6 +47,12 @@
    "slug": "df95"
   },
   {
+   "id": "d8e2c573-32c4-4fe2-a433-aa2ec959489a",
+   "code": "GEN",
+   "name": "General",
+   "slug": "general"
+  },
+  {
    "id": "7b7ca933-a178-46da-b93a-8c5ce265907a",
    "code": "IOM",
    "name": "International One Metre",

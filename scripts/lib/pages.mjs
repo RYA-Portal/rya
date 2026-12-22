@@ -8,7 +8,7 @@ const LONG = ["January", "February", "March", "April", "May", "June", "July", "A
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const TIERS = { national: "National", state: "State", regional: "Regional", club: "Club" };
 const STATUS = { provisional: "Provisional", reschedule_pending: "Date under review", postponed: "Postponed", withdrawn: "Cancelled" };
-const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL"];
+const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN"];
 
 const parts = (d) => ({ y: +d.slice(0, 4), m: +d.slice(5, 7) - 1, d: +d.slice(8), w: new Date(d + "T00:00:00Z").getUTCDay() });
 export const longDate = (d) => { const p = parts(d); return `${DAYS[p.w]} ${p.d} ${LONG[p.m]} ${p.y}`; };
