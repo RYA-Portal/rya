@@ -89,6 +89,7 @@ input, select { font: inherit; color: var(--foam); background: var(--panel); bor
 .facts { margin: 0 0 1.5rem; max-width: 44rem; } .facts div { display: grid; grid-template-columns: 7rem 1fr; } .facts dd { font-weight: 550; } .event { padding-bottom: 4rem; }
 .subscribe summary, .prose summary { cursor: pointer; font-weight: 600; } .subscribe { max-width: 44rem; } .subscribe > div { padding-top: .75rem; } .copy { display: flex; gap: .6rem; max-width: none; flex-wrap: wrap; } .copy input { flex: 1 1 16rem; min-width: 0; }
 .prose h2 { margin-top: 1.6em; } .prose h3 { margin: 1.4em 0 .3em; } .prose details { border-top: 1px solid var(--line); padding: .8rem 0; } .prose details > div { padding-top: .8rem; } .prose li { max-width: 66ch; margin-bottom: .3em; }
+code { overflow-wrap: anywhere; } pre code { overflow-wrap: normal; }
 pre { overflow-x: auto; background: #04101b; padding: 1rem; border-radius: 8px; font-size: .92rem; }
 
 .monthgrid { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 2.5rem; } .monthgrid caption { text-align: left; font-stretch: 62%; font-weight: 650; font-size: 1.9rem; padding-bottom: .4rem; }

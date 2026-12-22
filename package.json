@@ -7,8 +7,20 @@
   "engines": {
     "node": ">=20"
   },
-  "scripts": {},
+  "scripts": {
+    "start": "npm run build:local && node scripts/serve.mjs",
+    "build": "node scripts/build-site.mjs",
+    "build:local": "node scripts/build-local.mjs",
+    "snapshot": "node scripts/snapshot.mjs",
+    "dev:users": "node scripts/dev-users.mjs",
+    "test": "node --test tests/unit.test.mjs tests/build.test.mjs",
+    "test:db": "bash scripts/test-db.sh",
+    "test:functions": "node --test tests/functions.test.mjs",
+    "test:portal": "node --test tests/portal.test.mjs"
+  },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "playwright": "^1.63.0",
     "supabase": "^3.7.0"
   }
 }

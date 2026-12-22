@@ -1,0 +1,139 @@
+// Drives the Portal in a real browser against the local stack. Needs: npx supabase start, npm start
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { chromium } from "playwright";
+import { makeUser, PASSWORD, sql, stack } from "./stack.mjs";
+
+const PORTAL = process.env.PORTAL_URL ?? "http://127.0.0.1:3000/portal/", run = Date.now().toString(36), mail = (n) => `${n}-${run}@example.test`;
+const id = (slug) => sql(`select id from public.orgs where slug = '${slug}'`), club = id("smmc"), nsw = id("nsw"), faults = [];
+let browser;
+before(async () => { browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {}); });
+after(() => browser?.close());
+
+function code(secret) {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const t = Buffer.alloc(8); t.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(t).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+}
+async function open(email) {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (e) => faults.push(`${email}: ${e.message}`));
+  await page.goto(PORTAL); await page.fill("[name=email]", email); await page.fill("[name=password]", PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click(); await page.locator("#usernav button").waitFor();
+  return page;
+}
+async function twoStep(page) {
+  await go(page, "/account"); await page.getByRole("button", { name: "Set up two-step login" }).click();
+  const secret = await page.locator("code").innerText();
+  await page.fill("[name=code]", code(secret)); await page.getByRole("button", { name: "Turn on two-step login" }).click();
+  await page.getByText("Two-step login is on. Add").waitFor();
+  return secret;
+}
+const at = (page, path) => page.locator(`#main[data-path="${path}"]`).waitFor();
+const go = async (page, path) => { await page.goto(PORTAL + "#" + path); await at(page, path); };
+const toast = (page, text) => page.locator("#toast.on", { hasText: text }).waitFor();
+const press = (at, name) => at.getByRole("button", { name, exact: true }).click();
+
+test("a club admin runs the club", async () => {
+  await makeUser(mail("club"), "smmc", "club_admin");
+  const p = await open(mail("club")), dialog = p.locator("dialog").last();
+  await go(p, `/org/${club}/officials`); await press(p, "Add an official");
+  await dialog.locator("[name=person_name]").fill(`Test Person ${run}`); await dialog.locator("[name=title]").fill("Commodore"); await press(dialog, "Save");
+  await p.getByRole("cell", { name: `Test Person ${run}` }).waitFor();
+
+  await go(p, `/org/${club}/event/new`);
+  const name = `<img src=x onerror=alert(1)> ${run}`;
+  await p.locator("[name=name]").fill(name); await p.locator("[name=start_date]").fill("2027-02-17"); await p.getByLabel("IOM").check();
+  await p.locator(".clashes").getByText("International One Metre Class Australian Championship").waitFor();
+  await press(p, "Add event"); await p.getByRole("heading", { name }).waitFor();
+  assert.equal(await p.locator("#main img").count(), 0, "a name is shown as text");
+  await p.locator("[name=start_date]").fill("2027-02-24"); await p.locator("[name=end_date]").fill("2027-02-24"); await press(p, "Save"); await toast(p, "Event saved");
+  await press(p, "Cancel event"); await press(dialog, "Cancel event"); await toast(p, "Event cancelled");
+  assert.equal(sql(`select status || ' ' || start_date from public.events where name like '%${run}'`), "withdrawn 2027-02-24");
+
+  await go(p, `/org/${club}/season`); await p.locator(".roll select").selectOption({ label: "2026-27" }); await press(p, "Preview");
+  const day = p.locator(".daylist label").filter({ hasText: "27 Mar 2027" }); await day.getByRole("checkbox").uncheck();
+  await press(p, "Update the calendar"); await toast(p, "2 cancelled");
+  await p.locator(".roll select").selectOption({ label: "2026-27" }); await press(p, "Preview"); await day.getByRole("checkbox").check(); await press(p, "Update the calendar"); await toast(p, "2 put back");
+
+  await go(p, `/org/${club}/website`); await p.locator("[name=headline]").fill(`Season ${run}`); await press(p, "Add a membership type");
+  await p.locator(".tier .name").last().fill("Full member"); await press(p.locator(".tier").last(), "Add a fee"); await p.locator(".fee .label").last().fill("Annual"); await p.locator(".fee .amount").last().fill("85.50");
+  await press(p, "Save draft"); await toast(p, "Draft saved");
+  assert.notEqual(sql(`select published ->> 'headline' from public.club_site where club_id = '${club}'`), `Season ${run}`);
+  await press(p, "Publish changes"); await p.getByText("Published", { exact: false }).first().waitFor(); await toast(p, "Published");
+  assert.equal(sql(`select published ->> 'headline' || (published #>> '{tiers,-1,fees,0,amount}') from public.club_site where club_id = '${club}'`), `Season ${run}85.5`);
+
+  await go(p, `/org/${club}/data`); await press(p, "Create a key"); await dialog.locator("[name=p_label]").fill(`Key ${run}`); await press(dialog, "Create key");
+  const key = await p.locator("dialog .copy input").inputValue(); assert.match(key, /^rya_/);
+  const res = await fetch(`${stack().API_URL}/functions/v1/feed/v1/status`, { headers: { "x-club-key": key } }); assert.equal(res.status, 200);
+  await p.locator("dialog").getByRole("button", { name: "Close" }).click();
+  await press(p.locator("tr", { hasText: `Key ${run}` }), "Revoke"); await press(dialog, "Revoke"); await toast(p, "Key revoked");
+  assert.equal((await fetch(`${stack().API_URL}/functions/v1/feed/v1/status`, { headers: { "x-club-key": key } })).status, 401);
+
+  await go(p, `/org/${nsw}/approvals`); await p.getByRole("heading", { name: "Not available" }).waitFor();
+});
+
+test("a State admin needs two-step login, then approves clubs, dates and a schedule", async () => {
+  await makeUser(mail("new")); await makeUser(mail("state"), "nsw", "state_admin");
+  const n = await open(mail("new")); await n.getByRole("heading", { name: "Welcome" }).waitFor();
+  await go(n, "/account"); const apply = n.locator("section", { hasText: "Register a new club" });
+  await apply.locator("[name=p_state_id]").selectOption({ label: "New South Wales" }); await apply.locator("[name=p_name]").fill(`Test Lake ${run}`); await press(apply, "Send application"); await toast(n, "Application sent");
+
+  const p = await open(mail("state")), dialog = p.locator("dialog").last();
+  await go(p, "/"); await p.getByText("locked until you finish two-step login").waitFor();
+  const secret = await twoStep(p);
+  await go(p, `/org/${nsw}/approvals`); await press(p.locator("tr", { hasText: `Test Lake ${run}` }), "Approve"); await press(dialog, "Approve"); await toast(p, "Done");
+  await n.reload(); await go(n, "/"); await n.getByRole("link", { name: `Test Lake ${run}`, exact: true }).waitFor();
+
+  await go(p, `/org/${nsw}/schedules`); await press(p, "Add a schedule"); await dialog.locator("[name=name]").fill(`Draft ${run}`); await press(dialog, "Save");
+  const row = p.locator("tr", { hasText: `Draft ${run}` }); await press(row, "Add from CSV");
+  await p.locator("input[type=file]").setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from(`Name,Start date,End date,Classes,Host,Level\n"Cup, ${run}",12/6/2027,13/6/2027,IOM;DF95,SMMC,State\nBad ${run},2027-02-31,,XYZ,,State\n`) });
+  await p.getByText("unknown class XYZ").waitFor(); await press(dialog, "Add 1 event"); await toast(p, "1 event added");
+  const eventId = sql(`select id from public.events where name = 'Cup, ${run}'`), seen = () => sql(`select count(*) from public.calendar_public where id = '${eventId}'`);
+  assert.equal(seen(), "0", "a draft is private");
+  await press(row, "Publish"); await press(dialog, "Publish"); await toast(p, "Published with 1 event"); assert.equal(seen(), "1");
+
+  await makeUser(mail("race"), "smmc", "race_officer"); const r = await open(mail("race"));
+  await go(r, `/org/${club}/event/${eventId}`); await press(r, "Ask for a new date"); await r.locator("dialog [name=start_date]").fill("2027-06-19"); await r.locator("dialog [name=reason]").fill("Lake closed"); await press(r.locator("dialog"), "Send request"); await toast(r, "Request sent");
+  await go(p, `/org/${nsw}/approvals`); await press(p.locator(".decision", { hasText: `Cup, ${run}` }), "Accept"); await press(dialog, "Accept"); await toast(p, "Done");
+  assert.equal(sql(`select start_date || ' ' || status from public.events where id = '${eventId}'`), "2027-06-19 provisional");
+
+  await press(p, "Sign out"); await p.fill("[name=email]", mail("state")); await p.fill("[name=password]", PASSWORD); await press(p, "Sign in");
+  await p.getByRole("heading", { name: "Enter your code" }).waitFor(); await p.fill("[name=code]", "000000"); await press(p, "Continue"); await p.getByText("did not match").waitFor();
+  await p.fill("[name=code]", code(secret)); await press(p, "Continue"); await p.getByRole("heading", { name: "Home", exact: true }).waitFor();
+});
+
+test("a ticket goes to the State and back", async () => {
+  await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
+  const a = await open(mail("asker")); await go(a, "/support");
+  await a.locator("[name=p_subject]").fill(`Wrong lake ${run}`); await a.locator("[name=p_body]").fill("The address is old."); await press(a, "Send ticket"); await a.getByRole("cell", { name: `Wrong lake ${run}` }).waitFor();
+  const s = await open(mail("helper")); await twoStep(s); await go(s, "/support"); await s.locator("tr", { hasText: `Wrong lake ${run}` }).getByRole("link").click(); await s.getByText("The address is old.").waitFor();
+  await s.locator("[name=p_body]").fill("Secret note"); await s.locator("[name=p_internal]").check(); await press(s, "Send reply"); await s.getByText("Secret note").waitFor();
+  await s.locator("[name=p_body]").fill("Fixed now"); await press(s, "Send reply"); await s.getByText("Fixed now").waitFor();
+  await go(a, "/support"); await a.locator("tr", { hasText: `Wrong lake ${run}` }).getByRole("link").click(); await a.getByText("Fixed now").waitFor();
+  assert.equal(await a.getByText("Secret note").count(), 0);
+});
+
+test("a new person signs up by email, and an invitation waits for them", async () => {
+  sql(`insert into public.role_invites (email, org_id, role) values ('${mail("invited")}', '${club}', 'viewer')`);
+  const p = await (await browser.newContext()).newPage(); p.setDefaultTimeout(8000); await p.goto(PORTAL); await press(p, "Create an account");
+  await p.fill("[name=email]", mail("invited")); await p.fill("[name=password]", "a-long-password-9"); await press(p, "Create account"); await p.getByRole("heading", { name: "Check your email" }).waitFor();
+  const box = stack().INBUCKET_URL ?? stack().MAILPIT_URL, found = await (await fetch(`${box}/api/v1/search?query=${encodeURIComponent("to:" + mail("invited"))}`)).json();
+  const text = (await (await fetch(`${box}/api/v1/message/${found.messages[0].ID}`)).json()).Text; await p.goto(text.match(/http:\/\/\S+verify\S+/)[0].replace(/[)\]]+$/, ""));
+  await p.locator("h1", { hasText: "Home" }).waitFor(); await p.getByText("Viewer").waitFor();
+});
+
+test("no screen threw an error, and none is wider than a phone", async () => {
+  await makeUser(mail("sys"), "arya", "system_admin"); const p = await open(mail("sys")); await twoStep(p); await p.setViewportSize({ width: 390, height: 844 });
+  for (const o of [id("arya"), nsw, club]) {
+    await go(p, `/org/${o}/calendar`);
+    for (const href of await p.locator("#side li a").evaluateAll((a) => a.map((x) => x.getAttribute("href")))) {
+      await go(p, href.slice(1)); assert.equal(await p.locator("#main .error").count(), 0, href);
+      assert.deepEqual(await p.evaluate(() => (document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll("#main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.outerHTML.slice(0, 90)))), [], `${href} is too wide`);
+    }
+  }
+  assert.deepEqual(faults, []);
+});

@@ -17,3 +17,13 @@ export function stack() {
   }
   return env;
 }
+
+export const PASSWORD = "local-portal-1";
+/** Adds a sign-in to the local stack, with a role in the organisation that has this web name. */
+export async function makeUser(email, slug, role) {
+  const s = stack();
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(s.API_URL)) throw new Error("This only runs against the local stack.");
+  const res = await fetch(`${s.API_URL}/auth/v1/admin/users`, { method: "POST", headers: { apikey: s.SERVICE_ROLE_KEY, authorization: `Bearer ${s.SERVICE_ROLE_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD, email_confirm: true }) });
+  if (!res.ok && res.status !== 422) throw new Error(`${email}: ${await res.text()}`);
+  if (role) sql(`insert into public.user_roles (auth_user_id, org_id, role) select u.id, o.id, '${role}' from auth.users u, public.orgs o where u.email = '${email}' and o.slug = '${slug}' on conflict do nothing`);
+}

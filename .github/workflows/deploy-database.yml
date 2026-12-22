@@ -1,0 +1,28 @@
+name: Update database
+# Applies new migrations and functions to the hosted Supabase project. Runs only when someone starts it.
+on:
+  workflow_dispatch:
+    inputs:
+      load_preview:
+        description: "First time only: also load the NSW clubs and events copied from radiosailing.org.au"
+        type: boolean
+        default: false
+permissions: { contents: read }
+concurrency: { group: database, cancel-in-progress: false }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      SEED: ${{ inputs.load_preview && '--include-seed' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx supabase link --project-ref "$PROJECT_REF"
+      - run: npx supabase db push $SEED
+      - run: npx supabase functions deploy --project-ref "$PROJECT_REF"

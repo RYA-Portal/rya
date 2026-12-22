@@ -1,0 +1,4 @@
+# Test values only, for tests/functions.test.mjs. Copy to supabase/functions/.env before npx supabase start.
+CRON_SECRET=test-secret
+MSR_API_KEY_TEST=test-msr-key
+MSR_API_URL=http://host.docker.internal:9797/api/v1

@@ -1,0 +1,47 @@
+# RYA
+
+The public site and Portal for radio sailing in Australia: clubs, officials, calendar and club pages, at national, State and club level.
+
+Built so far: Phase 0 and Phase 1 for NSW. It holds no member data.
+
+## Try it on your computer
+
+You need [Node 22](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```sh
+npm install
+cp tests/functions-env.txt supabase/functions/.env
+npx supabase start     # the database, sign-in and functions
+npm run dev:users      # test sign-ins, one for each kind of user
+npm start              # http://127.0.0.1:3000 and http://127.0.0.1:3000/portal/
+```
+
+Emails sent by sign-in show at http://127.0.0.1:54324. To start again with clean data, run `npx supabase db reset`.
+
+To see only the public site, with no Docker: `npm run build && node scripts/serve.mjs`. It uses the saved copy in `data/preview.json`.
+
+## Put it online
+
+Follow [docs/setup.md](docs/setup.md).
+
+## What is where
+
+| Folder | What it holds |
+|---|---|
+| `supabase/migrations` | The database: tables, access rules, and the functions the Portal calls |
+| `supabase/functions` | Feed API, mySailingResults links |
+| `supabase/seed.sql` | NSW clubs and events copied from radiosailing.org.au on 22 December 2026, and an example SMMC season |
+| `scripts` | Builds the public pages and calendar files |
+| `site` | Styles, the calendar embed and the Portal |
+| `docs` | Setup guide and the Feed API specification |
+
+## Tests
+
+| Command | Checks |
+|---|---|
+| `npm test` | Calendar files, page text, and every link on every page |
+| `npm run test:db` | Who can see and change what, calendar rules, services |
+| `npm run test:functions` | Feed API and mySailingResults |
+| `npm run test:portal` | The Portal in a real browser. Needs `npm start` running, and `npx playwright install chromium` once |
+
+Never put a key, a password or anyone's personal details in this repository. It is public.

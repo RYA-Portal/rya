@@ -1,0 +1,32 @@
+name: Publish site
+# Builds the public site and the Portal, then puts them on GitHub Pages.
+# Until SUPABASE_URL and SUPABASE_ANON_KEY are set as repository variables, it publishes the preview copy.
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+  schedule: [{ cron: "17 * * * *" }]
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  publish:
+    # The hourly run is only useful once there is live data to read.
+    if: github.event_name != 'schedule' || vars.SUPABASE_URL != ''
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm run build
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: dist }
+      - id: deploy
+        uses: actions/deploy-pages@v4

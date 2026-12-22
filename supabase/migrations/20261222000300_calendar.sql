@@ -175,7 +175,7 @@ begin
       new.status := 'provisional';
       new.arya_sanctioned_at := null;
     end if;
-    if v_user then new.held_from := now(); new.sequence := 0; end if;
+    if v_user then new.held_from := clock_timestamp(); new.sequence := 0; end if;
     return new;
   end if;
 

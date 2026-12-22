@@ -1,0 +1,107 @@
+// Club settings: details, venues, officials, access, keys and links, and the club website.
+import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError } from "../lib.js";
+
+const title = (o, t) => h("h1", null, t, h("small", null, o.name));
+const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
+const fromFeed = (what) => h("p", { class: "notice" }, `Your club's own system sends ${what}. Change them there. The State admin can switch this back to the Portal in Data and keys.`);
+/** Opens a form in a box, and closes it when the save works. */
+function edit(name, fields, values, submit, extra) { const box = modal(name, form(fields, values, { submit: async (v) => { await submit(v); box.close(); toast("Saved"); refresh(); }, extra: extra?.(() => box.close()) })); }
+
+// ------------------------------------------------------------ details and venues
+export async function details(o) {
+  const [[row], venues, picked] = await Promise.all([run(db.from("orgs").select("*").eq("id", o.id)), run(db.from("venues").select("*").eq("org_id", o.id).order("name")), run(db.from("org_classes").select("class_id").eq("org_id", o.id))]);
+  const canRename = isSystem() || (o.type === "club" ? has(o.state_id, "state_admin") : isNational("arya_admin")), have = picked.map((p) => p.class_id);
+  const VENUE = [{ name: "name", label: "Venue name", required: true, max: 120 }, { name: "address", label: "Address", max: 300 }, { name: "waterway", label: "Lake or waterway", max: 120 }, { name: "lat", label: "Latitude", type: "number", step: "any", min: "-90", maxValue: "90", hint: "Optional. Right-click the spot in an online map to copy it." }, { name: "lng", label: "Longitude", type: "number", step: "any", min: "-180", maxValue: "180" }, { name: "active", label: "In use", type: "checkbox" }];
+  return [title(o, "Details"),
+    form([{ name: "name", label: "Name", required: true, max: 120, disabled: !canRename, hint: canRename ? null : "The level above you can change this." }, { name: "short_name", label: "Short name", max: 20 }, { name: "location", label: "Where you sail", max: 200, wide: true, hint: "Shown in the club list, such as Rowland Reserve, Bayview." },
+      { name: "website_url", label: "Own website", type: "url", placeholder: "https://" }, { name: "contact_email", label: "Contact email", type: "email", hint: "For State and ARYA only. Never public." }], row,
+      { done: "Details saved", submit: (v) => save(db.from("orgs").update(v).eq("id", o.id)) }),
+    o.type === "club" && panel("Classes you sail", form([{ name: "ids", label: "Classes", type: "checks", options: classOptions() }], { ids: have }, { label: "Save classes", done: "Classes saved", submit: async ({ ids }) => {
+      const add = ids.filter((i) => !have.includes(i)), drop = have.filter((i) => !ids.includes(i));
+      if (add.length) await run(db.from("org_classes").insert(add.map((class_id) => ({ org_id: o.id, class_id }))));
+      if (drop.length) await run(db.from("org_classes").delete().eq("org_id", o.id).in("class_id", drop));
+      refresh();
+    } })),
+    panel("Venues", table([["Name", (v) => v.name], ["Address", (v) => v.address ?? ""], ["Status", (v) => (v.active ? "In use" : "Not in use")], ["", (v) => h("button", { type: "button", class: "btn", onclick: () => edit("Change venue", VENUE, v, (x) => save(db.from("venues").update(x).eq("id", v.id))) }, "Change")]], venues, "Add the places you sail, so events can use them."),
+      h("p", null, h("button", { type: "button", class: "btn", onclick: () => edit("Add a venue", VENUE, { active: true }, (x) => save(db.from("venues").insert({ ...x, org_id: o.id }))) }, "Add a venue")))];
+}
+
+// ------------------------------------------------------------ officials
+export async function officials(o) {
+  const [rows, src] = await Promise.all([run(db.from("officials").select("*").eq("org_id", o.id).order("sort").order("person_name")), areaSource(o, "officials")]);
+  const F = [{ name: "person_name", label: "Name", required: true, max: 120 }, { name: "title", label: "Position", required: true, max: 80, placeholder: "Such as Commodore" }, { name: "email", label: "Email", type: "email", hint: "Private. It also lets this person recover access to the club." }, { name: "show_public", label: "Show name and position on the public site", type: "checkbox" }, { name: "sort", label: "Order in the list", type: "number", min: "0", required: true }, { name: "from_date", label: "From", type: "date", required: true }, { name: "to_date", label: "Until", type: "date", hint: "Leave empty while they hold the position." }];
+  const open = src === "portal", now = rows.filter((r) => !r.to_date || r.to_date >= today()), past = rows.filter((r) => !now.includes(r));
+  const lowEmail = (v) => ({ ...v, email: v.email?.toLowerCase() ?? null });
+  const list = (l, blank) => table([["Name", (r) => r.person_name], ["Position", (r) => r.title], ["Public", (r) => (r.show_public ? "Yes" : "No")], ["Term", (r) => `${date(r.from_date)}${r.to_date ? ` to ${date(r.to_date)}` : ""}`], ["", (r) => open && h("button", { type: "button", class: "btn", onclick: () => edit("Change official", F, r, (v) => save(db.from("officials").update(lowEmail(v)).eq("id", r.id)), (close) => action("Delete", async () => { await save(db.from("officials").delete().eq("id", r.id)); close(); refresh(); }, { confirm: `Delete ${r.person_name}? To keep the history, set an Until date instead.` })) }, "Change")]], l, blank);
+  return [title(o, "Officials"), h("p", null, "Positions shown to the public. They give no access to the Portal. For that, use Access."), !open && fromFeed("the officials"),
+    list(now, "No officials are listed yet."), open && h("p", null, h("button", { type: "button", class: "btn primary", onclick: () => edit("Add an official", F, { show_public: true, sort: now.length, from_date: today() }, (v) => save(db.from("officials").insert({ ...lowEmail(v), org_id: o.id }))) }, "Add an official")),
+    past.length > 0 && h("details", null, h("summary", null, `Past officials (${past.length})`), list(past))];
+}
+
+// ------------------------------------------------------------ access
+export async function access(o) {
+  const [rows, roles] = await Promise.all([rpc("org_access", { p_org_id: o.id }), rpc("grantable_roles", { p_org_id: o.id })]);
+  const admins = rows.filter((r) => r.kind === "role" && r.role === "club_admin").length;
+  const give = () => { const box = modal("Give access", form([{ name: "p_email", label: "Email address", type: "email", required: true, wide: true }, { name: "p_role", label: "Role", type: "select", required: true, options: roles.map((r) => [r.code, r.label]) }], null, { label: "Give access", submit: async (v) => { await rpc("grant_role", { ...v, p_org_id: o.id }); box.close(); toast(`${v.p_email} now has this role, or gets it at first sign in`); refresh(); } })); };
+  return [title(o, "Access"), h("p", null, "Who can work in the Portal here. Someone without an account gets the role when they first sign in with that address."),
+    o.type === "club" && admins < 2 && h("p", { class: "notice" }, "Keep at least two club admins, so the club is never locked out."),
+    table([["Email", (r) => r.email], ["Role", (r) => r.label], ["Status", (r) => (r.kind === "role" ? `Since ${date(r.since)}` : badge("Invited"))],
+      ["", (r) => (r.kind === "role" ? action("End role", async () => { await rpc("end_role", { p_id: r.id }); toast("Role ended"); refresh(); }, { confirm: `End ${r.label} for ${r.email}? It stops at once.` }) : action("Withdraw invitation", async () => { await rpc("revoke_invite", { p_id: r.id }); refresh(); }))]], rows, "Nobody has access yet."),
+    roles.length > 0 && h("p", null, h("button", { type: "button", class: "btn primary", onclick: give }, "Give access"))];
+}
+
+// ------------------------------------------------------------ where data comes from
+const AREAS = { club: "Club details", officials: "Officials", events: "Club events" };
+export async function clubData(o) {
+  const [config, keys, syncs, faults, [msr], queue] = await Promise.all([run(db.from("club_data_config").select("*").eq("club_id", o.id)), run(db.from("sync_keys").select("id,label,prefix,scopes,last_used_at,expires_at,revoked_at").eq("club_id", o.id).is("revoked_at", null).order("created_at")),
+    run(db.from("sync_log").select("*").eq("club_id", o.id).order("at", { ascending: false }).limit(20)), rpc("my_club_faults", { p_club_id: o.id }), run(db.from("club_msr_config").select("*").eq("club_id", o.id)), run(db.from("msr_sync_queue").select("status").eq("club_id", o.id).neq("status", "done").limit(1000))]);
+  const src = (a) => config.find((c) => c.area === a)?.source ?? "portal", mayset = isSystem() || has(o.state_id, "state_admin");
+  const newKey = () => { const box = modal("Create a key", form([{ name: "p_label", label: "Name", required: true, max: 60, placeholder: "Such as Club website" }, { name: "p_scopes", label: "What it may send", type: "checks", options: [["club", "Club details"], ["officials", "Officials"], ["events", "Events"], ["status", "Read status"]] }, { name: "p_expires_months", label: "Expires after", type: "select", required: true, options: [[12, "12 months"], [6, "6 months"], [24, "24 months"]] }], { p_scopes: ["events", "status"] }, { label: "Create key", submit: async (v) => { if (!v.p_scopes.length) throw new AppError("Choose at least one thing the key may send."); const r = await rpc("issue_sync_key", { ...v, p_club_id: o.id, p_expires_months: Number(v.p_expires_months) }); box.close(); refresh(); setTimeout(() => showOnce("Your new key", r.key, "Copy it now and keep it in your own system's settings. It is not shown again.")); } })); };
+  return [title(o, "Data and keys"),
+    panel("Where each area is kept", h("p", null, mayset ? "Portal means people edit it here. Feed means the club's own system sends it." : "Your State admin can switch an area between the Portal and your own system."),
+      table([["Area", (a) => AREAS[a]], ["Kept in", (a) => (src(a) === "feed" ? "Club's own system (Feed)" : "Portal")], ["", (a) => mayset && action(src(a) === "feed" ? "Switch to Portal" : "Switch to Feed", async () => { await save(db.from("club_data_config").upsert({ club_id: o.id, area: a, source: src(a) === "feed" ? "portal" : "feed", effective_from: today() })); refresh(); }, { confirm: src(a) === "feed" ? `Switch ${AREAS[a]} to the Portal? The Feed for it is then refused.` : `Switch ${AREAS[a]} to Feed? It can then no longer be edited here.` })]], Object.keys(AREAS))),
+    panel("Feed keys", h("p", null, "A key lets the club's own system send data. ", h("a", { href: `${base}/help/api/` }, "Read the Feed API guide"), "."), h("p", null, "Address: ", h("code", null, `${apiUrl}/functions/v1/feed/v1`)),
+      table([["Name", (k) => k.label], ["Starts with", (k) => h("code", null, `rya_${k.prefix}`)], ["May send", (k) => k.scopes.map(words).join(", ")], ["Last used", (k) => (k.last_used_at ? when(k.last_used_at) : "Never")], ["Expires", (k) => (Date.parse(k.expires_at) < Date.now() ? badge("Expired", "b-withdrawn") : date(k.expires_at))],
+        ["", (k) => [action("Replace", async () => { const r = await rpc("regenerate_sync_key", { p_id: k.id }); refresh(); setTimeout(() => showOnce("Your new key", r.key, "Copy it now. The old key keeps working for 7 days.")); }, { confirm: "Create a new key in place of this one? The old key works for 7 more days." }), " ", action("Revoke", async () => { await rpc("revoke_sync_key", { p_id: k.id }); toast("Key revoked"); refresh(); }, { confirm: "Revoke this key? Your system stops being able to send data at once." })]]], keys, "No keys yet."),
+      h("p", null, h("button", { type: "button", class: "btn", onclick: newKey }, "Create a key"))),
+    panel("Recent uploads", table([["When", (s) => when(s.at)], ["Area", (s) => words(s.area)], ["Result", (s) => `${s.created} created, ${s.updated} updated, ${s.unchanged} unchanged, ${s.rejected} rejected`], ["Reasons", (s) => [...new Set((s.reasons ?? []).map((r) => r.reason))].slice(0, 3).join(" ")]], syncs, "Nothing has been sent yet.")),
+    faults.length > 0 && panel("Problems", table([["Last seen", (f) => when(f.last_seen)], ["Problem", (f) => f.message], ["Times", (f) => String(f.count)], ["Status", (f) => words(f.status)]], faults)),
+    panel("mySailingResults", h("p", null, "Sends your club events to mySailingResults, so you do not enter them twice."), msr?.enabled && h("p", null, `Key: ${words(msr.key_status ?? "missing")}. Last sent: ${msr.last_ok_at ? when(msr.last_ok_at) : "never"}. Waiting: ${queue.filter((q) => ["pending", "working"].includes(q.status)).length}. Needs a look: ${queue.filter((q) => ["failed", "needs_review"].includes(q.status)).length}.`),
+      form([{ name: "p_enabled", label: "Send our events to mySailingResults", type: "checkbox" }, { name: "p_msr_club_id", label: "mySailingResults club number", type: "number", min: "1" }, { name: "p_api_key_ref", label: "Key name", max: 60, placeholder: `MSR_API_KEY_${(o.short_name ?? "CLUB").toUpperCase().replace(/[^A-Z0-9]/g, "")}`, hint: "The name of the secret that holds the key. Never paste the key itself here." }, { name: "p_draft", label: "Send provisional events as drafts", type: "checkbox" }],
+        { p_enabled: msr?.enabled, p_msr_club_id: msr?.msr_club_id, p_api_key_ref: msr?.api_key_ref, p_draft: msr?.push_provisional_as_draft ?? true }, { done: "Saved", submit: async (v) => { await rpc("set_msr_config", { ...v, p_club_id: o.id }); refresh(); }, extra: msr?.enabled && action("Send all coming events now", async () => toast(`${await rpc("msr_push_season", { p_club_id: o.id })} events are queued`)) }))];
+}
+
+// ------------------------------------------------------------ website
+export async function website(o) {
+  const [site] = await run(db.from("club_site").select("*").eq("club_id", o.id)), v = site ?? { mode: "listing", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", tiers: [] };
+  const url = `${location.origin}${base}/${state.orgs.find((s) => s.id === o.state_id)?.slug}/c/${o.slug}/`;
+  const { published, published_at, updated_at, club_id, ...draft } = site ?? {};
+  const same = site && published && JSON.stringify(sorted(draft)) === JSON.stringify(sorted(published));
+  const tiers = tierEditor(v.tiers);
+  const preview = h("div", { class: "swatch" });
+  const el = form([
+    { name: "mode", label: "What the club uses", type: "select", required: true, options: [["full", "Full club website"], ["embed", "Calendar shown on our own website"], ["listing", "Club listing only"]], wide: true },
+    { name: "headline", label: "Headline", max: 80, placeholder: "Such as Season 26/27" }, { name: "eyebrow", label: "Line under the headline", max: 80, placeholder: "Such as Established 1998" }, { name: "intro", label: "Introduction", type: "textarea", max: 600, rows: 3, wide: true },
+    { name: "brand_colour", label: "Club colour", type: "color" }, { name: "accent_colour", label: "Button colour", type: "color" }, preview,
+    { name: "logo_url", label: "Logo address", hint: "A web address that starts with https://." }, { name: "hero_url", label: "Main photo address", hint: "A web address that starts with https://. Only use photos you have permission to show." },
+    { name: "home_layout", label: "Home page layout", type: "select", required: true, options: [["a", "Large banner, then events, then membership"], ["b", "Short banner, with events and membership side by side"]], wide: true },
+    { name: "about_md", label: "About the club", type: "textarea", rows: 8, max: 20000, wide: true, hint: "Start a line with ## for a heading, or - for a list." },
+    { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], v,
+  { label: "Save draft", submit: async (x) => { const row = { ...x, tiers: tiers.read(), club_id: o.id }; await save(site ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); toast("Draft saved. Publish when you are ready."); refresh(); },
+    change: (x) => { preview.style.setProperty("--brand", x.brand_colour); preview.style.background = x.brand_colour; preview.style.color = readable(x.brand_colour); preview.replaceChildren(h("strong", null, x.headline || o.name), h("span", { style: `background:${x.accent_colour};color:${readable(x.accent_colour)}` }, "Button")); } });
+  return [title(o, "Website"), h("p", null, !site ? "Fill this in, save it, then publish." : same ? `Published ${when(published_at)}. ` : published ? `You have changes that are not published yet. Last published ${when(published_at)}. ` : "Saved as a draft. Nothing is public yet. ", published && h("a", { href: url }, "See the live site")),
+    site && !same && h("p", null, action("Publish changes", async () => { await rpc("publish_club_site", { p_club_id: o.id }); toast("Published. The public site updates within an hour."); refresh(); }, { kind: "primary" })),
+    el, panel("Show the calendar on your own website", h("p", null, "Paste this where the calendar should go."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/calendar.js" data-club="${o.slug}" data-scope="club"></script>`)))];
+}
+const sorted = (x) => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted(x[k])])) : x);
+function readable(c) { const l = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); const y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; return (y + 0.05) / 0.05 > 1.05 / (y + 0.05) ? "#06141f" : "#fff"; }
+
+function tierEditor(start) {
+  const list = h("div"), input = (label, cls, value, props) => { const i = h(props?.rows ? "textarea" : "input", { class: cls, ...props }); i.value = value ?? ""; return h("label", null, label, i); };
+  const feeRow = (f = {}) => { const kind = h("select", { class: "kind" }, [["club", "Club fee"], ["state", "State fee"], ["joining", "Joining fee"]].map(([v, t]) => h("option", { value: v }, t))); kind.value = f.kind ?? "club"; const r = h("div", { class: "fee" }, input("Fee", "label", f.label, { maxlength: "60" }), input("Amount ($)", "amount", f.amount, { type: "number", min: "0", step: "0.01" }), h("label", null, "Kind", kind), h("button", { type: "button", class: "btn", onclick: () => r.remove() }, "Remove fee")); return r; };
+  const tierRow = (t = {}) => { const fees = h("div", { class: "fees" }, (t.fees ?? []).map(feeRow)); const r = h("div", { class: "tier" }, input("Membership type", "name", t.name, { maxlength: "60" }), input("Description", "description", t.description, { maxlength: "300" }), input("What it includes, one on each line", "includes", (t.includes ?? []).join("\n"), { rows: "3" }), fees, h("p", { class: "actions" }, h("button", { type: "button", class: "btn", onclick: () => fees.append(feeRow()) }, "Add a fee"), h("button", { type: "button", class: "btn", onclick: () => r.remove() }, "Remove this type"))); return r; };
+  list.append(...(start ?? []).map(tierRow));
+  const val = (el, c) => el.querySelector("." + c).value.trim();
+  return { el: h("fieldset", { class: "field wide" }, h("legend", null, "Membership types"), list, h("p", null, h("button", { type: "button", class: "btn", onclick: () => list.append(tierRow()) }, "Add a membership type"))),
+    read: () => [...list.children].map((t) => { if (!val(t, "name")) throw new AppError("Give every membership type a name, or remove it."); return { name: val(t, "name"), description: val(t, "description"), includes: val(t, "includes").split("\n").map((s) => s.trim()).filter(Boolean), fees: [...t.querySelectorAll(".fee")].map((f) => ({ label: val(f, "label") || "Fee", amount: Number(val(f, "amount") || 0), kind: val(f, "kind") })) }; }) };
+}

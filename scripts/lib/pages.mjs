@@ -188,7 +188,7 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
       continue;
     }
     const tiers = site.tiers ?? [], money = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
-    const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.lines ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.lines ?? []).length > 0 && html`<p class="price">${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.lines ?? []).length > 1 && html`<dl>${t.lines.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
+    const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.fees ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.fees ?? []).length > 0 && html`<p class="price">${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.fees ?? []).length > 1 && html`<dl>${t.fees.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
     const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
     const constitution = webUrl(site.constitution_url) && html`<p><a href="${webUrl(site.constitution_url)}" rel="noopener">Read the club constitution</a></p>`;
     const hero = asset(site.hero_url), logo = asset(site.logo_url);
@@ -227,7 +227,7 @@ ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosa
   const anchors = (s) => s.replace(/<h4>([^<]+)<\/h4>/g, (_, t) => `<h3 id="${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}">${t}</h3>`);
   add("/help/api/", { title: "Feed API guide", nav: { on: "help" }, body: html`${head("Feed API guide", "For clubs that keep their officials and events in their own system.")}<div class="wrap prose">
 <h2>Send your records</h2><p>Create a key in <strong>Portal &gt; Club settings &gt; Feed keys</strong>. Send it in the <code>X-Club-Key</code> header. The key already says which club you are.</p>
-<pre><code>${`curl -X POST ${cfg.api ?? "https://YOUR-PROJECT.supabase.co"}/functions/v1/feed/v1/events \\
+<pre tabindex="0"><code>${`curl -X POST ${cfg.api ?? "https://YOUR-PROJECT.supabase.co"}/functions/v1/feed/v1/events \\
   -H "X-Club-Key: YOUR_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"rows":[{"ext_id":"2027-001","name":"Autumn Cup","start_date":"2027-04-10","classes":["IOM"]}]}'`}</code></pre>

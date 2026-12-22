@@ -2,7 +2,7 @@
 //   SUPABASE_URL, SUPABASE_ANON_KEY  read live data; without them the saved preview copy is used
 //   BASE_PATH                        where the site sits, such as /rya
 //   SITE_ORIGIN                      such as https://example.org
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { load } from "./lib/load.mjs";
 import { pages } from "./lib/pages.mjs";
@@ -44,6 +44,9 @@ for (const e of data.events) cal(`/events/${e.id}/event.ics`, e.name, [e]);
 
 await cp(new URL("site/", root), dist, { recursive: true });
 await cp(new URL("docs/openapi.yaml", root), new URL("help/openapi.yaml", dist));
+await cp(new URL("node_modules/@supabase/supabase-js/dist/umd/supabase.js", root), new URL("portal/vendor/supabase.js", dist));
+const shell = await readFile(new URL("portal/index.html", dist), "utf8");
+await write("/portal/index.html", shell.replace(" %API%", api ? ` ${new URL(api).origin}` : ""));
 await write("/portal/config.js", `window.RYA = ${JSON.stringify({ url: api, key, base: cfg.base })};\n`);
 await write("/embed/clubs.json", JSON.stringify(Object.fromEntries(data.clubs.map((c) => [c.slug, clubPath(c)]))));
 await write("/.nojekyll", "");
