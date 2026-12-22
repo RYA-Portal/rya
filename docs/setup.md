@@ -51,22 +51,25 @@ Then turn on two-step login in **My account**. Every other role is given out in 
 
 Email and mySailingResults are sent by Edge Functions that the database calls. Do this once.
 
-1. In Supabase, open **Edge Functions > Secrets** and add `CRON_SECRET` and `LINK_SECRET`. Each is its own long random value. Never put them in the Portal, in chat or in this repository. To make a value:
+1. Run this in the Supabase **SQL editor**. It makes the secret the database uses to call the functions, saves the address to call, and shows the secret. Put your project's reference in the address first.
+
+   ```sql
+   select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'functions_url');
+   select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'cron_secret');
+   select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret';
+   ```
+2. In Supabase, open **Edge Functions > Secrets** and add two secrets. Never put them in the Portal, in chat or in this repository.
+   - `CRON_SECRET`: the value step 1 showed.
+   - `LINK_SECRET`: another long random value, at least 32 characters. It signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
+
+   To make a value:
 
    ```sh
    openssl rand -hex 32                                                  # Mac or Linux
    [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')     # Windows PowerShell
    ```
 
-   To use a terminal instead, run `npx supabase login` and `npx supabase link --project-ref <project-ref>` once, then `npx supabase secrets set NAME=value`.
-
-   `LINK_SECRET` signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
-2. Tell the database where to call. Run this in the Supabase **SQL editor**:
-
-   ```sql
-   select vault.create_secret('<the same CRON_SECRET>', 'cron_secret');
-   select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'functions_url');
-   ```
+To add secrets from a terminal instead, run `npx supabase login` and `npx supabase link --project-ref <project-ref>` once, then `npx supabase secrets set NAME=value`.
 
 The migrations add the schedules. They do nothing until both values are there.
 
