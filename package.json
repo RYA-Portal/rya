@@ -1,0 +1,14 @@
+{
+  "name": "rya",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "RYA portal: ARYA > State > Club",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {},
+  "devDependencies": {
+    "supabase": "^3.7.0"
+  }
+}
