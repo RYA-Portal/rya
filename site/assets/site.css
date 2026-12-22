@@ -112,3 +112,7 @@ footer { border-top: 1px solid var(--line); padding: 2rem 0; color: var(--dim); 
   .monthgrid td { padding: .15rem; font-size: .75rem; }
 }
 @media print { .top, footer, .filters, .subscribe, .preview, .horizon, .actions { display: none; } body { background: #fff; color: #000; } .head { background: none; } .where, .when span, .month h2 { color: #333; } }
+/* The help form and question page */
+.ask { display: grid; gap: .5rem; max-width: 40rem; margin: 1.5rem 0; } .ask[hidden] { display: none; } .ask label { margin-top: .6rem; font-weight: 600; } .ask input, .ask select, .ask textarea { width: 100%; } .ask small { color: var(--dim); font-size: .95rem; } .ask .actions { margin: 1rem 0 0; }
+.ask textarea { font: inherit; color: var(--foam); background: var(--panel); border: 1.5px solid var(--dim); border-radius: 8px; padding: .55rem .75rem; resize: vertical; } .trap { position: absolute; left: -9999px; }
+main .notice.error { border-color: #ffb4a0; background: #4a1a0c; } .thread { list-style: none; padding: 0; } .thread li { border-left: 3px solid var(--line); padding: .2rem 0 .2rem 1rem; margin-bottom: 1.25rem; } .thread li p { margin-bottom: .3rem; }

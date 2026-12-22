@@ -1,4 +1,5 @@
 // Small helpers for the public pages. Everything on the page still reads without this file.
+import "./report.js";
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" });
 

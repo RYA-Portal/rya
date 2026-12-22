@@ -47,7 +47,7 @@ export function pages(data, cfg) {
   const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}">${sail(code)}${code}</span>`;
   const badge = (e) => STATUS[e.status] && html`<span class="badge b-${e.status}">${STATUS[e.status]}</span>`;
 
-  function layout({ title, path, nav, body, club, desc, noindex }) {
+  function layout({ title, path, nav, body, club, desc, noindex, script }) {
     const c = club && siteBy[club.id];
     const brand = hex(c?.brand_colour), accent = hex(c?.accent_colour);
     const style = brand && `--brand:${brand};--on-brand:${textOn(brand)};` + (accent ? `--club-accent:${accent};--on-accent:${textOn(accent)}` : "");
@@ -62,11 +62,11 @@ export function pages(data, cfg) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>${desc && html`<meta name="description" content="${desc}">`}
 ${(noindex || cfg.preview) && html`<meta name="robots" content="noindex">`}
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'">
-<meta name="theme-color" content="#071b2c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'${cfg.api && " " + new URL(cfg.api).origin}; base-uri 'self'; form-action 'self'">
+${cfg.api && html`<meta name="rya-api" content="${cfg.api}">`}<meta name="referrer" content="same-origin"><meta name="theme-color" content="#071b2c">
 <link rel="icon" href="${u("/assets/icon.svg")}" type="image/svg+xml">
 <link rel="preload" href="${u("/assets/fonts/saira.woff2")}" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>
+<link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>${script && html`<script type="module" src="${u(script)}?v=${cfg.version}"></script>`}
 </head><body${style && html` class="clubsite" style="${style}"`}>
 <a class="skip" href="#main">Skip to content</a>
 ${cfg.preview && html`<p class="preview">Preview site. The club list and events were copied from radiosailing.org.au on ${longDate(cfg.copied).slice(4)}. Check dates with the host club.</p>`}
@@ -221,8 +221,20 @@ ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosa
   // ------------------------------------------------------------ help, privacy, status
   const helpList = data.help.filter((h) => h.category !== "Feed API");
   const cats = [...new Set(helpList.map((h) => h.category))];
-  add("/help/", { title: "Help", nav: { on: "help" }, body: html`${head("Help")}<div class="wrap prose">${cats.map((cat) => html`<h2>${cat}</h2>${helpList.filter((h) => h.category === cat).map((h) => html`<details id="${h.slug}"><summary>${h.title}</summary><div>${raw(md(h.body_md, 3))}</div></details>`)}`)}
-<h2>Something else</h2><p>Sign in to the Portal and raise a ticket. Your club or State answers first.</p><p><a href="${u("/portal/#/support")}">Raise a ticket</a></p><p>Connecting a club system? <a href="${u("/help/api/")}">Read the Feed API guide</a>.</p></div>` });
+  // Hidden until help.js hears that the form is open, so nobody fills in a form that cannot be sent.
+  const askForm = html`<form class="ask" data-ask hidden><h3>Ask without a sign-in</h3><p>We email you a link to confirm the address is yours. Replies come to the same address.</p>
+<label for="ask-org">Your club or State</label><select id="ask-org" name="org" required><option value="">Choose one</option>${data.states.map((s) => html`<optgroup label="${s.name}"><option value="${s.id}">${s.name}, not about one club</option>${data.clubs.filter((c) => c.state_slug === s.slug).map((c) => html`<option value="${c.id}">${c.name}</option>`)}</optgroup>`)}</select>
+<label for="ask-category">What it is about</label><select id="ask-category" name="category" required><option value="other">A general question</option><option value="content">Something on this site is unclear</option><option value="data_correction">Something on this site is wrong</option><option value="bug">Something does not work</option><option value="privacy">Privacy</option></select>
+<label for="ask-email">Your email address</label><input id="ask-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+<label for="ask-subject">Subject</label><input id="ask-subject" name="subject" minlength="3" maxlength="160" required>
+<label for="ask-body">Your question</label><textarea id="ask-body" name="body" rows="6" maxlength="5000" aria-describedby="ask-hint" required></textarea><small id="ask-hint">Leave out health details and anything private about other people.</small>
+<div class="trap" aria-hidden="true"><label for="ask-website">Leave this empty</label><input id="ask-website" name="website" tabindex="-1" autocomplete="off"></div>
+<p class="actions"><button class="btn primary">Send question</button></p><div data-error></div><p><a href="${u("/privacy/")}">How we handle your details</a></p></form>`;
+  add("/help/", { title: "Help", nav: { on: "help" }, script: "/assets/help.js", body: html`${head("Help")}<div class="wrap prose">${cats.map((cat) => html`<h2>${cat}</h2>${helpList.filter((h) => h.category === cat).map((h) => html`<details id="${h.slug}"><summary>${h.title}</summary><div>${raw(md(h.body_md, 3))}</div></details>`)}`)}
+<h2 id="ask">Something else</h2><p>Have a sign-in? <a href="${u("/portal/#/support")}">Raise a ticket in the Portal</a>. Your club or State answers first.</p>${cfg.api && askForm}<p>Connecting a club system? <a href="${u("/help/api/")}">Read the Feed API guide</a>.</p></div>` });
+  const linked = (attr, note) => html`<div class="wrap prose"><div ${raw(attr)}><p>${cfg.api ? "Loading." : "This page works once the Portal is connected."}</p></div><noscript><p>${note}</p></noscript></div>`;
+  add("/help/ticket/", { title: "Your question", nav: { on: "help" }, noindex: true, script: cfg.api && "/assets/help.js", body: html`${head("Your question")}${linked("data-ticket", "This page needs JavaScript to show your question.")}` });
+  add("/unsubscribe/", { title: "Email notices", nav: {}, noindex: true, script: cfg.api && "/assets/help.js", body: html`${head("Email notices")}${linked("data-unsubscribe", "This page needs JavaScript to change your notices.")}` });
   const feed = data.help.filter((h) => h.category === "Feed API");
   const anchors = (s) => s.replace(/<h4>([^<]+)<\/h4>/g, (_, t) => `<h3 id="${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}">${t}</h3>`);
   add("/help/api/", { title: "Feed API guide", nav: { on: "help" }, body: html`${head("Feed API guide", "For clubs that keep their officials and events in their own system.")}<div class="wrap prose">

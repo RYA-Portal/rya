@@ -1,15 +1,15 @@
-// The three Edge Functions over HTTP, against the local stack and a stand-in for mySailingResults.
+// The Edge Functions over HTTP, against the local stack and stand-ins for mySailingResults and Resend.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { sql, stack } from "./stack.mjs";
 
 const url = () => stack().FUNCTIONS_URL;
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const tag = randomBytes(3).toString("hex");
 const key = `rya_test_${randomBytes(16).toString("hex")}`, token = `ryain_${randomBytes(16).toString("hex")}`;
-let club, msr, calls = [], answer = () => [201, { event_id: 70001, status: "published" }];
+let club, msr, resend, sent = [], mailAnswer = () => [200, { id: "re_1" }], calls = [], answer = () => [201, { event_id: 70001, status: "published" }];
 
 before(async () => {
   club = sql(`insert into orgs (type, name, slug, state_id, status) select 'club', 'Fn Club ${tag}', 'fn-${tag}', id, 'active' from orgs where type = 'state' and slug = 'nsw' returning id;`);
@@ -23,10 +23,22 @@ before(async () => {
     });
   });
   await new Promise((r) => msr.listen(9797, "0.0.0.0", r));
+  resend = createServer((req, res) => {
+    let b = ""; req.on("data", (d) => (b += d)).on("end", () => {
+      const mail = JSON.parse(b), [status, body] = mailAnswer(mail); sent.push({ ...mail, path: req.url, auth: req.headers.authorization, key: req.headers["idempotency-key"] });
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    });
+  });
+  await new Promise((r) => resend.listen(9798, "0.0.0.0", r));
+  // Old emails are parked, so these tests only send their own.
+  sql(`update email_outbox set status = 'logged' where status in ('pending','sending'); update app_settings set value = '"send"' where key = 'email_mode';
+       update app_settings set value = '"notify@mail.example"' where key = 'email_from'; update app_settings set value = '"https://site.example/rya/"' where key = 'site_url'; delete from rate_limits where bucket like 'help-%' or bucket like 'error-%';`);
 });
 after(() => {
-  msr.close();
-  sql(`delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
+  msr.close(); resend.close();
+  sql(`update app_settings set value = '"log"' where key = 'email_mode'; update app_settings set value = '""' where key in ('email_from','site_url');
+       delete from tickets where raised_by_email like '%-${tag}@mail.example'; delete from ticket_requests where email like '%-${tag}@mail.example'; delete from client_errors where message like '%${tag}%';
+       delete from email_suppressions where email like '%-${tag}@mail.example'; delete from email_outbox where recipient like '%-${tag}@mail.example';delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
        delete from events where org_id = '${club}'; delete from inbound_tokens where token_hash = '${sha(token)}';
        delete from email_outbox where entity_id in (select id from orgs where slug like '%${tag}');
        delete from orgs where slug like '%${tag}';`);
@@ -93,4 +105,69 @@ test("msr-push: creates once, retries safely, then patches", async () => {
   await push();
   assert.equal(calls[2].method, "PATCH"); assert.equal(calls[2].url, "/api/v1/events/70001"); assert.deepEqual(calls[2].body, { status: "cancelled_hidden" });
   assert.deepEqual(await (await push()).json(), {});
+});
+
+const mail = (n) => `${n}-${tag}@mail.example`, pub = (path, body) => fetch(`${url()}/public/v1/${path}`, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const send = async (secret = "test-secret") => { sent = []; const r = await fetch(`${url()}/send-email`, { method: "POST", headers: { "x-cron-secret": secret } }); return r.status === 200 ? r.json() : r.status; };
+const status = (to) => sql(`select status from email_outbox where recipient = '${to}' order by dedupe_key desc limit 1`);
+const queue = (code, to, org = "nsw") => sql(`select app.queue_email('${code}', (select id from orgs where slug = '${org}'), '${to}', '{"event":"Cup <b>& co</b>"}', 'test', null, clock_timestamp()::text)`);
+const hook = (event, { secret = "dGVzdC13ZWJob29rLXNlY3JldC1vbmx5LWZvci10ZXN0cw==", at = Math.floor(Date.now() / 1000) } = {}) => {
+  const body = JSON.stringify(event), mac = createHmac("sha256", Buffer.from(secret, "base64")).update(`msg_1.${at}.${body}`).digest("base64");
+  return fetch(`${url()}/email-webhook`, { method: "POST", headers: { "svix-id": "msg_1", "svix-timestamp": String(at), "svix-signature": `v1,bm9wZQ== v1,${mac}` }, body });
+};
+
+test("send-email: needs its secret", async () => assert.equal(await send("wrong"), 401));
+test("send-email: sends safe HTML and plain text, once", async () => {
+  queue("EVENT_CHANGED", mail("reader"));
+  assert.deepEqual(await send(), { sent: 1 });
+  const m = sent[0];
+  assert.equal(m.path, "/emails"); assert.equal(m.auth, "Bearer test-resend-key"); assert.equal(m.from, '"New South Wales via RYA Portal" <notify@mail.example>'); assert.deepEqual(m.to, [mail("reader")]);
+  assert.match(m.html, /Cup &#60;b&#62;&#38; co/); assert.ok(!m.html.includes("<b>")); assert.match(m.text, /https:\/\/site\.example\/rya\/portal\/#\//);
+  assert.equal(m.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click"); assert.match(m.key, /^[0-9a-f-]{36}-0$/);
+  assert.deepEqual(await send(), {});
+});
+test("send-email: one failure of the service holds the rest back", async () => {
+  for (const n of ["h1", "h2", "h3"]) queue("TEST_EMAIL", mail(n));
+  mailAnswer = () => [429, { name: "daily_quota_exceeded", message: "limit" }];
+  assert.deepEqual(await send(), { pending: 3 }); assert.equal(sent.length, 1);
+  sql(`update email_outbox set next_attempt_at = now() where recipient like 'h%-${tag}@mail.example'`);
+  mailAnswer = () => [200, { id: "re_2" }];
+  assert.deepEqual(await send(), { sent: 3 }); assert.equal(sent[0].headers, undefined, "a personal email has no unsubscribe");
+});
+test("email-webhook: refuses a wrong or old signature", async () => {
+  assert.equal((await hook({ type: "email.delivered" }, { secret: "bm9wZQ==" })).status, 401);
+  assert.equal((await hook({ type: "email.delivered" }, { at: 1700000000 })).status, 401);
+  assert.equal((await fetch(`${url()}/email-webhook`, { method: "POST", body: "{}" })).status, 401);
+});
+test("email-webhook: a bounce marks the log and blocks the address", async () => {
+  const id = sql(`select id from email_outbox where recipient = '${mail("h1")}'`);
+  assert.equal((await hook({ type: "email.bounced", data: { to: [mail("h1")], tags: { outbox_id: id }, bounce: { type: "Permanent", message: "No such user" } } })).status, 200);
+  assert.equal(status(mail("h1")), "bounced"); queue("TEST_EMAIL", mail("h1")); assert.deepEqual(await send(), {}); assert.equal(status(mail("h1")), "suppressed");
+  assert.equal((await hook({ type: "email.delivered", data: { to: ["new-person@mail.example"] } })).status, 200, "sign-in emails have no row of ours");
+});
+test("public: unsubscribe from the email and from the page", async () => {
+  queue("EVENT_CHANGED", mail("quits")); await send(); const m = sent[0], token = m.text.match(/unsubscribe\/#(\S+)/)[1];
+  const one = await fetch(`${url()}/public/v1/unsubscribe/${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" });
+  assert.equal(one.status, 200); assert.ok(m.headers["List-Unsubscribe"].endsWith(`/public/v1/unsubscribe/${token}>`));
+  queue("EVENT_CHANGED", mail("quits")); assert.deepEqual(await send(), {});
+  assert.deepEqual(await (await pub("unsubscribe", { token })).json(), { org: "New South Wales", choice: "org" });
+  assert.equal((await (await pub("unsubscribe", { token, choice: "none" })).json()).choice, "none");
+  assert.equal((await pub("unsubscribe", { token: token.replace(/.$/, (c) => (c === "0" ? "1" : "0")) })).status, 404, "a changed token is refused");
+});
+test("public: a question goes from the form to the State and back", async () => {
+  assert.deepEqual(await (await pub("help")).json(), { open: true });
+  const q = { org: club, email: mail("asks"), category: "other", subject: `When ${tag}`, body: "Which days?" };
+  assert.equal((await pub("help", { ...q, website: "http://spam" })).status, 202); assert.equal((await pub("help", { ...q, org: "x" })).status, 422);
+  assert.equal(sql(`select count(*) from ticket_requests where email = '${mail("asks")}'`), "0", "robots and bad forms leave nothing");
+  assert.equal((await pub("help", q)).status, 202); await send();
+  const token = sent.find((m) => m.to[0] === mail("asks")).text.match(/help\/ticket\/#(\S+)/)[1], ticket = async (more) => (await pub("ticket", { token, ...more })).json();
+  assert.equal((await ticket({ action: "view" })).state, "unconfirmed"); assert.equal((await ticket({ action: "confirm" })).state, "open");
+  assert.equal((await ticket({ action: "reply", body: "Hello?" })).messages.length, 2); assert.equal((await ticket({ action: "close" })).state, "closed");
+  assert.equal((await pub("ticket", { token: token.replace(/^./, (c) => (c === "0" ? "1" : "0")), action: "view" })).status, 404);
+  assert.equal((await pub("unsubscribe", { token })).status, 404, "a ticket link is no use elsewhere");
+});
+test("public: page errors are kept without personal details", async () => {
+  assert.equal((await pub("errors", { page: "/rya/help/?email=a@b.example", message: `Broke ${tag} a@b.example` })).status, 202);
+  assert.equal(sql(`select page || message from client_errors where message like '%${tag}%'`), `/rya/help/Broke ${tag} [email]`);
+  const pre = await fetch(`${url()}/public/v1/errors`, { method: "OPTIONS" }); assert.equal(pre.status, 204); assert.equal(pre.headers.get("access-control-allow-origin"), "*");
 });

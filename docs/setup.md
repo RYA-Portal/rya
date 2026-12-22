@@ -22,12 +22,12 @@ The hosted project is in **Sydney (ap-southeast-2)** on the Free plan. Move to P
    | Secret | `SUPABASE_DB_PASSWORD` | The password you chose for the project |
    | Variable | `SUPABASE_PROJECT_REF` | Project settings > General |
 
-3. Then run **Actions > Update database** after each change to `supabase/`. It applies only what is new.
+3. Then run **Actions > Update database** after each change to `supabase/`. It applies only what is new. Do this before you merge a change to the Portal that needs it, because merging publishes the site.
 4. In Supabase, open **Authentication**:
    - **URL configuration**: set the Site URL to `https://<owner>.github.io/rya/portal/`, and add the same address to the redirect list.
    - **Email**: turn on confirmation, and set the shortest password to 10.
    - **Multi-factor**: turn on authenticator app (TOTP).
-   - **SMTP**: Supabase's own email only reaches members of your Supabase team. Connect Resend here before inviting anyone else.
+   - **SMTP**: Supabase's own email only reaches members of your Supabase team. Connect Resend here before inviting anyone else (section 5).
 5. Add two repository variables, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, from **Project settings > API keys**. Use the anon or publishable key. The build refuses a secret key.
 6. Run **Publish site** again. From now on it also runs every hour.
 
@@ -47,27 +47,43 @@ Then turn on two-step login in **My account**. Every other role is given out in 
 
 **Someone lost their phone:** check who they are, then delete their factor in Supabase under **Authentication > Users**.
 
-## 4. mySailingResults
+## 4. Schedules
 
-1. Set the secrets in a terminal, never in the Portal, in chat or in this repository:
+Email and mySailingResults are sent by Edge Functions that the database calls. Do this once.
+
+1. Set two secrets in a terminal, or in Supabase under **Edge Functions > Secrets**. Each is a long random value, such as the output of `openssl rand -hex 32`. Never put them in the Portal, in chat or in this repository.
 
    ```sh
-   npx supabase secrets set CRON_SECRET=<a long random value> MSR_API_KEY_SMMC=<the club's key>
+   npx supabase secrets set CRON_SECRET=<random value> LINK_SECRET=<another random value>
    ```
 
-2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`.
-3. Run this once in the SQL editor, so the queue is sent every 5 minutes:
+   `LINK_SECRET` signs the links in emails to people with no sign-in. If you change it, links already sent stop working.
+2. Tell the database where to call. Run this in the Supabase **SQL editor**:
 
    ```sql
-   create extension if not exists pg_net;
    select vault.create_secret('<the same CRON_SECRET>', 'cron_secret');
-   select cron.schedule('msr-push', '*/5 * * * *', $$
-     select net.http_post(url := 'https://<project-ref>.supabase.co/functions/v1/msr-push',
-       headers := jsonb_build_object('x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')))
-   $$);
+   select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'functions_url');
    ```
 
-## 5. Backups
+The migrations add the schedules. They do nothing until both values are there.
+
+## 5. Email
+
+1. In [Resend](https://resend.com), add a domain or subdomain, such as `mail.example.org`, and add the DNS records it shows. Wait until it says **Verified**.
+2. Create an API key with **Sending access** only, then set it: `npx supabase secrets set RESEND_API_KEY=<key>`.
+3. In Resend, add a webhook to `https://<project-ref>.supabase.co/functions/v1/email-webhook` for `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed`. Set its signing secret: `npx supabase secrets set RESEND_WEBHOOK_SECRET=<whsec_...>`.
+4. Leave open and click tracking off for the domain.
+5. **Sign-in emails:** in Supabase, open **Authentication > Emails > SMTP settings**. Host `smtp.resend.com`, port `465`, username `resend`, password a second Resend API key, and a sender address at the same domain. Check the limit under **Authentication > Rate limits** before a large round of invitations.
+6. In the Portal, open **ARYA > System > Email sending**, enter the address, tick **Send emails** and save. Then choose **Send me a test**.
+
+Emails written before you turn it on stay in the log and are not sent. To stop all Portal email, untick **Send emails**. Sign-in emails carry on. The Resend free plan allows 100 emails a day, sign-in emails included. When it is used up, Portal emails wait for the next day.
+
+## 6. mySailingResults
+
+1. Do section 4, then set the club's key in a terminal: `npx supabase secrets set MSR_API_KEY_SMMC=<the club's key>`.
+2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`. The queue is sent every 5 minutes.
+
+## 7. Backups
 
 Free has no restorable backups. Until Pro, save a copy each week to a private place:
 
