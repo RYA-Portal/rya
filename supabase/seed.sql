@@ -1,6 +1,7 @@
 -- Local development data. `supabase db reset` loads it after the migrations; it is never run on a hosted project.
 -- Clubs and events: public listings copied from https://radiosailing.org.au on 22 December 2026.
--- The SMMC season uses the example pattern in design/state-calendar.md.
+-- The SMMC season uses the example pattern in design/state-calendar.md, so its dates are not real.
+-- The hosted project got the clubs and events on 22 December 2026, without that season.
 
 insert into public.orgs (type, name, short_name, slug, state_id, parent_id, status, source, time_zone, location, website_url)
 select 'club', c.name, c.short, app.slugify(c.short), s.id, s.id, 'active', 'import', s.time_zone, c.location, c.website from (values
