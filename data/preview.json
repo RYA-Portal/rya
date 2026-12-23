@@ -4163,7 +4163,7 @@
    "slug": "two-step-login",
    "category": "Getting started",
    "title": "Two-step login",
-   "body_md": "ARYA, State, class and system admins need a second step at login. Club admins can turn it on too, and we recommend it.\n\n1. Install an authenticator app on your phone.\n2. In the Portal, open **My account** and scan the code.\n3. Type the 6-digit number the app shows.\n\nUntil you finish the second step, an admin role shows as locked and gives no access.",
+   "body_md": "ARYA, State, class and system admins need a second step at login. Club admins can turn it on too, and we recommend it.\n\n1. Install an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator.\n2. In the Portal, open **My account**, choose **Set up two-step login** and scan the QR code with the app.\n3. Type the 6-digit number the app shows.\n\nKeep the app. When you sign in again, open it, find **RYA Portal** and type the number it shows. The Portal does not send the number by email, text or notification.\n\nIf you lose the phone or the app, a system admin can reset two-step login after checking who you are. Add a second device in **My account** as a spare.\n\nUntil you finish the second step, an admin role shows as locked and gives no access.",
    "sort": 20,
    "org_slug": "arya",
    "org_type": "national"

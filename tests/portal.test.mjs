@@ -110,7 +110,7 @@ test("a State admin needs two-step login, then approves clubs, dates and a sched
   assert.equal(sql(`select start_date || ' ' || status from public.events where id = '${eventId}'`), "2027-06-19 provisional");
 
   await press(p, "Sign out"); await p.fill("[name=email]", mail("state")); await p.fill("[name=password]", PASSWORD); await press(p, "Sign in");
-  await p.getByRole("heading", { name: "Enter your code" }).waitFor(); await p.fill("[name=code]", "000000"); await press(p, "Continue"); await p.getByText("did not match").waitFor();
+  await p.getByRole("heading", { name: "Enter your code" }).waitFor(); await p.getByText("The Portal does not send it").waitFor(); await p.fill("[name=code]", "000000"); await press(p, "Continue"); await p.getByText("did not match").waitFor();
   await p.fill("[name=code]", code(secret)); await press(p, "Continue"); await p.getByRole("heading", { name: "Home", exact: true }).waitFor();
 });
 
