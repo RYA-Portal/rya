@@ -311,6 +311,26 @@ test("someone joins a club online: fees, application, approval, payment and the 
   } finally { sql(`delete from public.membership_dates where org_id = '${nsw}'; update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
 });
 
+test("a club writes its own email wording over the State's", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'wordone ${run}', 'wordone-${run}', '${nsw}', 'active'); delete from public.email_wording where org_id = '${nsw}'`);
+  const one = id(`wordone-${run}`); await makeUser(mail("wadm"), `wordone-${run}`, "club_admin"); await makeUser(mail("wst"), "nsw", "state_admin");
+  const row = (p) => p.locator("tr", { hasText: "Welcome" }).first(), box = (p) => p.locator("dialog").last();
+  try {
+    const s = await open(mail("wst")); await twoStep(s); await go(s, `/org/${nsw}/wording`); await press(row(s), "Change"); await box(s).locator("[name=p_subject]").fill("Hello from the State"); await press(box(s), "Save"); await toast(s, "Saved"); await row(s).getByText("Your own").waitFor();
+    await s.getByText("Event cancelled").waitFor();
+    const c = await open(mail("wadm")); await go(c, `/org/${one}/wording`); assert.equal(await c.getByText("Event cancelled").count(), 0, "calendar emails are the State's"); await row(c).getByText("The State's").waitFor(); await row(c).getByText("Hello from the State").waitFor();
+    await press(row(c), "Change"); const text = box(c).locator("[name=p_body]"); await text.fill("Hi {{nobody}}"); await press(box(c), "Save"); await box(c).getByText("The Portal cannot fill in {{nobody}} in this email").waitFor();
+    await text.fill("Good to have you at "); await press(box(c), "Add club"); assert.equal(await text.inputValue(), "Good to have you at {{club}}"); await box(c).locator(".preview").getByText(`Good to have you at wordone ${run}`).waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/wording.png` });
+    await press(box(c), "Send me a test"); await toast(c, "The test is in the Email log"); await press(box(c), "Save"); await toast(c, "Saved"); await row(c).getByText("Your own").waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/wording-list.png`, fullPage: true });
+    await s.reload(); await row(s).getByText(`Own wording: wordone ${run}`).waitFor();
+    await press(row(c), "Change"); await press(box(c), "Remove our wording"); await press(box(c), "Remove our wording"); await toast(c, "Removed"); await row(c).getByText("The State's").waitFor();
+    assert.equal(sql(`select recipient || ' ' || subject from public.email_outbox where org_id = '${one}'`), `${mail("wadm")} Test: Hello from the State`);
+    await c.setViewportSize({ width: 390, height: 844 }); await go(c, `/org/${one}/wording`); await press(row(c), "Change"); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth), "fits a phone");
+  } finally { sql(`delete from public.email_wording where org_id = '${nsw}'`); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");

@@ -226,6 +226,15 @@ Each season the State and its Portal clubs enter their prices for the new season
 - The day after the last day to renew, anyone who has not paid lapses and gets an email. Last season's record stays as it was. If a club enters its prices after that day, nobody there lapses.
 - A boat stays registered until its owner's last day to renew.
 
+### Email wording
+
+A State admin and a club admin can write their own text for the emails members get, under **Email wording**. An email uses the club's words first, then its State's, then the standard ones. A system admin changes the standard ones under **System**.
+
+- Words in {{double brackets}} are filled in by the Portal. Some have to stay, such as the bank account in an email about paying.
+- **Send me a test** sends the text to the person who writes it, with made-up details.
+- A change counts for new emails straight away. The State's **Change log** keeps the earlier words.
+- Emails to people who run a club or a State, such as a new ticket, always use the standard words.
+
 ### Boats without a hull number, and old records
 
 - An owner gets one email a season about boats that have no hull number, a week after the club adds them.
