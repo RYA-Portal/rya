@@ -66,6 +66,14 @@ test("a club admin runs the club", async () => {
   await press(p, "Publish changes"); await p.getByText("Published", { exact: false }).first().waitFor(); await toast(p, "Published");
   assert.equal(sql(`select published ->> 'headline' || (published #>> '{tiers,-1,fees,0,amount}') from public.club_site where club_id = '${club}'`), `Season ${run}85.5`);
 
+  const page = p.frameLocator(".frame iframe"), body = p.locator("body");
+  await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
+  await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); assert.equal(await page.locator("main h2").first().innerText(), "Where we sail", "the preview shows what is on the screen"); assert.ok(await page.locator("[data-next] > li").count() <= 3);
+  assert.equal(await body.getAttribute("data-theme"), "harbour", "the Portal waits until it is published");
+  await press(p, "Save draft"); await toast(p, "Draft saved"); await press(p, "Publish changes"); await p.locator("body.clubsite[data-theme=regatta]").waitFor();
+  await go(p, "/account"); assert.equal(await body.getAttribute("style"), "", "screens outside a club keep the standard look");
+  sql(`update public.club_site set theme = 'harbour', appearance = 'dark', home_sections = default where club_id = '${club}'; update public.club_site s set published = published || jsonb_build_object('theme', s.theme, 'appearance', s.appearance, 'home_sections', s.home_sections) where club_id = '${club}'`);
+
   await go(p, `/org/${club}/data`); await press(p, "Create a key"); await dialog.locator("[name=p_label]").fill(`Key ${run}`); await press(dialog, "Create key");
   const key = await p.locator("dialog .copy input").inputValue(); assert.match(key, /^rya_/);
   const res = await fetch(`${stack().API_URL}/functions/v1/feed/v1/status`, { headers: { "x-club-key": key } }); assert.equal(res.status, 200);

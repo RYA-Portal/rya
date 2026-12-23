@@ -32,7 +32,7 @@ Follow [docs/setup.md](docs/setup.md).
 | `supabase/functions` | Feed API, mySailingResults links, sending email, and what visitors can do without a sign-in |
 | `supabase/seed.sql` | NSW clubs and events copied from radiosailing.org.au on 22 December 2026, and an example SMMC season |
 | `scripts` | Builds the public pages and calendar files |
-| `site` | Styles, the calendar embed and the Portal |
+| `site` | Styles, club themes (`assets/theme.js`), the calendar embed and the Portal |
 | `docs` | Setup guide and the Feed API specification |
 
 ## Tests

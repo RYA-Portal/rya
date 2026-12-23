@@ -1,6 +1,8 @@
 // Club settings: details, venues, officials, access, keys and links, and the club website.
 import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError } from "../lib.js";
 import { downloadLog } from "./lists.js";
+import { forgetLook, sectionPicker, sitePreview } from "./look.js";
+import { APPEARANCES, FONTS, LAYOUTS, PAGES, THEMES, settings } from "../../assets/theme.js";
 
 const title = (o, t) => h("h1", null, t, h("small", null, o.name));
 const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
@@ -79,29 +81,32 @@ export async function clubData(o) {
 }
 
 // ------------------------------------------------------------ website
+const PLAIN = "A web address that starts with https://.";
 export async function website(o) {
-  const [[site], [joining]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id))]), v = site ?? { mode: "listing", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", tiers: [] };
+  const [[site], [joining]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id))]), v = site ?? { mode: "listing", tiers: [] };
   const url = `${location.origin}${base}/${state.orgs.find((s) => s.id === o.state_id)?.slug}/c/${o.slug}/`;
   const { published, published_at, updated_at, club_id, ...draft } = site ?? {};
   const same = site && published && JSON.stringify(sorted(draft)) === JSON.stringify(sorted(published));
   const tiers = tierEditor(v.tiers);
-  const preview = h("div", { class: "swatch" });
+  const now = settings(v), sections = sectionPicker(now.home_sections), preview = sitePreview(o), part = (t) => h("h2", null, t);
+  const read = (x) => ({ ...x, home_sections: sections.read(), tiers: tiers.read() });
   const el = form([
-    { name: "mode", label: "What the club uses", type: "select", required: true, options: [["full", "Full club website"], ["embed", "Calendar shown on our own website"], ["listing", "Club listing only"]], wide: true },
-    { name: "headline", label: "Headline", max: 80, placeholder: "Such as Season 26/27" }, { name: "eyebrow", label: "Line under the headline", max: 80, placeholder: "Such as Established 1998" }, { name: "intro", label: "Introduction", type: "textarea", max: 600, rows: 3, wide: true },
-    { name: "brand_colour", label: "Club colour", type: "color" }, { name: "accent_colour", label: "Button colour", type: "color" }, preview,
-    { name: "logo_url", label: "Logo address", hint: "A web address that starts with https://." }, { name: "hero_url", label: "Main photo address", hint: "A web address that starts with https://. Only use photos you have permission to show." },
-    { name: "home_layout", label: "Home page layout", type: "select", required: true, options: [["a", "Large banner, then events, then membership"], ["b", "Short banner, with events and membership side by side"]], wide: true },
+    { name: "mode", label: "What the club uses", type: "select", required: true, options: [["full", "Full club website"], ["embed", "Calendar shown on our own website"], ["listing", "Club listing only"]], wide: true, hint: "The look below is also used on this club's Portal screens, whichever you choose." },
+    part("Look"), { name: "theme", label: "Theme", type: "choice", options: THEMES }, { name: "appearance", label: "Background", type: "choice", options: APPEARANCES }, { name: "font", label: "Lettering", type: "choice", options: FONTS },
+    { name: "brand_colour", label: "Club colour", type: "color" }, { name: "accent_colour", label: "Button colour", type: "color", hint: "Shades are adjusted where needed, so text is always easy to read." },
+    { name: "logo_url", label: "Logo address", hint: PLAIN }, { name: "hero_url", label: "Main photo address", hint: `${PLAIN} Only use photos you have permission to show.` },
+    part("Pages and layout"), { name: "home_layout", label: "Home page layout", type: "choice", options: LAYOUTS }, sections.el, { name: "pages", label: "Other pages", type: "checks", options: PAGES, hint: "The home page is always there." },
+    part("Words"), { name: "headline", label: "Headline", max: 80, placeholder: "Such as Season 26/27" }, { name: "eyebrow", label: "Line under the headline", max: 80, placeholder: "Such as Established 1998" }, { name: "intro", label: "Introduction", type: "textarea", max: 600, rows: 3, wide: true },
     { name: "about_md", label: "About the club", type: "textarea", rows: 8, max: 20000, wide: true, hint: "Start a line with ## for a heading, or - for a list." },
-    { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, joining?.is_open && h("p", { class: "notice" }, "You take applications online, so your page shows the memberships and prices in ", h("a", { href: `#/org/${o.id}/fees` }, "Fees and joining"), ". The list and the join form address below are not used."), tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], v,
-  { label: "Save draft", submit: async (x) => { const row = { ...x, tiers: tiers.read(), club_id: o.id }; await save(site ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); toast("Draft saved. Publish when you are ready."); refresh(); },
-    change: (x) => { preview.style.setProperty("--brand", x.brand_colour); preview.style.background = x.brand_colour; preview.style.color = readable(x.brand_colour); preview.replaceChildren(h("strong", null, x.headline || o.name), h("span", { style: `background:${x.accent_colour};color:${readable(x.accent_colour)}` }, "Button")); } });
+    part("Membership"), { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, joining?.is_open && h("p", { class: "notice" }, "You take applications online, so your page shows the memberships and prices in ", h("a", { href: `#/org/${o.id}/fees` }, "Fees and joining"), ". The list and the join form address below are not used."), tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], { ...v, ...now },
+  { label: "Save draft", submit: async (x) => { const row = { ...read(x), club_id: o.id }; await save(site ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); toast("Draft saved. Publish when you are ready."); refresh(); },
+    // A membership type with no name yet stops a save, but not the preview.
+    change: (x) => { try { preview.show(read(x)); } catch (e) { if (!(e instanceof AppError)) throw e; } } });
   return [title(o, "Website"), h("p", null, !site ? "Fill this in, save it, then publish." : same ? `Published ${when(published_at)}. ` : published ? `You have changes that are not published yet. Last published ${when(published_at)}. ` : "Saved as a draft. Nothing is public yet. ", published && h("a", { href: url }, "See the live site")),
-    site && !same && h("p", null, action("Publish changes", async () => { await rpc("publish_club_site", { p_club_id: o.id }); toast("Published. The public site updates within an hour."); refresh(); }, { kind: "primary" })),
-    el, panel("Show the calendar on your own website", h("p", null, "Paste this where the calendar should go."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/calendar.js" data-club="${o.slug}" data-scope="club"></script>`)))];
+    site && !same && h("p", null, action("Publish changes", async () => { await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(o.id); toast("Published. The Portal has the new look now, and the public site updates within an hour."); refresh(); }, { kind: "primary" })),
+    preview.el, el, panel("Show the calendar on your own website", h("p", null, "Paste this where the calendar should go."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/calendar.js" data-club="${o.slug}" data-scope="club"></script>`)))];
 }
 const sorted = (x) => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted(x[k])])) : x);
-function readable(c) { const l = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); const y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; return (y + 0.05) / 0.05 > 1.05 / (y + 0.05) ? "#06141f" : "#fff"; }
 
 function tierEditor(start) {
   const list = h("div"), input = (label, cls, value, props) => { const i = h(props?.rows ? "textarea" : "input", { class: cls, ...props }); i.value = value ?? ""; return h("label", null, label, i); };
@@ -109,6 +114,6 @@ function tierEditor(start) {
   const tierRow = (t = {}) => { const fees = h("div", { class: "fees" }, (t.fees ?? []).map(feeRow)); const r = h("div", { class: "tier" }, input("Membership type", "name", t.name, { maxlength: "60" }), input("Description", "description", t.description, { maxlength: "300" }), input("What it includes, one on each line", "includes", (t.includes ?? []).join("\n"), { rows: "3" }), fees, h("p", { class: "actions" }, h("button", { type: "button", class: "btn", onclick: () => fees.append(feeRow()) }, "Add a fee"), h("button", { type: "button", class: "btn", onclick: () => r.remove() }, "Remove this type"))); return r; };
   list.append(...(start ?? []).map(tierRow));
   const val = (el, c) => el.querySelector("." + c).value.trim();
-  return { el: h("fieldset", { class: "field wide" }, h("legend", null, "Membership types"), list, h("p", null, h("button", { type: "button", class: "btn", onclick: () => list.append(tierRow()) }, "Add a membership type"))),
+  return { el: h("fieldset", { class: "field wide", onclick: (e) => e.target.closest("button") && list.dispatchEvent(new Event("input", { bubbles: true })) }, h("legend", null, "Membership types"), list, h("p", null, h("button", { type: "button", class: "btn", onclick: () => list.append(tierRow()) }, "Add a membership type"))),
     read: () => [...list.children].map((t) => { if (!val(t, "name")) throw new AppError("Give every membership type a name, or remove it."); return { name: val(t, "name"), description: val(t, "description"), includes: val(t, "includes").split("\n").map((s) => s.trim()).filter(Boolean), fees: [...t.querySelectorAll(".fee")].map((f) => ({ label: val(f, "label") || "Fee", amount: Number(val(f, "amount") || 0), kind: val(f, "kind") })) }; }) };
 }

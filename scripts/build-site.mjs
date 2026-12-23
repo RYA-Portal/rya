@@ -45,6 +45,8 @@ for (const e of data.events) cal(`/events/${e.id}/event.ics`, e.name, [e]);
 await cp(new URL("site/", root), dist, { recursive: true });
 await cp(new URL("docs/openapi.yaml", root), new URL("help/openapi.yaml", dist));
 await cp(new URL("node_modules/@supabase/supabase-js/dist/umd/supabase.js", root), new URL("portal/vendor/supabase.js", dist));
+// The Portal previews a club's pages with the same templates that make them here.
+for (const f of ["pages", "html", "ics"]) await write(`/portal/page/${f}.js`, (await readFile(new URL(`scripts/lib/${f}.mjs`, root), "utf8")).replaceAll("../../site/assets/", "../../assets/").replaceAll('.mjs"', '.js"'));
 const shell = await readFile(new URL("portal/index.html", dist), "utf8");
 await write("/portal/index.html", shell.replace(" %API%", api ? ` ${new URL(api).origin}` : ""));
 await write("/portal/config.js", `window.RYA = ${JSON.stringify({ url: api, key, base: cfg.base })};\n`);

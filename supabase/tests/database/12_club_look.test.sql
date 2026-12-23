@@ -1,0 +1,47 @@
+-- Club themes and page settings: who can change them, what is allowed, and what visitors see before and after publishing.
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+create temp table t (k text primary key, id uuid default gen_random_uuid());
+grant select on t to authenticated, anon;
+insert into t (k) values ('admin'),('race'),('other');
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at)
+  select id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', k || '@look.example', now() from t;
+with x as (insert into orgs (type, name, slug, state_id, parent_id, status)
+  select 'club', n, n, id, id, 'active' from orgs, unnest(array['look-a','look-b']) n where type = 'state' and slug = 'nsw' returning id, slug)
+insert into t select slug, id from x;
+create function pg_temp.t(text) returns uuid language sql as 'select id from pg_temp.t where k = $1';
+insert into user_roles (auth_user_id, org_id, role) values (pg_temp.t('admin'), pg_temp.t('look-a'), 'club_admin'), (pg_temp.t('race'), pg_temp.t('look-a'), 'race_officer'), (pg_temp.t('other'), pg_temp.t('look-b'), 'club_admin');
+create function pg_temp.login(k text) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.t(k), 'role', 'authenticated', 'aal', 'aal1')::text, true); perform set_config('role', 'authenticated', true); end $$;
+create function pg_temp.logout() returns void language plpgsql as $$
+begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claims', '{}', true); end $$;
+-- Changes one setting and says how many rows that touched, or the error code.
+create function pg_temp.put(q text) returns text language plpgsql as $$
+declare n int;
+begin execute format('update public.club_site set %s where club_id = %L', q, pg_temp.t('look-a')); get diagnostics n = row_count; return n::text;
+exception when others then return sqlstate; end $$;
+
+select pg_temp.login('admin');
+insert into club_site (club_id) values (pg_temp.t('look-a'));
+select is((select theme || ' ' || appearance || ' ' || font || ' ' || home_sections::text || ' ' || pages::text from club_site where club_id = pg_temp.t('look-a')), 'harbour dark saira {events,results,membership} {events,join,about}', 'a new club has the standard look');
+select is(pg_temp.put($$theme = 'regatta', appearance = 'light', font = 'serif', home_layout = 'c', home_sections = '{venue,events}', pages = '{}'$$), '1', 'a club admin changes it');
+select is(pg_temp.put($$theme = 'red;background:url(x)'$$), '23514', 'only a theme on the list');
+select is(pg_temp.put($$font = 'Comic Sans'$$), '23514', 'only a font on the list');
+select is(pg_temp.put($$home_sections = '{events,events}'$$), '23514', 'a section appears once');
+select is(pg_temp.put($$home_sections = '{events,secrets}'$$), '23514', 'only a section on the list');
+select is(pg_temp.put($$home_sections = array['events', null]$$), '23514', 'no blank section');
+select is(pg_temp.put($$pages = '{admin}'$$), '23514', 'only a page on the list');
+select is((select count(*)::int from club_sites_public where club_id = pg_temp.t('look-a')), 0, 'a draft is private');
+select isnt(publish_club_site(pg_temp.t('look-a')), null, 'the club publishes');
+select pg_temp.login('race');
+select is(pg_temp.put($$theme = 'harbour'$$), '0', 'a race officer cannot change it');
+select pg_temp.login('other');
+select is(pg_temp.put($$theme = 'harbour'$$), '0', 'nor can another club');
+select throws_ok(format('select publish_club_site(%L)', pg_temp.t('look-a')), '42501', null, 'or publish it');
+select set_config('role', 'anon', true);
+select is((select published ->> 'theme' || (published ->> 'home_sections') from club_sites_public where club_id = pg_temp.t('look-a')), 'regatta["venue", "events"]', 'visitors see the published look, in the club''s order');
+select pg_temp.logout();
+select * from finish();
+rollback;

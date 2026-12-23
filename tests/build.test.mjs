@@ -47,3 +47,19 @@ test("a finished event links to its results, from its own page and the club's pa
   for (const p of ["/events/done/index.html", `/${c.state_slug}/c/${c.slug}/index.html`, `/${c.state_slug}/c/${c.slug}/events/index.html`]) assert.match(out[p], /href="https:\/\/mysailingresults\.com\/results\/1"/, p);
   assert.ok(!Object.values(out).some((h) => typeof h === "string" && h.includes("javascript:alert")));
 });
+test("a club chooses its theme, its sections and their order, and its pages", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8"));
+  const c = data.clubs.find((x) => x.slug === "smmc"), site = data.sites.find((x) => x.club_id === c.id), path = `/${c.state_slug}/c/${c.slug}/`;
+  const make = (more) => { Object.assign(site.published, more); return pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out; };
+  const heads = (h) => [...h.matchAll(/<h2>([^<]+)/g)].map(([, t]) => t);
+  let out = make({ mode: "full" });
+  assert.match(out[`${path}index.html`], /<body class="clubsite" data-theme="harbour" data-appearance="dark" data-font="saira"/, "a club that has not chosen keeps the standard look");
+  assert.deepEqual(heads(out[`${path}index.html`]), ["Next on the water", "Membership"]);
+  out = make({ theme: "clubhouse", appearance: "light", font: "serif", home_sections: ["venue", "events"], pages: ["about"] });
+  assert.match(out[`${path}index.html`], /data-theme="clubhouse" data-appearance="light" data-font="serif"/);
+  assert.deepEqual(heads(out[`${path}index.html`]), ["Where we sail", "Next on the water"]);
+  assert.ok(out[`${path}about/index.html`]); assert.ok(!out[`${path}events/index.html`] && !out[`${path}join/index.html`]);
+  // A page that is off has no links to it. The privacy link stays on every page.
+  for (const [p, h] of Object.entries(out)) if (p.startsWith(path)) { assert.ok(!h.includes(`href="/rya${path}events/"`) && !h.includes(`href="/rya${path}join/"`), p); assert.match(h, /href="\/rya\/privacy\/"/); }
+  assert.ok(!out["/index.html"].includes("clubsite"), "national pages keep their own look");
+});

@@ -125,6 +125,8 @@ function field(f, value) {
   const hint = f.hint && h("small", { id: id + "h" }, f.hint), common = { id, name: f.name, required: f.required, disabled: f.disabled, "aria-describedby": f.hint && id + "h" };
   if (f.type === "checkbox") return h("div", { class: "field check" }, h("label", null, h("input", { ...common, type: "checkbox", checked: !!v }), f.label), hint);
   if (f.type === "checks") return h("fieldset", { class: "field", disabled: f.disabled }, h("legend", null, f.label), h("div", { class: "checks" }, f.options.map(([val, text]) => h("label", { class: "chip" }, h("input", { type: "checkbox", name: f.name, value: String(val), checked: v.map(String).includes(String(val)) }), text))), hint);
+  // One choice from a few, each with a line that explains it.
+  if (f.type === "choice") return h("fieldset", { class: "field wide", disabled: f.disabled }, h("legend", null, f.label), h("div", { class: "choices" }, f.options.map(([val, text, more]) => h("label", { class: "choice" }, h("input", { type: "radio", name: f.name, value: val, checked: val === v }), h("span", null, h("strong", null, text), more && h("small", null, more))))), hint);
   let input;
   if (f.type === "select") {
     input = h("select", common, (f.blank != null || !f.required) && h("option", { value: "" }, f.blank ?? "None"), f.options.map(([val, text]) => h("option", { value: String(val) }, text)));
