@@ -3,7 +3,9 @@ import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, t
 
 export const clashList = (rows) => h("ul", { class: "clashes" }, rows.map((c) => h("li", null, h("strong", null, c.severity === "clash" ? "Clash: " : c.severity === "warning" ? "Check: " : "Note: "), `${c.event_name}, ${dates(c.start_date, c.end_date)}${c.host ? `, ${c.host}` : ""}${c.state ? ` (${c.state})` : ""}. ${c.rule}.`)));
 const mayWrite = (e) => e.tier === "national" ? isNational("arya_admin", "arya_events") : e.tier === "club" ? canCalendar(org(e.org_id)) : isSystem() || has(e.state_id, "state_admin", "regatta_officer");
-const feedClub = async (id) => (await run(db.from("club_data_config").select("source").eq("club_id", id).eq("area", "events")))[0]?.source === "feed";
+// Where a club's events come from, when that is not the Portal.
+const ELSEWHERE = { feed: "the club's own system", msr: "mySailingResults" };
+const feedClub = async (id) => ELSEWHERE[(await run(db.from("club_data_config").select("source").eq("club_id", id).eq("area", "events")))[0]?.source];
 
 export async function calendar(o) {
   const q = new URLSearchParams(location.hash.split("?")[1]), past = q.has("past"), clubToo = q.has("clubs");
@@ -15,7 +17,7 @@ export async function calendar(o) {
     return clubToo ? b.eq("state_id", o.id) : b.eq("state_id", o.id).neq("tier", "club");
   });
   const feed = o.type === "club" && (await feedClub(o.id)), href = (p, c) => { const s = new URLSearchParams({ ...(p && { past: 1 }), ...(c && { clubs: 1 }) }); return `#/org/${o.id}/calendar${s.size ? "?" + s : ""}`; };
-  return [h("h1", null, "Calendar", h("small", null, o.name)), feed && h("p", { class: "notice" }, "Your club's own system sends its events. Change them there."),
+  return [h("h1", null, "Calendar", h("small", null, o.name)), feed && h("p", { class: "notice" }, `Your club's events come from ${feed}. Change them there.`),
     h("p", { class: "actions" }, canCalendar(o) && !feed && h("a", { class: "btn primary", href: `#/org/${o.id}/event/new` }, "Add an event"), h("a", { class: "btn", href: href(!past, clubToo) }, past ? "Show coming events" : "Show past events"), o.type === "state" && h("a", { class: "btn", href: href(past, !clubToo) }, clubToo ? "Hide club events" : "Include club events")),
     table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/event/${e.id}` }, e.name)], ["Class", (e) => classCodes(e.class_ids)], ...(o.type === "club" ? [["Time", (e) => e.start_time?.slice(0, 5) ?? ""]] : [["Host", (e) => org(e.org_id)?.short_name ?? org(e.org_id)?.name ?? ""]]), ["Status", (e) => [statusBadge(e.status), e.schedules?.status === "draft" && h("span", { class: "badge plain" }, "Not published")]]], rows, past ? "No past events." : "No coming events.")];
 }
@@ -71,7 +73,7 @@ export async function event(o, id) {
   const move2 = () => { const c = h("div", { class: "wide" }); const box = modal("Ask for a new date", form([{ name: "start_date", label: "New first day", type: "date", required: true }, { name: "end_date", label: "New last day", type: "date" }, { name: "reason", label: "Why", type: "textarea", rows: 2, max: 1000, wide: true }, c], null, { label: "Send request", change: watch(c, o, e), submit: async (v) => { await rpc("propose_reschedule", { p_event_id: id, p_start: v.start_date, p_end: v.end_date ?? v.start_date, p_reason: v.reason }); box.close(); toast("Request sent. The current date stands until it is decided."); refresh(); } })); };
   return [h("h1", null, e.name, h("small", null, org(e.org_id)?.name ?? "")), h("p", { class: "tags" }, statusBadge(e.status), h("span", { class: "badge plain" }, TIER[e.tier]), draft && h("span", { class: "badge plain" }, "Not published")),
     h("p", null, `${dates(e.start_date, e.end_date)}${e.start_time ? `, ${e.start_time.slice(0, 5)}` : ""}${e.venues || e.venue_text ? `, ${e.venues?.name ?? e.venue_text}` : ""}`),
-    move && h("p", { class: "notice" }, `A move to ${dates(move.to_start, move.to_end)} is waiting for a decision. ${move.reason ?? ""}`), feed && h("p", { class: "notice" }, "This event comes from the club's own system. Change it there."),
+    move && h("p", { class: "notice" }, `A move to ${dates(move.to_start, move.to_end)} is waiting for a decision. ${move.reason ?? ""}`), feed && h("p", { class: "notice" }, `This event comes from ${feed}. Change it there.`),
     (canMove || (write && !closed)) && h("p", { class: "actions" }, canMove && h("button", { type: "button", class: "btn", onclick: move2 }, "Ask for a new date"),
       write && !closed && e.status !== "postponed" && action("Postpone", set("postponed", "Event postponed"), { confirm: `Postpone ${e.name}? The host and State are told, and the public calendar shows it as postponed.` }),
       write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })),

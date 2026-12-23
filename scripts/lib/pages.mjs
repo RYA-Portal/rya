@@ -45,6 +45,8 @@ export function pages(data, cfg) {
 
   const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
   const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}">${sail(code)}${code}</span>`;
+  // Results stay on mySailingResults until Phase 3, so these are links.
+  const latestResults = (rows, n) => { const done = rows.filter((e) => https(e.results_url)).sort((a, b) => b.end_date.localeCompare(a.end_date)).slice(0, n); return done.length > 0 && html`<section><h2>Latest results</h2><ul class="results">${done.map((e) => html`<li><a href="${https(e.results_url)}" rel="noopener">${e.name}</a> <span>${dateRange(e.start_date, e.end_date)}</span></li>`)}</ul><p><small>Results open on mySailingResults.</small></p></section>`; };
   const badge = (e) => STATUS[e.status] && html`<span class="badge b-${e.status}">${STATUS[e.status]}</span>`;
 
   function layout({ title, path, nav, body, club, desc, noindex, script }) {
@@ -178,12 +180,12 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
 
   for (const c of data.clubs) {
     const site = siteBy[c.id], full = site?.mode === "full", path = clubPath(c), nav = { state: c.state_slug };
-    const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug);
+    const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug), results = latestResults(data.events.filter((e) => e.host_id === c.id), 6);
     const joinUrl = webUrl(site?.join_url), web = webUrl(c.website_url);
     const lapsed = c.status === "lapsed" && html`<p class="notice">This club's affiliation has lapsed. Check with the club before you travel.</p>`;
     if (!full) {
       add(path, { title: c.name, nav, desc: `${c.name}, ${c.location ?? c.state_code}`, body: html`${head(c.name, c.location, html`<p class="tags">${c.classes.map(classTag)}</p>`)}<div class="wrap cols"><div class="wide">${lapsed}
-${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section></div>
+${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section>${results}</div>
 <div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}<section><h2>Is this your club?</h2><p>Sign in to the Portal to add classes, officials and events.</p><p><a href="${u("/portal/")}">Ask for access</a></p></section></div></div>` });
       continue;
     }
@@ -192,12 +194,12 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
     const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
     const constitution = webUrl(site.constitution_url) && html`<p><a href="${webUrl(site.constitution_url)}" rel="noopener">Read the club constitution</a></p>`;
     const hero = asset(site.hero_url), logo = asset(site.logo_url);
-    const weekend = html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}<p><a href="${u(path + "events/")}">See the full calendar</a></p></section>`;
+    const weekend = html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}<p><a href="${u(path + "events/")}">See the full calendar</a></p></section>${results}`;
     const member = html`<section><h2>Membership</h2>${site.membership_intro && html`<p>${site.membership_intro}</p>`}${tierList}<p>${joinBtn}</p>${constitution}</section>`;
     add(path, { title: c.name, club: c, nav, desc: site.intro, body: html`<section class="clubhero layout-${site.home_layout ?? "a"}">${hero && html`<img class="photo" src="${hero}" alt="">`}<div class="wrap">${logo && html`<img class="mark" src="${logo}" alt="${c.name} logo">`}<div>
 <h1>${site.headline || c.name}</h1>${site.eyebrow && html`<p class="since">${site.eyebrow}</p>`}<p>${site.intro}</p><p class="actions">${joinBtn} <a class="btn" href="#next">What's on next</a></p></div></div></section>
 <div class="wrap${site.home_layout === "b" && " cols two"}">${lapsed}${weekend}${member}</div>` });
-    add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}</div>` });
+    add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}${results}</div>` });
     add(path + "join/", { title: `Join ${c.name}`, club: c, nav, body: html`${head(`Join ${c.name}`, site.membership_intro)}<div class="wrap">${tierList}${joinUrl ? html`<p>${joinBtn}</p>` : html`<p>Come along to a race day and talk to one of the officials. Online joining is not open yet.</p><p><a href="${u(path + "events/")}">See when we sail next</a></p>`}${constitution}</div>` });
     add(path + "about/", { title: `About ${c.name}`, club: c, nav, body: html`${head(`About ${c.short_name ?? c.name}`)}<div class="wrap cols"><div class="wide prose">${raw(md(site.about_md ?? ""))}${c.classes.length > 0 && html`<h2>Classes we sail</h2><p class="tags">${c.classes.map((k) => html`${classTag(k)} <span class="cname">${classBy[k]?.name}</span>`)}</p>`}</div><div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}</div></div>` });
   }
@@ -214,7 +216,7 @@ ${e.proposed_start && html`<p class="notice">The host has asked to move this eve
 ${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time && ` to ${clock(e.end_time)}`}</dd></div>`}
 ${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
 <div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
-${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
+${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
 ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
   }
 

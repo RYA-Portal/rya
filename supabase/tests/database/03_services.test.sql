@@ -132,6 +132,40 @@ select throws_ok(format('select set_msr_config(%L, true, null, null, false)', pg
 select throws_ok(format('select msr_push_season(%L)', pg_temp.t('svc-a')), '22023', null, 'or send its season');
 select pg_temp.logout();
 
+-- A club that already sends to mySailingResults itself: the Portal reads its events from there.
+insert into orgs (type, name, slug, state_id, status) select 'club', 'Read Club', 'svc-read', id, 'active' from orgs where type = 'state' and slug = 'nsw';
+insert into t select slug, id from orgs where slug = 'svc-read';
+insert into venues (org_id, name) values (pg_temp.t('svc-read'), 'Test Lake');
+insert into club_msr_config (club_id, enabled, msr_club_id) values (pg_temp.t('svc-read'), false, 780);
+insert into events (org_id, ext_id, name, start_date, end_date, start_time, end_time, tier, class_ids)
+select pg_temp.t('svc-read'), 'season:' || n, n, current_date + d, current_date + d, '11:00', '13:00', 'club', case when n like 'IOM%' then array[(select id from classes where code = 'IOM')] else '{}' end
+from (values ('IOM Racing, Race day 6', 10), ('Social Sailing', 11)) x(n, d);
+insert into msr_event_links (event_id, class_id, external_event_id, msr_event_id, msr_status, state)
+select id, class_ids[1], 'svc-read-1', 8001, 'published', 'synced' from events where org_id = pg_temp.t('svc-read') and name like 'IOM%';
+create function pg_temp.msr(p_id int, p_title text, p_days int, p_extra jsonb default '{}') returns jsonb language sql as $$
+  select jsonb_build_object('id', p_id, 'title', p_title, 'start_date', current_date + p_days, 'end_date', current_date + p_days, 'start_time', '14:00:00', 'end_time', '16:00:00',
+    'class_id', 1, 'type_id', 1, 'cancelled', false, 'postponed', false, 'venue', 'Test Lake, Main Road, Town', 'results', false) || p_extra $$;
+select is(svc_msr_read(pg_temp.t('svc-read'), jsonb_build_array(pg_temp.msr(8001, 'IOM Racing', 10)), true) ->> 'error', 'NOT_READ_FROM_MSR', 'nothing is read for a club that keeps its events here');
+select throws_ok(format('insert into club_data_config (club_id, area, source) values (%L, ''officials'', ''msr'')', pg_temp.t('svc-read')), '23514', null, 'only events can come from mySailingResults');
+insert into club_data_config (club_id, area, source) values (pg_temp.t('svc-read'), 'events', 'msr');
+select is(svc_msr_read_clubs() @> jsonb_build_array(jsonb_build_object('club', pg_temp.t('svc-read'), 'msr_club_id', 780)), true, 'the club is on the list to read');
+insert into kv values ('msr1', jsonb_build_array(pg_temp.msr(8001, 'IOM Racing', 10, '{"start_time":"00:00:00","end_time":"00:00:00"}'), pg_temp.msr(8002, 'Soling Scratch', 12, '{"class_id":11}'),
+  pg_temp.msr(8003, 'Soling Scratch', -20, '{"class_id":11,"results":true}'), pg_temp.msr(8004, 'State GP', 30, '{"type_id":2}'), pg_temp.msr(8005, 'Bad date', 5, '{"start_date":"0000-00-00"}')));
+select is(svc_msr_read(pg_temp.t('svc-read'), pg_temp.v('msr1'), true), '{"created":2,"updated":1,"unchanged":0,"rejected":1}'::jsonb, 'events are added or matched, and a bad one does not stop the rest');
+select results_eq(format('select name, start_time, status, results_url from events where org_id = %L order by start_date', pg_temp.t('svc-read')),
+  $$values ('Soling Scratch'::text, '14:00'::time, 'completed'::text, 'https://mysailingresults.com/results/8003'::text), ('IOM Racing, Race day 6', '11:00', 'sanctioned', null),
+    ('Social Sailing', '11:00', 'sanctioned', null), ('Soling Scratch', '14:00', 'sanctioned', null)$$, 'loaded sessions keep their race day and time, regional events are left out');
+select is((select results_url || ' ' || venue_name || ' ' || classes[1] from calendar_public where host_slug = 'svc-read' and results_url is not null), 'https://mysailingresults.com/results/8003 Test Lake SOL', 'visitors get the results link');
+select is(svc_msr_read(pg_temp.t('svc-read'), pg_temp.v('msr1') - 4, true) ->> 'unchanged', '3', 'reading again changes nothing');
+select is((select count(*)::int from sync_log where club_id = pg_temp.t('svc-read')), 1, 'and is not logged');
+select is(svc_msr_read(pg_temp.t('svc-read'), '[]', true) ->> 'updated', '0', 'an empty list takes nothing off');
+select is(svc_msr_read(pg_temp.t('svc-read'), jsonb_build_array(pg_temp.msr(8001, 'IOM Racing', 17, '{"start_time":"00:00:00","end_time":"00:00:00"}')), true) ->> 'updated', '2', 'one moves and one is gone');
+select results_eq(format('select name, start_date, status from events where org_id = %L and start_date > current_date order by start_date', pg_temp.t('svc-read')),
+  $$values ('Social Sailing'::text, current_date + 11, 'sanctioned'::text), ('Soling Scratch', current_date + 12, 'withdrawn'), ('IOM Racing, Race day 6', current_date + 17, 'sanctioned')$$, 'an event they never had stays');
+select is(svc_msr_read(pg_temp.t('svc-read'), jsonb_build_array(pg_temp.msr(8001, 'IOM Racing', 17, '{"cancelled":true}'), pg_temp.msr(8002, 'Soling Scratch', 12, '{"class_id":11,"postponed":true}')), true) ->> 'updated', '2', 'cancelled and postponed follow');
+select is((select array_agg(status order by start_date) from events where org_id = pg_temp.t('svc-read') and ext_id is distinct from 'season:Social Sailing' and start_date > current_date), array['postponed','withdrawn'], 'with the right status');
+select is((select count(*)::int from msr_sync_queue where club_id = pg_temp.t('svc-read')), 0, 'and nothing is sent back');
+
 -- ------------------------------------------------------------ invitations and new clubs
 select pg_temp.login('adminA');
 select grant_role('stranger@test.example', pg_temp.t('svc-a'), 'race_officer');
