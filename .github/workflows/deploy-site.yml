@@ -4,12 +4,13 @@ name: Publish site
 on:
   push: { branches: [main] }
   workflow_dispatch:
-  schedule: [{ cron: "17 * * * *" }]
+  # GitHub starts scheduled runs late and skips many of them, so ask three times an hour to get about one.
+  schedule: [{ cron: "13,33,53 * * * *" }]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   publish:
-    # The hourly run is only useful once there is live data to read.
+    # The timed run is only useful once there is live data to read.
     if: github.event_name != 'schedule' || vars.SUPABASE_URL != ''
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
