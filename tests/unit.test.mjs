@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
+import { fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -78,4 +79,22 @@ test("nor: a club's season says when it races and lists every race day once", ()
   assert.deepEqual(by["Race days (2)"], [["Sat 1 Aug 2026", "11:00 Scratch, Race day 1\n14:00 Club racing"], ["Sat 15 Aug 2026", "9:00 Club racing"]]);
   assert.deepEqual(by.Contact, [["name:", "Pat Example"]]); assert.ok(!by["Sailing instructions"], "an empty part is left out"); assert.ok(!/undefined|null/.test(JSON.stringify(x)));
   assert.match(seasonDoc({ ...f, patterns: [] }, {}).sections.find((s) => s.title === "Racing").clauses[0][1], /^3 race sessions from 1 July 2026/);
+});
+
+test("results file: a race day file from a club's own system", () => {
+  const f = { eventID: "61D3198E", regattaDate: "28/11/2026", regattaName: "General Handicap", formatId: "FMT-1", entries: [["2", "428"], ["9", "86"], ["82", "813"], ["7", "429"]].map(([boatId, sailNo]) => ({ boatId, sailNo, member: `Helm ${sailNo}`, className: "DF65" })), raceReport: "Light wind",
+    races: [{ raceNumber: 1, raceRO: "", positions: ["9", "2", "82"], dnf: ["7"], dns: [] }, { raceNumber: 2, raceRO: "2", positions: ["7", "9"], dsq: ["9"], dns: ["82"] }, { raceNumber: 3, abandoned: true, positions: [] }] };
+  const x = fromRaceDay(f);
+  assert.deepEqual(x.entries[0], { sail_no: "428", helm: "Helm 428", class: "DF65", ext_ref: "2" }); assert.deepEqual(x.about, { name: "General Handicap", date: "2026-11-28", format: "FMT-1" });
+  assert.deepEqual(x.races[0].results, [{ e: 1, place: 1 }, { e: 0, place: 2 }, { e: 2, place: 3 }, { e: 3, code: "DNF" }]);
+  assert.deepEqual(x.races[1].results, [{ e: 3, place: 1 }, { e: 2, code: "DNS" }, { e: 1, code: "DSQ" }, { e: 0, code: "DUTY" }], "a disqualified boat has no place"); assert.equal(x.races[2].status, "abandoned");
+  assert.throws(() => fromRaceDay({ ...f, races: [{ raceNumber: 1, positions: ["55"] }] }), /Race 1: boat 55 is not in the entries/); assert.throws(() => fromRaceDay({}), /not a race day file/);
+});
+test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
+  const rows = [["State Championship"], ["Rank", "Fleet", "SailNo", "HelmName", "Club", "R1", "R2", "R3", "Total", "Nett"], ["1st", "", "12", "Ann Able", "Lake", "1.0", "(2.5)", "1", "4.5", "2"], ["2nd", "", "7", "Bob Baker", "Lake", "3.4 SCP", "2.5", "2", "7.9", "4.5"], ["3rd", "", "9", "Cat Cole", "Bay", "3.0", "1.0", "(6.0 DNF)", "10", "4"], ["4th", "", "10", "Dan Dee", "Bay", "4", "4", "RDG 3.5", "11.5", "7.5"]];
+  const x = fromTable(rows); assert.deepEqual(x.entries[0], { sail_no: "12", helm: "Ann Able", club: "Lake" }); assert.deepEqual(x.races.map((r) => r.no), [1, 2, 3]);
+  assert.deepEqual(x.races[0].results, [{ e: 0, place: 1 }, { e: 1, place: 2, code: "SCP", points: 3.4 }, { e: 2, place: 3 }, { e: 3, place: 4 }], "a penalty: the place nobody else has");
+  assert.deepEqual(x.races[1].results.map((r) => r.place), [2, 2, 1, 4], "2.5 twice is a tie for 2nd"); assert.deepEqual(x.races[2].results.slice(2), [{ e: 2, code: "DNF" }, { e: 3, code: "RDG", points: 3.5 }]);
+  assert.throws(() => fromTable([["Sail no", "Skipper", "R1"], ["1", "Ann", "first"]]), /Ann, race 1: "first" is not a place or a code/); assert.throws(() => fromTable([["A", "B"]]), /headings/); assert.throws(() => fromTable([["Sail no", "Skipper"], ["1", "Ann"]]), /column for each race/);
+  assert.deepEqual(["", "-", "(3)", "dnf", "12 DNF", "RAF", "[4.5]", "OOD", "3x", "abc"].map(readCell), [null, null, { points: 3 }, { code: "DNF" }, { points: 12, code: "DNF" }, { code: "RET" }, { points: 4.5 }, { code: "DUTY" }, undefined, undefined]);
 });

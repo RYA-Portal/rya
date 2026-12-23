@@ -2,7 +2,7 @@
 
 The public site and Portal for radio sailing in Australia: clubs, officials, calendar and club pages, at national, State and club level.
 
-Built so far: Phase 0 and Phase 1 for NSW, and the members, boats, My sailing record, online joining, renewal, lists and email wording parts of Phase 2: records, the Feed, fees, applications, CSV files in and out, and the Portal screens for clubs, the State, class registrars and members. From Phase 3: the Notice of Race. Member records are closed in every State, so it holds no member data yet.
+Built so far: Phase 0 and Phase 1 for NSW, and the members, boats, My sailing record, online joining, renewal, lists and email wording parts of Phase 2: records, the Feed, fees, applications, CSV files in and out, and the Portal screens for clubs, the State, class registrars and members. From Phase 3: the Notice of Race, results, scoring and series. Member records and results are closed in every State, so it holds no member data yet.
 
 ## Try it on your computer
 
@@ -32,7 +32,7 @@ Follow [docs/setup.md](docs/setup.md).
 | `supabase/functions` | Feed API, mySailingResults links, sending email, and what visitors can do without a sign-in |
 | `supabase/seed.sql` | NSW clubs and events copied from radiosailing.org.au on 22 December 2026, and an example SMMC season |
 | `scripts` | Builds the public pages and calendar files |
-| `site` | Styles, club themes (`assets/theme.js`), the standard Notice of Race (`assets/nor-template.js`), the calendar embed and the Portal |
+| `site` | Styles, club themes (`assets/theme.js`), the standard Notice of Race (`assets/nor-template.js`), reading results files (`assets/results-file.js`), the calendar embed and the Portal |
 | `docs` | Setup guide and the Feed API specification |
 
 ## Tests

@@ -377,11 +377,39 @@ test("a club publishes its season notice, and the State chooses the reminder day
   await press(c, "Preview"); await box.getByText("Season Notice of Race 2026-27").waitFor(); await box.getByText("The 1st Saturday", { exact: false }).first().waitFor(); await press(box, "Close");
   await press(c, "Publish and send to ARYA"); await press(box, "Publish and send to ARYA"); await toast(c, "Published"); await c.getByRole("link", { name: "Write a new version" }).waitFor();
   assert.equal(sql(`select count(*) from public.season_nor_public where club_id = '${club}' and facts->>'season' = '2026-27'`), "1");
-  const s = await open(mail("season-state")); await twoStep(s); await go(s, `/org/${nsw}/keydates`); const f = s.locator("section", { hasText: "Notice of Race reminders" });
+  const s = await open(mail("season-state")); await twoStep(s); await go(s, `/org/${nsw}/keydates`); const f = s.locator("section", { hasText: "Event reminders" });
   assert.equal(await f.locator("[name=NOR_REQUEST]").inputValue(), "42"); await f.locator("[name=NOR_REQUEST]").fill("45"); await f.locator("[name=NOR_EARLY]").fill(""); await press(f, "Save"); await toast(s, "Saved");
   await f.getByRole("button", { name: "Use ARYA's days" }).waitFor(); assert.equal(await f.locator("[name=NOR_EARLY]").inputValue(), ""); await press(f, "Use ARYA's days"); await f.getByText("These are ARYA's days").waitFor();
   await f.getByText("Reminders are switched off for the whole Portal").waitFor();
   assert.ok(season); sql(`delete from public.season_nors where club_id = '${club}'`);
+});
+
+test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
+  const day = new Date(Date.now() - 2 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), helms = ["Ann Able", "Bob Baker", "Cat Cole", "Dan Dee"].map((n) => `${n}${run}`);
+  const event = (name, tier) => sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, venue_text, class_ids) select '${club}', '${nsw}', '${name}', '${day}', '${day}', '${tier}', 'sanctioned', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
+  const own = event(`Club day ${run}`, "club"), big = event(`State day ${run}`, "state"), race = mail("results-club"), page = `/org/${club}/results/`;
+  await makeUser(race, "smmc", "race_officer"); await makeUser(mail("results-state"), "nsw", "results_approver");
+  const c = await open(race), box = c.locator("dialog").last(); await go(c, page + own); await c.getByText("Results are not open in this State yet").waitFor();
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  await go(c, `/org/${club}/results`); await c.getByRole("link", { name: `Club day ${run}` }).click(); await at(c, page + own); await press(c, "Add a race");
+  const cells = [["1", "2"], ["2", "1"], ["3", "DNF"], ["4", "3"]];
+  for (const [i, n] of helms.entries()) { await c.getByLabel(`Helm, line ${i + 1}`, { exact: true }).fill(n); await c.locator(".sheet.edit tbody tr").nth(i).locator("[aria-label^='Sail number']").fill(String(i + 10)); for (const r of [1, 2]) await c.locator(".sheet.edit tbody tr").nth(i).locator(`[aria-label^='Race ${r},']`).fill(cells[i][r - 1]); }
+  await c.locator(".sheet.edit tbody tr").nth(3).locator("[aria-label^='Race 1,']").fill("4th"); await press(c, "Save draft"); await c.locator(".error", { hasText: 'race 1: "4th" is not a place or a code' }).waitFor();
+  await c.locator(".sheet.edit tbody tr").nth(3).locator("[aria-label^='Race 1,']").fill("4"); await press(c, "Save draft"); await toast(c, "Draft saved");
+  await c.getByText("To do before they are final").waitFor(); await press(c, "Show as provisional"); await toast(c, "They are public"); assert.equal(sql(`select status from public.results_public where event_id = '${own}'`), "provisional");
+  await press(c, "Mark the unmatched as guests"); await toast(c, "Marked as guests"); await press(c, "Finish and publish"); await press(box, "Finish and publish"); await toast(c, "Published");
+  assert.equal(sql(`select string_agg(rank || ' ' || nett::float, ', ' order by rank) from public.result_lines_public where set_id = (select id from public.results_public where event_id = '${own}')`), "1 3, 2 3, 3 7, 4 8");
+
+  await go(c, `/org/${club}/series/new`); await c.locator("[name=name]").fill(`Series ${run}`); await press(c, "Add series"); await toast(c, "Saved"); await press(c, "Choose race days"); await box.getByLabel(`Club day ${run}`).check(); await press(box, "Save"); await c.getByRole("row", { name: helms[1] }).first().waitFor();
+  assert.equal(sql(`select count(*) from public.series_lines_public l join public.series_public s on s.id = l.series_id where s.name = 'Series ${run}'`), "4");
+
+  await go(c, page + big); await c.locator("input[type=file]").setInputFiles({ name: "results.csv", mimeType: "text/csv", buffer: Buffer.from(["Sail no,Skipper,Club,R1,R2", ...helms.map((n, i) => `${i + 10},${n},Lake,${i + 1},${4 - i}`)].join("\n")) });
+  await toast(c, "4 boats and 2 races read"); await press(c, "Save draft"); await toast(c, "Draft saved"); await press(c, "Mark the unmatched as guests"); await toast(c, "Marked as guests"); await press(c, "Finish and send to New South Wales"); await press(box, "Finish and send to New South Wales"); await toast(c, "Sent"); await c.getByText("Being checked").first().waitFor();
+  const s = await open(mail("results-state")), dialog = s.locator("dialog").last(); await twoStep(s); await go(s, "/"); await go(s, `/org/${nsw}/approvals`); await s.getByRole("link", { name: `State day ${run}` }).click(); await at(s, `/org/${nsw}/results/${big}`);
+  await press(s, "Send back"); await dialog.locator("[name=note]").fill("Race 2 looks reversed"); await press(dialog, "Send back"); await toast(s, "Done");
+  await go(c, "/"); await go(c, page + big); await c.getByText("Race 2 looks reversed").waitFor(); await press(c, "Finish and send to New South Wales"); await press(box, "Finish and send to New South Wales"); await toast(c, "Sent");
+  await go(s, "/"); await go(s, `/org/${nsw}/results/${big}`); await press(s, "Approve"); await press(dialog, "Approve"); await toast(s, "Published"); assert.equal(sql(`select status from public.results_public where event_id = '${big}'`), "published");
+  sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
 test("a ticket goes to the State and back", async () => {

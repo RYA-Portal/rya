@@ -1,6 +1,7 @@
 // The calendar and its events, for clubs, States and ARYA.
 import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, when, date, dates, words, go, refresh, org, isSystem, isNational, has, canCalendar, statusBadge, TIER, classOptions, classCodes, today, AppError } from "../lib.js";
 import { norBadge, writesNor } from "./nor.js";
+import { resultsBadge } from "./results.js";
 
 export const clashList = (rows) => h("ul", { class: "clashes" }, rows.map((c) => h("li", null, h("strong", null, c.severity === "clash" ? "Clash: " : c.severity === "warning" ? "Check: " : "Note: "), `${c.event_name}, ${dates(c.start_date, c.end_date)}${c.host ? `, ${c.host}` : ""}${c.state ? ` (${c.state})` : ""}. ${c.rule}.`)));
 const mayWrite = (e) => e.tier === "national" ? isNational("arya_admin", "arya_events") : e.tier === "club" ? canCalendar(org(e.org_id)) : isSystem() || has(e.state_id, "state_admin", "regatta_officer");
@@ -67,7 +68,7 @@ export async function eventNew(o) {
 }
 
 export async function event(o, id) {
-  const [[e], [move], log, links, nors] = await Promise.all([run(db.from("events").select("*,venues(name),schedules(name,status)").eq("id", id)), run(db.from("event_reschedules").select("*").eq("event_id", id).eq("status", "pending")), run(db.from("event_audit").select("*").eq("event_id", id).order("at", { ascending: false }).limit(50)), run(db.from("msr_event_links").select("*").eq("event_id", id)), run(db.from("nors").select("version,status").eq("event_id", id).neq("status", "replaced").order("version"))]);
+  const [[e], [move], log, links, nors, sets] = await Promise.all([run(db.from("events").select("*,venues(name),schedules(name,status)").eq("id", id)), run(db.from("event_reschedules").select("*").eq("event_id", id).eq("status", "pending")), run(db.from("event_audit").select("*").eq("event_id", id).order("at", { ascending: false }).limit(50)), run(db.from("msr_event_links").select("*").eq("event_id", id)), run(db.from("nors").select("version,status").eq("event_id", id).neq("status", "replaced").order("version")), run(db.from("result_sets").select("version,status").eq("event_id", id).neq("status", "replaced").order("version"))]);
   if (!e) throw new AppError("This event was not found, or your role does not open it.");
   const feed = e.tier === "club" && (await feedClub(e.org_id)), write = mayWrite(e) && !feed, closed = ["withdrawn", "completed"].includes(e.status), draft = e.schedules?.status === "draft";
   const locked = e.tier !== "club" && !draft, look = write && !closed ? await lookups(o) : null, clash = h("div", { class: "wide" });
@@ -82,6 +83,7 @@ export async function event(o, id) {
       write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })),
     (nors.length > 0 || (writesNor(e) && !closed)) && panel("Notice of Race", nors.length ? h("p", null, nors.map((n) => [`Version ${n.version} `, norBadge(n.status), " "])) : h("p", null, e.nor_url ? h("a", { href: e.nor_url, rel: "noopener" }, "Made somewhere else") : e.tier === "club" ? "Not written. A club event can do without one." : "Not written yet. The event is provisional until it is published."),
       h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/nor/${id}` }, nors.length || e.nor_url ? "Open the Notice of Race" : "Write the Notice of Race"))),
+    e.start_date <= today() && e.status !== "withdrawn" && panel("Results", h("p", null, sets.length ? sets.map((s) => [`Version ${s.version} `, resultsBadge(s.status), " "]) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet."), h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/results/${id}` }, "Open the results"))),
     look && panel("Change this event", form([...fields(o, look, e, locked), clash], { ...e, end_date: e.end_date }, { done: "Event saved", change: locked ? null : watch(clash, o, { id: e.id, tier: e.tier, state_id: e.state_id, org_id: e.org_id }), submit: async (v) => { await save(db.from("events").update(tidy(v)).eq("id", id)); refresh(); } })),
     links.length > 0 && panel("mySailingResults", table([["Class", (l) => classCodes([l.class_id])], ["Status", (l) => words(l.state)], ["Last sent", (l) => when(l.last_synced_at)], ["Problem", (l) => l.last_error ?? ""]], links)),
     h("details", null, h("summary", null, "History"), table([["When", (a) => when(a.at)], ["What", (a) => words(a.action)], ["Changed", (a) => Object.keys(a.changed_fields ?? {}).map(words).join(", ")], ["From", (a) => words(a.source)]], log))];

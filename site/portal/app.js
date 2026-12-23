@@ -6,6 +6,8 @@ import { details, officials, access, clubData, website } from "./views/club.js";
 import { calendar, event, eventNew } from "./views/calendar.js";
 import { nor } from "./views/nor.js";
 import { seasonNor, writesSeason } from "./views/season-nor.js";
+import { results, seesResults } from "./views/results.js";
+import { series } from "./views/series.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
@@ -24,7 +26,8 @@ const SCREENS = {
   season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
   "season-nor": ["Season notice", seasonNor, (o) => o.type === "club" && writesSeason(o)],
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
-  approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer") || (o.type === "national" && isNational("arya_events")))],
+  results: ["Results", results, (o) => o.type !== "class" && seesResults(o)],
+  approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer", "results_approver") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
   applications: ["Applications", applications, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") || state.approves.has(o.id) : o.type === "state" && keepsMembers(o))],
   fees: ["Fees and joining", fees, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
@@ -91,13 +94,15 @@ async function route() {
     const next = localStorage.getItem("rya-next"); localStorage.removeItem("rya-next");
     if (next && !bits.length) return go(next);
     const o = bits[0] === "org" ? org(bits[1]) : null, screen = bits[0] === "org" ? bits[2] ?? "calendar" : bits[0];
-    menu(o, ["event", "nor"].includes(screen) ? "calendar" : screen, look);
+    menu(o, ["event", "nor"].includes(screen) ? "calendar" : screen === "series" ? "results" : screen, look);
     if (!bits.length) return show(await home());
     if (bits[0] === "account") return show(await account());
     if (bits[0] === "record") return show(await record());
     if (bits[0] === "join") return show(await join(bits[1], bits[2]));
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
+    if (o && screen === "results" && bits[3]) return show(await results(o, bits[3]));
+    if (o && screen === "series" && bits[3]) return show(await series(o, bits[3]));
     if (o && screen === "nor") return show(await nor(o, bits[3]));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o, bits[3]));
     show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your role does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);

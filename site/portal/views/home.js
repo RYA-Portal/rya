@@ -8,14 +8,14 @@ export async function home() {
     state.membersOpen && h("li", null, h("a", { href: "#/join" }, "Join a club, renew, or see your application")),
     h("li", null, h("a", { href: "#/account" }, "Ask for access to your club, or register a new one")), h("li", null, h("a", { href: "#/support" }, "Raise a support ticket")))];
   const locked = state.roles.filter((r) => !r.active), mine = [...new Set(live().map((r) => r.org_id))].map(org).filter(Boolean);
-  const [apps, moves, access, tickets, members, claims, asks, admins, joins, nors] = await Promise.all([
+  const [apps, moves, access, tickets, members, claims, asks, admins, joins, nors, scored] = await Promise.all([
     run(db.from("approvals").select("id,to_org_id").eq("decision", "submitted")), run(db.from("event_reschedules").select("id,events(name,state_id,tier)").eq("status", "pending")),
     run(db.from("access_requests").select("id,club_id,status").in("status", ["pending", "cooling_off", "blocked", "fallback"])), run(db.from("tickets").select("id,assigned_org_id").in("status", ["new", "open", "escalated"])),
     mine.some(keepsMembers) ? all(() => db.from("memberships").select("state_id,club_id,status").in("status", ["pending", "returned"]).order("id")) : [],
     Promise.all(mine.filter((o) => keepsMembers(o) || (o.type === "class" && has(o.id, "class_registrar"))).slice(0, 10).map(async (o) => ({ o, n: (await rpc("boat_claims", { p_org_id: o.id })).length }))),
     mine.some(keepsMembers) ? Promise.all([run(db.from("change_requests").select("org_id").eq("status", "waiting")), run(db.from("record_requests").select("club_id").eq("status", "waiting"))]) : [[], []],
     Promise.all(mine.filter((o) => o.type === "club" && canEdit(o)).slice(0, 10).map(async (o) => ({ o, n: (await run(db.from("user_roles").select("id").eq("org_id", o.id).eq("role", "club_admin").is("ends_at", null))).length }))),
-    mine.some((o) => o.type === "club") ? rpc("application_counts") : [], run(db.from("nors").select("status,events(state_id,org_id,tier)").in("status", ["submitted", "returned"]))]);
+    mine.some((o) => o.type === "club") ? rpc("application_counts") : [], run(db.from("nors").select("status,events(state_id,org_id,tier)").in("status", ["submitted", "returned"])), run(db.from("result_sets").select("status,comment,events(state_id,org_id,tier)").or("status.eq.submitted,comment.not.is.null").in("status", ["submitted", "provisional", "draft"]))]);
   const todo = [...renew], add = (n, one, many, href) => n && todo.push(h("li", null, h("a", { href }, `${n} ${n === 1 ? one : many}`)));
   for (const o of mine) {
     if (o.type === "state") { add(apps.filter((a) => a.to_org_id === o.id && has(o.id, "state_admin")).length, `new club to approve in ${o.name}`, `new clubs to approve in ${o.name}`, `#/org/${o.id}/approvals`);
@@ -27,6 +27,10 @@ export async function home() {
     const waiting = nors.filter((n) => n.status === "submitted" && (o.type === "national" ? n.events?.tier === "national" && has(o.id, "arya_admin", "arya_events") : n.events?.state_id === o.id && n.events.tier !== "national" && has(o.id, "state_admin", "regatta_officer")));
     add(waiting.length, `Notice of Race to check in ${o.name}`, `Notices of Race to check in ${o.name}`, `#/org/${o.id}/approvals`);
     if (has(o.id, "club_admin", "race_officer", "class_registrar")) add(nors.filter((n) => n.status === "returned" && n.events?.org_id === o.id).length, `Notice of Race of ${o.name} sent back`, `Notices of Race of ${o.name} sent back`, `#/org/${o.id}/calendar`);
+  }
+  for (const o of mine) {
+    add(scored.filter((r) => r.status === "submitted" && (o.type === "national" ? r.events?.tier === "national" && has(o.id, "arya_admin", "arya_events") : r.events?.state_id === o.id && r.events.tier !== "national" && has(o.id, "state_admin", "results_approver"))).length, `event's results to check in ${o.name}`, `events' results to check in ${o.name}`, `#/org/${o.id}/approvals`);
+    if (has(o.id, "club_admin", "race_officer", "results_officer", "class_registrar")) add(scored.filter((r) => r.status !== "submitted" && r.events?.org_id === o.id).length, `event's results at ${o.name} sent back`, `events' results at ${o.name} sent back`, `#/org/${o.id}/results`);
   }
   for (const o of mine.filter(keepsMembers)) {
     if (o.type === "state") add(members.filter((m) => m.state_id === o.id && m.status === "pending").length, `member to approve in ${o.name}`, `members to approve in ${o.name}`, `#/org/${o.id}/members`);

@@ -242,3 +242,23 @@ A State admin and a club admin can write their own text for the emails members g
 - An owner gets one email a season about boats that have no hull number, a week after the club adds them.
 - Every Sunday the Portal removes what is past its time: the details of people 7 years after their last membership, change logs after 7 years, and closed requests for help after 3 years. This cannot be undone. **System** shows what was removed.
 
+
+## 10. Opening results
+
+Results are closed in every State until someone opens them, because they show people's names. While a State is closed, nobody can save results there and none are public. Before opening one:
+
+1. Do the first three steps of section 8. The privacy policy has to say that results show members' names, and that each member chooses how in My sailing record.
+2. Give a State results approver, or a State admin, two-step login. They approve the results of State and Regional events.
+
+Then run this in the Supabase SQL editor, with the State's web name. For events that ARYA hosts itself use `type = 'national'`. To close it again, use `false`: that takes every result off the site and keeps the records.
+
+```sql
+update public.feature_flags set enabled = true
+where key = 'results' and scope_org_id = (select id from public.orgs where type = 'state' and slug = 'nsw');
+```
+
+- A club's race officers, results officers and admins enter results in **Results**, or read them from a CSV or a race day file. A club day is published when they finish it.
+- The State sees what is waiting in **Approvals**. Results are never approved without someone looking.
+- Series, formats and handicap start times are on the same screen. Four standard formats come with the Portal.
+- The public pages change with the next hourly site build.
+- Reminders about missing or waiting results follow the switch in **Portal > System > Event reminders**.

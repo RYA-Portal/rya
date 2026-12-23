@@ -34,14 +34,26 @@ export function pages(data, cfg) {
   const by = (list, key) => list.reduce((m, x) => ((m[x[key]] ??= []).push(x), m), {});
   const officialsBy = by(data.officials, "org_id"), venuesBy = by(data.venues, "org_id");
   const norBy = Object.fromEntries((data.nors ?? []).map((n) => [n.event_id, n]));
+  const resultBy = Object.fromEntries((data.results ?? []).map((r) => [r.event_id, r])), linesBy = by(data.resultLines ?? [], "set_id"), standingsBy = by(data.seriesLines ?? [], "series_id");
   const clubPath = (c) => `/${c.state_slug}/c/${c.slug}/`;
   const hostPath = (e) => (e.host_type === "club" ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : "/");
   const live = (e) => e.end_date >= cfg.today;
 
   const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
   const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}">${sail(code)}${code}</span>`;
-  // Results stay on mySailingResults until Phase 3, so these are links.
-  const latestResults = (rows, n) => { const done = rows.filter((e) => https(e.results_url)).sort((a, b) => b.end_date.localeCompare(a.end_date)).slice(0, n); return done.length > 0 && html`<section><h2>Latest results</h2><ul class="results">${done.map((e) => html`<li><a href="${https(e.results_url)}" rel="noopener">${e.name}</a> <span>${dateRange(e.start_date, e.end_date)}</span></li>`)}</ul><p><small>Results open on mySailingResults.</small></p></section>`; };
+// Results kept here, and links to those that a club keeps on mySailingResults.
+  const latestResults = (rows, n, series) => {
+    const at = (e) => (resultBy[e.id] && resultBy[e.id].status !== "withdrawn" ? u(`/events/${e.id}/results/`) : https(e.results_url)), done = rows.filter(at).sort((a, b) => b.end_date.localeCompare(a.end_date)).slice(0, n), away = done.filter((e) => !at(e).startsWith("/")).length;
+    return (done.length > 0 || series) && html`<section><h2>Latest results</h2>${done.length > 0 && html`<ul class="results">${done.map((e) => html`<li><a href="${at(e)}"${!at(e).startsWith("/") && raw(' rel="noopener"')}>${e.name}</a> <span>${dateRange(e.start_date, e.end_date)}</span></li>`)}</ul>`}${series}${away > 0 && html`<p><small>${away === done.length ? "Results open on mySailingResults." : "Some results open on mySailingResults."}</small></p>`}</section>`;
+  };
+  const points = (n) => (n == null ? "" : String(Number(n)));
+  const day = (t) => longDate(new Date(t).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }));
+  /** A results table. heads: the race columns. cells(line): one [text, dropped] for each of them. */
+  const scoreTable = (label, lines, heads, cells) => {
+    const many = new Set(lines.map((l) => l.class)).size > 1, clubs = lines.some((l) => l.club);
+    return html`<div class="scores" tabindex="0" role="region" aria-label="${label}"><table><thead><tr><th scope="col">Place</th><th scope="col">Sail</th><th scope="col">Helm</th>${many && html`<th scope="col">Class</th>`}${clubs && html`<th scope="col">Club</th>`}${heads.map((t) => html`<th scope="col">${t}</th>`)}<th scope="col">Total</th><th scope="col">Nett</th></tr></thead>
+<tbody>${lines.map((l) => html`<tr><td>${l.rank}</td><td>${l.sail_no}</td><th scope="row">${l.name}</th>${many && html`<td>${l.class}</td>`}${clubs && html`<td>${l.club}</td>`}${cells(l).map(([t, dropped]) => html`<td>${dropped ? html`<s>${t}</s>` : t}</td>`)}<td>${points(l.gross)}</td><td><strong>${points(l.nett)}</strong></td></tr>`)}</tbody></table></div>`;
+  };
   const badge = (e) => STATUS[e.status] && html`<span class="badge b-${e.status}">${STATUS[e.status]}</span>`;
 
   function layout({ title, path, nav, body, club, desc, noindex, script }) {
@@ -174,7 +186,15 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
 
   for (const c of data.clubs) {
     const site = siteBy[c.id], full = site?.mode === "full", t = site && look(site), path = clubPath(c), nav = { state: c.state_slug };
-    const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug), results = latestResults(data.events.filter((e) => e.host_id === c.id), 6);
+    const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug), series = (data.series ?? []).filter((s) => s.org_id === c.id).sort((a, b) => b.season.localeCompare(a.season) || a.name.localeCompare(b.name)), seriesAt = (s) => `${path}results/${s.season}/${s.slug}/`;
+    const results = latestResults(data.events.filter((e) => e.host_id === c.id), 6, series.length > 0 && html`<h3>Series</h3><ul class="results">${series.filter((s) => s.season === series[0].season).map((s) => html`<li><a href="${u(seriesAt(s))}">${s.name}</a> <span>${s.season}${s.status === "completed" && ", final"}</span></li>`)}</ul>${series.some((s) => s.season !== series[0].season) && html`<p><a href="${u(`${path}results/`)}">Earlier seasons</a></p>`}`);
+    if (series.length) add(`${path}results/`, { title: `Series, ${c.name}`, club: full ? c : undefined, nav, body: html`${head("Series", c.name)}<div class="wrap">${[...new Set(series.map((s) => s.season))].map((y) => html`<section><h2>${y}</h2><ul class="results">${series.filter((s) => s.season === y).map((s) => html`<li><a href="${u(seriesAt(s))}">${s.name}</a> <span>${s.status === "completed" ? "Final" : "Under way"}</span></li>`)}</ul></section>`)}</div>` });
+    for (const s of series) {
+      const lines = standingsBy[s.id] ?? [], days = (lines[0]?.days ?? []).map((d) => ({ ...d, e: data.events.find((e) => e.id === d.event) })), early = days.some((d) => resultBy[d.event]?.status !== "published");
+      add(seriesAt(s), { title: `${s.name} ${s.season}, ${c.name}`, club: full ? c : undefined, nav, body: html`${head(s.name, `${c.name}, ${s.season}`)}<div class="wrap event"><p><span class="badge${s.status === "completed" ? " plain" : " b-provisional"}">${s.status === "completed" ? "Final" : early ? "Provisional" : "Under way"}</span> ${days.length === 1 ? "After 1 race day" : `After ${days.length} race days`}. ${s.format}, ${s.system === "low" ? "lowest" : "highest"} nett wins.</p>
+${scoreTable(s.name, lines, days.map((d) => (d.e ? html`<a href="${u(`/events/${d.event}/results/`)}" title="${d.e.name}">${parts(d.e.start_date).d} ${MONTHS[parts(d.e.start_date).m]}</a>` : "")), (l) => days.map((d) => { const x = l.days.find((y) => y.event === d.event); return [points(x?.nett), x?.dropped]; }))}
+<p><small>Each column is the nett score of one race day. A score that is crossed out is dropped.${s.min_races > 0 && ` ${s.min_races} races are needed for a place at the end.`}</small></p><p class="actions"><a class="btn" href="${u(path)}">Back to ${c.short_name ?? "the club"}</a></p></div>` });
+    }
     // A club that takes applications in the Portal shows its prices from there, so they are kept in one place.
     const offers = (data.join ?? []).filter((j) => j.club_id === c.id), portalJoin = offers.length > 0 && `${u("/portal/")}#/join/${c.id}`;
     const joinUrl = portalJoin || webUrl(site?.join_url), web = webUrl(c.website_url);
@@ -227,8 +247,18 @@ ${e.proposed_start && html`<p class="notice">The host has asked to move this eve
 ${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time && ` to ${clock(e.end_time)}`}</dd></div>`}
 ${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
 <div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
-${e.nor_late && !off && html`<p class="notice">The Notice of Race is not published yet.</p>`}${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] ? html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>` : webUrl(e.nor_url) && html`<a class="btn" href="${webUrl(e.nor_url)}" rel="noopener">Notice of Race</a>`} ${webUrl(e.si_url) && html`<a class="btn" href="${webUrl(e.si_url)}" rel="noopener">Sailing instructions</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
+${e.nor_late && !off && html`<p class="notice">The Notice of Race is not published yet.</p>`}${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${resultBy[e.id] ? html`<a class="btn primary" href="${u(`/events/${e.id}/results/`)}">See the results</a>` : https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] ? html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>` : webUrl(e.nor_url) && html`<a class="btn" href="${webUrl(e.nor_url)}" rel="noopener">Notice of Race</a>`} ${webUrl(e.si_url) && html`<a class="btn" href="${webUrl(e.si_url)}" rel="noopener">Sailing instructions</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
 ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
+    const r = resultBy[e.id];
+    if (r) {
+      const lines = linesBy[r.id] ?? [], races = r.races ?? [], gone = r.status === "withdrawn", final = r.status === "published";
+      const tables = [...new Set(lines.map((l) => l.fleet))].map((fleet) => { const cols = races.filter((c) => c.fleet === fleet && c.counted); return html`${fleet && html`<h2>${fleet}</h2>`}${scoreTable(fleet || e.name, lines.filter((l) => l.fleet === fleet).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)), cols.map((c) => `R${c.no}`), (l) => cols.map((c) => { const x = l.scores?.[c.no]; return x ? [[points(x.points), x.code].filter(Boolean).join(" "), x.dropped] : ["DNC", false]; }))}`; });
+      const off2 = races.filter((c) => !c.counted).map((c) => c.no);
+      add(`/events/${e.id}/results/`, { title: `Results, ${e.name}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head("Results", `${e.name}, ${dateRange(e.start_date, e.end_date)}`)}<div class="wrap event">
+${gone ? html`<p class="notice">These results were taken down. ${r.reason}</p>` : html`${!final && html`<p class="notice"><strong>Provisional.</strong> ${r.status === "submitted" ? "The host has finished these results, and they are being checked." : `These results can still change.${r.protest_until && new Date(r.protest_until) > new Date(cfg.builtAt ?? Date.now()) ? ` Protests can be lodged until ${new Date(r.protest_until).toLocaleString("en-AU", { timeZone: e.time_zone, dateStyle: "medium", timeStyle: "short" })}.` : ""}`}</p>`}${r.under_appeal && html`<p class="notice">Under appeal. The results stand until the appeal is decided.</p>`}${final && r.reason && html`<p class="notice"><strong>Changed ${day(r.published_at)}:</strong> ${r.reason}</p>`}
+${tables}<p><small>${r.format}, ${r.system === "low" ? "lowest" : "highest"} nett wins. A score that is crossed out is dropped.${off2.length > 0 && ` ${off2.length === 1 ? `Race ${off2[0]} does` : `Races ${off2.join(", ")} do`} not count.`}</small></p>${r.report && html`<section class="prose"><h2>Race report</h2>${r.report.split("\n").filter(Boolean).map((t) => html`<p>${t}</p>`)}</section>`}`}
+<p class="actions"><a class="btn" href="${u(`/events/${e.id}/`)}">Back to the event</a></p><p class="version"><small>Version ${r.version}, ${day(r.published_at ?? r.posted_at)}. People choose in the Portal how their name shows here.</small></p></div>` });
+    }
     const n = norBy[e.id];
     if (n) add(`/events/${e.id}/nor/`, { title: `Notice of Race, ${e.name}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head("Notice of Race", e.name)}<div class="wrap event">
 ${e.status === "withdrawn" && html`<p class="notice">This event is cancelled.</p>`}${e.status === "postponed" && html`<p class="notice">This event is postponed. A new date is not set yet.</p>`}
