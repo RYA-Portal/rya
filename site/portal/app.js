@@ -45,8 +45,9 @@ async function loadAccount() {
   const { data: { session } } = await db.auth.getSession();
   state.user = session?.user ?? null;
   if (!state.user) { state.roles = []; state.orgs = []; return; }
-  const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
-  state.aal = data;
+  const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+  // The sign-in saved in this browser may name a device that has since been reset, so check with the server before asking for a code.
+  state.aal = aal && aal.nextLevel !== aal.currentLevel ? (await db.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token)).data ?? aal : aal;
   await rpc("accept_my_invites");
   const [roles, orgs, classes, open, approves] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null))]);
   Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0, approves: new Set(approves.map((r) => r.org_id)) });

@@ -40,7 +40,8 @@ export async function secondStep() {
     h("p", null, "Open the authenticator app you used when you turned on two-step login, and find RYA Portal. The app shows the code. The Portal does not send it by email, text or notification."),
     form([totp.length > 1 && { name: "factorId", label: "Device", type: "select", required: true, options: totp.map((f) => [f.id, f.friendly_name || date(f.created_at)]) }, codeField], null,
       { label: "Continue", submit: (v) => auth(db.auth.mfa.challengeAndVerify({ factorId: v.factorId ?? totp[0].id, code: v.code })) }),
-    h("p", null, "Lost your phone, or no longer have the app? Ask another admin of your State or ARYA to contact the system admin, who can reset it after checking who you are."));
+    h("p", null, "Lost your phone, or no longer have the app? Ask another admin of your State or ARYA to contact the system admin, who can reset it after checking who you are."),
+    h("p", null, h("button", { type: "button", class: "btn", onclick: () => db.auth.signOut({ scope: "local" }) }, "Sign out and start again")));
 }
 export const newPassword = (done) => h("div", { class: "signin" }, h("h1", null, "Choose a new password"),
   form([{ name: "password", label: "New password", type: "password", required: true, autocomplete: "new-password", hint: "At least 10 characters.", wide: true }], null, { label: "Save password", done: "Password saved", submit: async (v) => { await auth(db.auth.updateUser(v)); done(); } }));

@@ -112,6 +112,11 @@ test("a State admin needs two-step login, then approves clubs, dates and a sched
   await press(p, "Sign out"); await p.fill("[name=email]", mail("state")); await p.fill("[name=password]", PASSWORD); await press(p, "Sign in");
   await p.getByRole("heading", { name: "Enter your code" }).waitFor(); await p.getByText("The Portal does not send it").waitFor(); await p.fill("[name=code]", "000000"); await press(p, "Continue"); await p.getByText("did not match").waitFor();
   await p.fill("[name=code]", code(secret)); await press(p, "Continue"); await p.getByRole("heading", { name: "Home", exact: true }).waitFor();
+
+  // A reset takes effect on the next load, even though this browser still remembers the old device.
+  await press(p, "Sign out"); await p.fill("[name=email]", mail("state")); await p.fill("[name=password]", PASSWORD); await press(p, "Sign in"); await p.getByRole("button", { name: "Sign out and start again" }).waitFor();
+  sql(`delete from auth.mfa_factors where user_id = (select id from auth.users where email = '${mail("state")}')`);
+  await p.reload(); await p.getByText("locked until you finish two-step login").waitFor();
 });
 
 test("a club adds members, and the State approves, sends back and merges them", async () => {
