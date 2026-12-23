@@ -203,7 +203,7 @@ What happens to an application:
 
 | Step | Who | Where |
 |---|---|---|
-| Apply, change or withdraw | Applicant, signed in | **Join a club** |
+| Apply, change or withdraw | Applicant, signed in | **Join or renew** |
 | Ask, decline or approve, and say whether the person is already recorded | Club admin, membership secretary, or whoever the club chose | **Applications** |
 | Pay by EFT with the reference | Applicant | Bank |
 | Mark the payment | Club admin, membership secretary or treasurer | **Applications** |
@@ -214,4 +214,20 @@ What happens to an application:
 - Only a club admin or treasurer can change the bank account, and both get an email when it changes.
 - **Fees and joining** shows what each club owes the State, and ARYA's part. It covers memberships approved after the State entered its fee, also those from a club's own system.
 - Drafts are deleted after 30 days, and finished applications after 7 years.
+
+### Renewing
+
+Each season the State and its Portal clubs enter their prices for the new season under **Fees and joining**, before renewals open. **Copy from** takes them over from the season before. Two weeks ahead, the Portal reminds anyone who has not done it. A club needs its prices and a bank account for this. The form for new members may stay closed.
+
+- Members of last season get an email when renewals open, when the season starts, and in the last week. They sign in and press **Renew** under **Join or renew**. A parent renews for a junior, and one person renews a family that applied together.
+- The same kind of membership as last season needs nobody's approval. It is renewed when the club marks the payment. A different kind goes to the club, and then to the State.
+- If someone pays the club without signing in, the club renews them under **Applications**, **Still to renew**.
+- Life members with nothing to pay are renewed without doing anything.
+- The day after the last day to renew, anyone who has not paid lapses and gets an email. Last season's record stays as it was. If a club enters its prices after that day, nobody there lapses.
+- A boat stays registered until its owner's last day to renew.
+
+### Boats without a hull number, and old records
+
+- An owner gets one email a season about boats that have no hull number, a week after the club adds them.
+- Every Sunday the Portal removes what is past its time: the details of people 7 years after their last membership, change logs after 7 years, and closed requests for help after 3 years. This cannot be undone. **System** shows what was removed.
 
