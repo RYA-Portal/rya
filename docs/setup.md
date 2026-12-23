@@ -99,8 +99,18 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 
 ## 6. mySailingResults
 
-1. Do section 4, then add the club's key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_SMMC`.
-2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`. The queue is sent every 5 minutes.
+1. Do section 4, then add the Portal's own mySailingResults key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_PORTAL`. It is used for every club.
+2. In the Portal, open **Data and keys** for the club, enter its mySailingResults club number and turn on sending. The queue is sent every 5 minutes.
+
+**Feed clubs:** a club whose events come by Feed, such as SMMC, sends them to mySailingResults from its own system. The Portal does not send them, and will not let sending be switched on.
+
+**Clubs that already send to mySailingResults themselves**, such as SMMC, can have their events read from there. In **Data and keys**, a State admin chooses **Read from mySailingResults** for Club events, and the club number is entered below. The `msr-read` service reads the public list every hour, 10 minutes before the site is built, and needs no key.
+
+- It adds, moves, cancels and postpones events to match, and links finished events to their results. Results themselves are not copied.
+- Regional, State and National events are left out, because the State keeps those.
+- Events the list never had, such as social sailing, stay as they are.
+- An event that disappears from the list is cancelled here. An empty or failed list changes nothing.
+- Contact names, phones and emails in the list are not kept.
 
 **Events already in mySailingResults:** the Portal adds every coming event it has no link for, so turn sending on only after linking the ones they already list. Their public list is `https://mysailingresults.com/api/events.php?club_id=<number>&period=upcoming&limit=200`. For each one, add a row to `msr_event_links` with their event number, `msr_status` `published` and `state` `synced`. The Portal then updates that event instead of adding another.
 

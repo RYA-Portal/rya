@@ -29,3 +29,21 @@ test("the preview says so, and stays out of search engines", () => {
 test("a secret key stops the build", () => {
   assert.throws(() => run({ SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "sb_secret_x" }), /secret key/);
 });
+test("each State's published privacy policy has its own page", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8"));
+  const p = (version, effective_from, body_md) => ({ org_slug: "nsw", org_type: "state", version, effective_from, body_md });
+  data.privacy = [p("1", null, "First text"), p("2", "2026-12-01", "Second text"), p("3", "2027-06-01", "Later text")];
+  const { out } = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" });
+  assert.match(out["/nsw/privacy/index.html"], /Second text/);
+  assert.match(out["/privacy/index.html"], /href="\/rya\/nsw\/privacy\/"/);
+  assert.equal(out["/wa/privacy/index.html"], undefined);
+});
+test("a finished event links to its results, from its own page and the club's page", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8"));
+  const c = data.clubs.find((x) => x.slug === "smmc"), e = data.events.find((x) => x.host_id === c.id) ?? { ...data.events[0], host_id: c.id, host_name: c.name, host_slug: c.slug, host_type: "club", state_slug: c.state_slug, tier: "club" };
+  const done = { ...e, id: "done", name: "Soling Scratch", status: "completed", start_date: "2026-12-05", end_date: "2026-12-05", results_url: "https://mysailingresults.com/results/1" };
+  data.events = [done, { ...done, id: "bad", results_url: "javascript:alert(1)" }];
+  const { out } = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" });
+  for (const p of ["/events/done/index.html", `/${c.state_slug}/c/${c.slug}/index.html`, `/${c.state_slug}/c/${c.slug}/events/index.html`]) assert.match(out[p], /href="https:\/\/mysailingresults\.com\/results\/1"/, p);
+  assert.ok(!Object.values(out).some((h) => typeof h === "string" && h.includes("javascript:alert")));
+});

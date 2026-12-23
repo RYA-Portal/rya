@@ -470,6 +470,7 @@
     "feed": { "verify_jwt": false },
     "msr-club-added": { "verify_jwt": false },
     "msr-push": { "verify_jwt": false },
+    "msr-read": { "verify_jwt": false },
     "send-email": { "verify_jwt": false },
     "email-webhook": { "verify_jwt": false },
     "public": { "verify_jwt": false }

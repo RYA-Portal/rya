@@ -19,7 +19,7 @@ before(async () => {
        insert into inbound_tokens (scope, label, token_hash) values ('msr_club_added', 'Test', '${sha(token)}');`);
   msr = createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)).on("end", () => {
-      calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: JSON.parse(b) });
+      calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: b && JSON.parse(b) });
       const [status, body] = answer(req); res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     });
   });
@@ -94,6 +94,10 @@ test("msr-push: needs its secret", async () => assert.equal((await push("wrong")
 test("msr-push: creates once, retries safely, then patches", async () => {
   sql(`insert into club_msr_config (club_id, enabled, msr_club_id, api_key_ref) values ('${club}', true, 999999, 'MSR_API_KEY_TEST');
        insert into events (org_id, name, start_date, end_date, tier, class_ids) select '${club}', 'Push ${tag}', current_date + 40, current_date + 40, 'club', array[id] from classes where code = 'DF65';`);
+  // A Feed club's own system sends to mySailingResults, so the Portal queues nothing until the club keeps its events here.
+  assert.equal(sql(`select count(*) from msr_sync_queue where club_id = '${club}'`), "0");
+  sql(`update club_data_config set source = 'portal' where club_id = '${club}' and area = 'events'; delete from events where name = 'Push ${tag}';
+       insert into events (org_id, name, start_date, end_date, tier, class_ids) select '${club}', 'Push ${tag}', current_date + 40, current_date + 40, 'club', array[id] from classes where code = 'DF65';`);
   answer = () => [500, {}];
   assert.deepEqual(await (await push()).json(), { pending: 1 });
   sql(`update msr_sync_queue set next_attempt_at = now() where club_id = '${club}'`);
@@ -106,6 +110,27 @@ test("msr-push: creates once, retries safely, then patches", async () => {
   await push();
   assert.equal(calls[2].method, "PATCH"); assert.equal(calls[2].url, "/api/v1/events/70001"); assert.deepEqual(calls[2].body, { status: "cancelled_hidden" });
   assert.deepEqual(await (await push()).json(), {});
+  sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'`);
+});
+
+test("msr-read: reads every page, keeps no contact details, and stops on a bad answer", async () => {
+  const read = (secret = "test-secret") => fetch(`${url()}/msr-read`, { method: "POST", headers: { "x-cron-secret": secret } });
+  assert.equal((await read("wrong")).status, 401);
+  sql(`update club_data_config set source = 'msr' where club_id = '${club}' and area = 'events'; update club_msr_config set msr_club_id = 999999, enabled = false where club_id = '${club}';`);
+  const at = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10) + " 00:00:00";
+  const event = (id, title, days, more = {}) => ({ id, title, clubId: 999999, startDate: at(days), endDate: at(days), startTime: "14:00:00", endTime: "16:00:00", classId: 11, typeId: 1, cancelled: false, postponed: false, venueName: "Somewhere", contactName: "Pat Private", contactPhone: "0400", ...more });
+  const lists = { "upcoming 0": [[event(1, `First ${tag}`, 20)], true], "upcoming 200": [[event(2, `Second ${tag}`, 27), event(3, `Other club ${tag}`, 27, { clubId: 1 })]], "results 0": [[event(4, `Done ${tag}`, -20), event(5, `Old ${tag}`, -800)]] };
+  const old = answer, seen = calls.length;
+  answer = (req) => { const q = new URL(req.url, "http://x").searchParams, [events, hasMore = false] = lists[`${q.get("period")} ${q.get("offset")}`] ?? [[]]; return [200, { ok: true, events, hasMore }]; };
+  const r = await read(); assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).clubs.find((c) => c.msr_club_id === 999999), { msr_club_id: 999999, created: 3, updated: 0, unchanged: 0, rejected: 0 });
+  assert.equal(sql(`select string_agg(name || ' ' || coalesce(results_url, '-'), ', ' order by start_date) from events where org_id = '${club}' and ext_id like 'msr:%'`), `Done ${tag} https://mysailingresults.com/results/4, First ${tag} -, Second ${tag} -`);
+  assert.equal(sql(`select count(*) from events e where org_id = '${club}' and e::text like '%Private%'`), "0");
+  assert.ok(calls.slice(seen).every((c) => c.method === "GET" && !c.auth));
+  answer = (req) => (req.url.includes("offset=200") ? [500, {}] : [200, { ok: true, events: [event(1, `First ${tag}`, 20)], hasMore: true }]);
+  assert.equal((await read()).status, 502);
+  assert.equal(sql(`select count(*) from events where org_id = '${club}' and ext_id like 'msr:%' and status = 'withdrawn'`), "0");
+  answer = old; sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'`);
 });
 
 const mail = (n) => `${n}-${tag}@mail.example`, pub = (path, body) => fetch(`${url()}/public/v1/${path}`, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
