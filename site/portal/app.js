@@ -48,7 +48,7 @@ function tooOld() {
 function menu(current, screen) {
   const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
   const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  nav.replaceChildren(link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: async () => { await db.auth.signOut({ scope: "local" }); go("/"); } }, "Sign out"));
+  nav.replaceChildren(link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
   if (!mine.length) return side.replaceChildren();
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));

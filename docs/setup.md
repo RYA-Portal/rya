@@ -29,7 +29,7 @@ The hosted project is in **Sydney (ap-southeast-2)** on the Free plan. Move to P
    - **Multi-factor**: turn on authenticator app (TOTP).
    - **SMTP**: Supabase's own email only reaches members of your Supabase team. Connect Resend here before inviting anyone else (section 5).
 5. Add two repository variables, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, from **Project settings > API keys**. Use the anon or publishable key. The build refuses a secret key.
-6. Run **Publish site** again. From now on it also runs every hour.
+6. Run **Publish site** again. From now on it also runs about once an hour. GitHub can start a timed run late or skip it, so run it by hand when a change must show at once.
 
 Supabase's security report lists the ten `_public` views and the functions that signed-in people can call. Both are on purpose: the views are the only thing visitors can read, and each function checks the caller's role itself.
 
