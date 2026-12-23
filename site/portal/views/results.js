@@ -1,0 +1,156 @@
+// Results: enter them or read them from a file, show them as provisional, finish them, and check them for a State or ARYA. Series and formats are in series.js.
+import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, words, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError } from "../lib.js";
+import { readResults, code } from "../../assets/results-file.js";
+import { seriesPanels } from "./series.js";
+
+const STATUS = { draft: "Draft", provisional: "Provisional", submitted: "Being checked", published: "Published", replaced: "Replaced", withdrawn: "Taken down" };
+export const resultsBadge = (s) => badge(STATUS[s], s === "withdrawn" ? "b-withdrawn" : ["provisional", "submitted"].includes(s) ? "b-provisional" : "plain");
+const REASONS = [["scoring_error", "A scoring mistake"], ["protest_decision", "A protest decision"], ["redress", "Redress"], ["appeal_decision", "An appeal decision"], ["data_fix", "Another correction"]];
+/** These mirror app.can_run_series, app.can_write_results and app.can_decide_results. The database has the final say. */
+export const runsResults = (o) => isSystem() || (o.type === "national" ? isNational("arya_admin", "arya_events") : has(o.id, "club_admin", "race_officer", "results_officer", "class_registrar", "state_admin", "state_results_officer") || (o.type === "club" && has(o.state_id, "state_admin")));
+export const seesResults = (o) => runsResults(o) || (o.type === "state" && has(o.id, "results_approver"));
+export const decidesResults = (e) => e.tier !== "club" && (isSystem() || (e.tier === "national" ? isNational("arya_admin", "arya_events") : has(e.state_id, "state_admin", "results_approver")));
+const btn = (label, onclick, kind = "") => h("button", { type: "button", class: `btn ${kind}`, onclick }, label);
+const num = (n) => (n == null ? "" : String(Number(n)));
+
+// ------------------------------------------------------------ the list
+export async function results(o, id) {
+  if (id) return sheet(o, id);
+  const more = new URLSearchParams(location.hash.split("?")[1]).has("all"), since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  let q = db.from("events").select("id,name,start_date,end_date,tier,results_url,result_sets(version,status)").lte("start_date", today()).neq("status", "withdrawn").order("start_date", { ascending: false }).order("start_time", { ascending: false }).limit(more ? 500 : 60);
+  if (!more) q = q.gte("end_date", since);
+  q = o.type === "national" ? q.eq("tier", "national") : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("org_id", o.id);
+  const [rows, panels] = await Promise.all([run(q), runsResults(o) || o.type !== "state" ? seriesPanels(o) : []]);
+  const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet"; };
+  return [h("h1", null, "Results", h("small", null, o.name)), panel("Race days", table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days."),
+    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), panels];
+}
+
+// ------------------------------------------------------------ one event
+async function sheet(o, id) {
+  const [[e], all] = await Promise.all([run(db.from("events").select("id,name,start_date,end_date,tier,state_id,org_id,class_ids,status,venue_text,venues(name)").eq("id", id)), rpc("results_sheet", { p_event_id: id })]);
+  if (!e) throw new AppError("This event was not found, or your role does not open it.");
+  const sets = all.sets, draft = sets.find((s) => s.status === "draft"), wait = sets.find((s) => ["provisional", "submitted"].includes(s.status)), out = sets.find((s) => s.status === "published"), down = sets.find((s) => s.status === "withdrawn");
+  const params = new URLSearchParams(location.hash.split("?")[1]), here = `/org/${o.id}/results/${id}`, write = all.write && all.open && all.source === "portal" && e.status !== "withdrawn";
+  const asked = sets.find((s) => String(s.version) === params.get("v")), show = asked ?? draft ?? wait ?? out ?? down, editing = write && wait?.status !== "submitted" && (params.has("edit") || !show);
+  const lines = show && (await rpc("result_lines", { p_set_id: show.id })), host = state.orgs.find((x) => x.id === e.org_id)?.name ?? "";
+  const top = [h("h1", null, "Results", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
+    !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
+    all.source !== "portal" && h("p", { class: "notice" }, "This club's results come from its own system. Change them there."),
+    (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so."))];
+  if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here)];
+  if (!show) return [...top, h("p", { class: "empty" }, "No results yet.")];
+
+  const stops = (show.problems ?? []).filter((p) => p.stop), notes = (show.problems ?? []).filter((p) => !p.stop), current = !["replaced", "withdrawn"].includes(show.status);
+  const act = (label, name, done, opt) => action(label, async () => { await rpc(name, { p_set_id: show.id }); toast(done); go(here); }, opt);
+  const ask = (label, title, name, args, hint) => btn(label, () => { const b = modal(title, form([{ name: "note", label: "Why", type: "textarea", rows: 3, max: 500, wide: true, required: true, hint }], null, { label, submit: async (v) => { await rpc(name, { p_set_id: show.id, ...args(v.note) }); b.close(); toast("Done"); go(here); } })); });
+  const buttons = [
+    write && ["draft", "provisional", "published"].includes(show.status) && !(show !== draft && draft) && h("a", { class: "btn", href: `#${here}?edit` }, show.status === "published" ? "Correct these results" : "Change"),
+    write && show.status === "draft" && !out && act("Show as provisional", "post_results", "They are public, marked provisional"),
+    write && ["draft", "provisional"].includes(show.status) && action(all.approver ? `Finish and send to ${all.approver}` : "Finish and publish", async () => { const r = await rpc("finish_results", { p_set_id: show.id }); toast(r === "published" ? "Published" : "Sent"); go(here); }, { kind: "primary", confirm: all.approver ? `Are these results final? ${all.approver} checks them before they are published.` : "Are these results final? They are published and count for series." }),
+    write && ["draft", "provisional"].includes(show.status) && lines.entries.some((n) => !n.person_id && !n.is_guest) && act("Mark the unmatched as guests", "guests_in_results", "Marked as guests"),
+    all.decide && show.status === "submitted" && action("Approve", async () => { await rpc("decide_results", { p_set_id: show.id, p_approve: true }); toast("Published"); go(here); }, { kind: "primary", confirm: `Approve the results of ${e.name}? They are published.` }),
+    all.decide && show.status === "submitted" && ask("Send back", "Send them back", "decide_results", (n) => ({ p_approve: false, p_comment: n }), "Goes in the email to the host."),
+    write && show.status === "submitted" && act("Take them back", "take_back_results", "You can change them again"),
+    (all.write || all.decide) && show.status === "published" && action(show.under_appeal ? "The appeal is over" : "Mark as under appeal", async () => { await rpc("set_results_appeal", { p_set_id: show.id, p_on: !show.under_appeal }); refresh(); }),
+    (e.tier === "club" || show.status === "provisional" ? all.write : all.decide) && ["provisional", "published"].includes(show.status) && ask("Take down", "Take these results down?", "withdraw_results", (n) => ({ p_reason: n }), "The reason is public."),
+    write && show.status === "draft" && act("Delete draft", "delete_results", "Draft deleted", { confirm: "Delete this draft? What is public stays as it is." })];
+  return [...top, asked && h("p", null, h("a", { href: `#${here}` }, "Back to the latest version")), h("h2", null, `Version ${show.version} `, resultsBadge(show.status)),
+    show.comment && h("p", { class: "notice" }, h("strong", null, "Sent back: "), show.comment), show.under_appeal && h("p", { class: "notice" }, "Under appeal. They count until the appeal is decided."),
+    draft && out && show === draft && h("p", null, `Version ${out.version} stays public until this one is published.`), show.reason && h("p", null, h("strong", null, show.status === "withdrawn" ? "Why: " : "What changed: "), show.reason),
+    current && (stops.length + notes.length > 0) && h("div", { class: "notice" }, stops.length > 0 && [h("p", null, h("strong", null, "To do before they are final")), h("ul", null, stops.map((p) => h("li", null, p.text)))], notes.length > 0 && [h("p", null, h("strong", null, "Have a look at")), h("ul", null, notes.map((p) => h("li", null, p.text)))]),
+    h("p", { class: "actions" }, buttons), h("p", null, `${show.format_name}, ${show.system === "low" ? "low" : "high"} point.`, show.posted_at && ` Public since ${when(show.posted_at)}.`),
+    scores(lines, show, all, o), starts(lines), show.report && panel("Race report", show.report.split("\n").map((t) => h("p", null, t))),
+    sets.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (s) => h("a", { href: `#${here}?v=${s.version}` }, String(s.version))], ["Status", (s) => resultsBadge(s.status)], ["Published", (s) => when(s.published_at)], ["What changed", (s) => s.reason ?? ""]], sets))];
+}
+
+const groups = (list) => [...new Set(list.map((n) => n.fleet))];
+/** The table of a day, one for each fleet. */
+function scores(lines, set, all, o) {
+  const many = lines.entries.some((n) => n.class !== lines.entries[0]?.class), clubs = lines.entries.some((n) => n.club);
+  return groups(lines.entries).map((fleet) => {
+    const races = lines.races.filter((r) => r.fleet === fleet), rows = lines.entries.filter((n) => n.fleet === fleet).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
+    const who = (n) => [n.helm, !n.person_id && [" ", (all.write || all.decide) && ["draft", "provisional", "submitted", "published"].includes(set.status) ? h("button", { type: "button", class: "linkish", onclick: () => pick(n) }, n.is_guest ? "Guest" : "Not matched") : badge(n.is_guest ? "Guest" : "Not matched")]];
+    const cell = (n, r) => { const s = n.scores[r.no], t = s ? (r.counted && s.points != null ? [num(s.points), s.code].filter(Boolean).join(" ") : [s.place, s.code].filter(Boolean).join(" ")) : r.status === "abandoned" ? "" : "DNC"; return s?.dropped ? h("s", null, t) : t; };
+    return [fleet && h("h3", null, fleet), h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": `Results ${fleet}` }, h("table", null, h("thead", null, h("tr", null, ["Place", "Sail", "Helm", many && "Class", clubs && "Club"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)), races.map((r) => h("th", { scope: "col", title: `Race ${r.no}, ${r.type}` }, `R${r.no}`, r.type === "handicap" && h("small", null, " H"), r.status === "abandoned" ? h("small", null, " abandoned") : !r.counted && h("small", null, " no result"))), h("th", { scope: "col" }, "Total"), h("th", { scope: "col" }, "Nett"))),
+      h("tbody", null, rows.map((n) => h("tr", null, h("td", null, n.rank ? String(n.rank) : ""), h("td", null, n.sail_no), h("th", { scope: "row" }, who(n)), many && h("td", null, n.class ?? ""), clubs && h("td", null, n.club ?? ""), races.map((r) => h("td", null, cell(n, r))), h("td", null, num(n.gross)), h("td", null, h("strong", null, num(n.nett))))))))];
+  });
+}
+/** Seconds each boat waits at the next start, from the lowest. */
+function starts(lines) {
+  const last = lines.entries.map((n) => ({ n, v: Object.entries(n.scores).filter(([, s]) => s.after != null).sort((a, b) => b[0] - a[0])[0]?.[1].after })).filter((x) => x.v != null); if (!last.length) return null;
+  const low = Math.min(...last.map((x) => x.v)); last.sort((a, b) => a.v - b.v);
+  return h("details", null, h("summary", null, "Start times for the next handicap race"), table([["Sail", (x) => x.n.sail_no], ["Helm", (x) => x.n.helm], ["Handicap", (x) => `${num(x.v)} s`], ["Starts after", (x) => `${num(x.v - low)} s`]], last));
+}
+/** Says who a helm is. */
+function pick(n) {
+  const list = h("div"), box = modal(`Who is ${n.helm}?`, h("div", null, form([{ name: "q", label: "Family name of a member", required: true, max: 80 }], { q: n.helm.split(" ").at(-1) }, { label: "Find", submit: async (v) => {
+    const rows = await run(db.from("people").select("id,given_name,family_name").ilike("family_name", `${v.q.replace(/[%_\\]/g, "")}%`).order("family_name").order("given_name").limit(20));
+    list.replaceChildren(table([["Name", (p) => `${p.given_name} ${p.family_name}`], ["", (p) => action("This is them", async () => { await rpc("fix_result_entry", { p_entry_id: n.id, p: { person_id: p.id } }); box.close(); toast("Matched"); refresh(); })]], rows, "No member that you can see has this name."));
+  } }), list, !n.is_guest && h("p", null, action("They are a guest", async () => { await rpc("fix_result_entry", { p_entry_id: n.id, p: { is_guest: true } }); box.close(); refresh(); }))));
+}
+
+// ------------------------------------------------------------ typing them in
+/** A cell: "3", "DNF", "3 SCP" (finished 3rd, with a penalty), "RDG 4.5" (redress, 4.5 points). */
+export function typed(text) {
+  const t = text.trim(); if (!t || t === "-") return null;
+  const m = t.match(/^(\d{1,3})?\s*([A-Za-z]{2,4})?\s*(\d{1,3}(?:\.\d+)?)?$/), c = m?.[2] && code(m[2]); if (!m || (m[2] && !c) || (!m[2] && m[3]) || m[1] === "0") return undefined;
+  return { ...(m[1] && { place: Number(m[1]) }), ...(c && { code: c }), ...(m[3] && { points: Number(m[3]) }) };
+}
+const shown = (s) => (s ? [s.place, s.code, s.given == null ? null : num(s.given)].filter((x) => x != null).join(" ") : "");
+
+async function editor(o, e, all, from, lines, out, here) {
+  const [formats, helms, series] = await Promise.all([run(db.from("racing_formats").select("id,name,org_id,active,specs").or(`org_id.is.null,org_id.eq.${e.org_id}`).order("name")), rpc("results_helms", { p_event_id: e.id }), all.series]);
+  const one = e.class_ids.length === 1, codes = state.classes.filter((c) => !e.class_ids.length || e.class_ids.includes(c.id)).map((c) => c.code);
+  const blank = () => ({ sail_no: "", helm: "", class: "", club: "", fleet: "", cells: {} }), spec = (n) => { const f = formats.find((x) => x.id === el.read().format_id); let k = n; for (const s of f?.specs ?? []) { if (k <= s.count) return s; k -= s.count; } return f?.specs.at(-1); };
+  // What is on the page. A race: {no, type, weight, status}. type and weight are empty until someone sets them, and then the format says.
+  let rows, races, source = from?.source === "file" ? "file" : "typed", ref = from?.external_ref ?? null, dirty = false;
+  if (lines) {
+    rows = lines.entries.map((n) => ({ ...n, class: n.class ?? "", club: n.club ?? "", cells: Object.fromEntries(Object.entries(n.scores).map(([k, s]) => [k, shown(s)])), keep: n.scores }));
+    races = [...new Map(lines.races.map((r) => [r.no, { no: r.no, type: r.type, weight: r.weight, status: r.status }])).values()].sort((a, b) => a.no - b.no);
+  } else { rows = [blank(), blank(), blank(), blank()]; races = [{ no: 1 }]; }
+  let clubs = e.tier !== "club" || rows.some((r) => r.club), fleets = rows.some((r) => r.fleet);
+  const grid = h("div", { class: "sheet edit" }), names = h("datalist", { id: "helms" }, helms.map((x) => h("option", { value: x.helm }, [x.sail_no, x.class, x.club].filter(Boolean).join(", "))));
+  const input = (r, k, label, w, extra) => h("input", { value: r[k] ?? "", "aria-label": label, style: `width:${w}rem`, maxlength: "120", oninput: (ev) => { r[k] = ev.target.value; dirty = true; }, ...extra });
+  const about = (r) => { const b = modal(`Race ${r.no}`, form([{ name: "type", label: "Kind", type: "select", blank: "As the format says", options: [["scratch", "Scratch"], ["handicap", "Handicap"]] }, { name: "weight", label: "Counts", type: "number", min: "0.1", maxValue: "10", step: "0.1", hint: "2 counts double. Empty: as the format says." }, { name: "off", label: "Abandoned", type: "checkbox", hint: "It keeps its number and has no scores." }], { type: r.type, weight: r.weight, off: r.status === "abandoned" },
+    { label: "Done", submit: (v) => { Object.assign(r, { type: v.type, weight: v.weight, status: v.off ? "abandoned" : "sailed" }); dirty = true; b.close(); draw(); }, extra: action("Delete race", async () => { races = races.filter((x) => x !== r); for (const x of races) if (x.no > r.no) { for (const row of rows) { row.cells[x.no - 1] = row.cells[x.no]; delete row.cells[x.no]; } x.no--; } if (!races.some((x) => x.no === r.no)) for (const row of rows) delete row.cells[r.no]; dirty = true; b.close(); draw(); }) })); };
+  const draw = () => {
+    grid.replaceChildren(h("table", null, h("thead", null, h("tr", null, h("th", { scope: "col" }, "Helm"), h("th", { scope: "col" }, "Sail no"), !one && h("th", { scope: "col" }, "Class"), clubs && h("th", { scope: "col" }, "Club"), fleets && h("th", { scope: "col" }, "Fleet"),
+      races.map((r) => h("th", { scope: "col" }, h("button", { type: "button", class: "linkish", title: "Kind, abandon or delete", onclick: () => about(r) }, `R${r.no}`), (r.type ?? spec(r.no)?.type) === "handicap" && h("small", null, " H"), r.status === "abandoned" && h("small", null, " abandoned"))), h("th", null, h("span", { class: "sr" }, "Remove")))),
+      h("tbody", null, rows.map((r, i) => { const n = r.helm || `line ${i + 1}`; return h("tr", null, h("td", null, input(r, "helm", `Helm, line ${i + 1}`, 12, { list: "helms", onchange: (ev) => { const x = helms.find((y) => y.helm === ev.target.value); if (x && !r.sail_no) { Object.assign(r, { sail_no: x.sail_no ?? "", class: x.class ?? r.class, club: x.club ?? r.club }); draw(); } } })), h("td", null, input(r, "sail_no", `Sail number, ${n}`, 5)),
+        !one && h("td", null, h("select", { "aria-label": `Class, ${n}`, onchange: (ev) => { r.class = ev.target.value; dirty = true; } }, h("option", { value: "" }, ""), [...new Set([...codes, r.class].filter(Boolean))].map((c) => h("option", { value: c, selected: c === r.class }, c)))),
+        clubs && h("td", null, input(r, "club", `Club, ${n}`, 8)), fleets && h("td", null, input(r, "fleet", `Fleet, ${n}`, 5)),
+        races.map((c) => h("td", null, h("input", { value: r.cells[c.no] ?? "", disabled: c.status === "abandoned", "aria-label": `Race ${c.no}, ${n}`, class: "cell", autocapitalize: "characters", oninput: (ev) => { r.cells[c.no] = ev.target.value; ev.target.toggleAttribute("aria-invalid", typed(ev.target.value) === undefined); dirty = true; } }))),
+        h("td", null, h("button", { type: "button", class: "linkish", "aria-label": `Remove ${n}`, onclick: () => { rows.splice(i, 1); dirty = true; draw(); } }, "Remove"))); }))));
+  };
+  const read = async (file) => {
+    if (file.size > 5e6) throw new AppError("The file is larger than 5 MB.");
+    const bytes = new Uint8Array(await file.arrayBuffer()); if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new AppError("This is a spreadsheet. Save it as CSV first, then choose the CSV file.");
+    let text, x; try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("windows-1252").decode(bytes); }
+    try { x = readResults(text, csv); } catch (err) { throw new AppError(err.message); }
+    if (x.about?.date && (x.about.date < e.start_date || x.about.date > e.end_date)) throw new AppError(`This file is for ${x.about.name ?? "an event"} on ${dates(x.about.date, x.about.date)}, and this event is ${dates(e.start_date, e.end_date)}.`);
+    rows = x.entries.map((n, i) => ({ ...blank(), ...n, cells: Object.fromEntries(x.races.flatMap((r) => r.results.filter((s) => s.e === i).map((s) => [r.no, shown({ ...s, given: s.points })]))) }));
+    races = [...new Map(x.races.map((r) => [r.no, { no: r.no, type: r.type, status: r.status }])).values()]; clubs ||= rows.some((r) => r.club); fleets = rows.some((r) => r.fleet); source = "file"; ref = x.external_ref ?? null; dirty = true;
+    if (x.report && !el.elements.report.value) el.elements.report.value = x.report; draw(); toast(`${rows.length} boats and ${races.length} races read. Check them, then save.`);
+  };
+  const local = (t) => (t ? new Date(new Date(t) - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : null);
+  const pack = (v) => {
+    const kept = rows.filter((r) => r.helm.trim() || r.sail_no.trim() || Object.values(r.cells).some((x) => x?.trim())), names2 = [...new Set(kept.map((r) => r.fleet.trim()))];
+    if (!kept.length) throw new AppError("Add the boats first.");
+    return { ...v, protest_until: v.protest_until && new Date(v.protest_until).toISOString(), external_ref: ref, entries: kept.map(({ sail_no, helm, class: c, club, fleet, crew, arya_no, is_guest, ext_ref }) => ({ sail_no, helm, class: c, club, fleet, crew, arya_no, is_guest, ext_ref })),
+      races: races.flatMap((r) => names2.map((fleet) => ({ no: r.no, fleet, type: r.type, weight: r.weight, status: r.status ?? "sailed", results: r.status === "abandoned" ? [] : kept.flatMap((n, i) => {
+        if (n.fleet.trim() !== fleet) return []; const c = typed(n.cells[r.no] ?? ""); if (c === undefined) throw new AppError(`${n.helm || `Line ${i + 1}`}, race ${r.no}: "${n.cells[r.no]}" is not a place or a code.`);
+        const was = n.keep?.[r.no]; return c ? [{ e: i, ...c, ...(was?.pct && { pct: was.pct }), ...(was?.adjust && { adjust: was.adjust }) }] : []; }) }))) };
+  };
+  const el = form([names, h("div", null, h("p", null, "Type each boat's place in each race, or a code such as DNF, DNS or DUTY for a race officer. Leave it empty if the boat was not there. 3 SCP is 3rd with a penalty, and RDG 4.5 is redress of 4.5 points."),
+    h("p", { class: "actions" }, h("label", { class: "btn" }, "Read a file", h("input", { type: "file", class: "sr", accept: ".csv,.json,text/csv,application/json", onchange: async (ev) => { const f = ev.target.files[0], at = ev.target.closest(".actions"); ev.target.value = ""; at.querySelector(".error")?.remove(); if (f) try { await read(f); } catch (x) { at.append(h("p", { class: "notice error", role: "alert" }, x.message)); } } })), h("small", null, "A CSV from Sailwave, TopYacht or a spreadsheet, or a race day file."))), grid,
+    h("p", { class: "actions" }, btn("Add a boat", () => { rows.push(blank()); draw(); grid.querySelector("tbody tr:last-child input").focus(); }), btn("Add a race", () => { races.push({ no: (races.at(-1)?.no ?? 0) + 1 }); draw(); }), !fleets && btn("Use fleets", (ev) => { fleets = true; ev.target.remove(); draw(); })),
+    { name: "format_id", label: "Format", type: "select", required: true, options: formats.filter((f) => f.active || f.id === from?.format_id).map((f) => [f.id, f.name]) }, { name: "protest_until", label: "Protests can be lodged until", type: "datetime-local" }, { name: "hearing_open", label: "A hearing is still open", type: "checkbox" }, { name: "report", label: "Race report", type: "textarea", rows: 4, max: 4000, wide: true, hint: "Public." },
+    out && { name: "reason_code", label: "Why there is a new version", type: "select", required: true, blank: "Choose one", options: REASONS }, out && { name: "reason", label: "What changed", required: true, max: 500, wide: true, hint: "Shown on the public page." }],
+  { ...from, format_id: from?.format_id ?? series ?? formats.find((f) => !f.org_id && f.name === "Scratch")?.id, protest_until: local(from?.protest_until), ...(from === out && { reason: null, reason_code: null }) },
+  { label: "Save draft", submit: async (v) => { await rpc("save_results", { p_event_id: e.id, p_results: pack(v), p_source: source }); dirty = false; toast("Draft saved"); go(here); }, extra: (from || lines) && h("a", { class: "btn", href: `#${here}` }, "Stop without saving") });
+  el.elements.format_id?.addEventListener("change", () => { for (const r of races) r.type = r.weight = null; draw(); }); draw();
+  // Typed places are easy to lose, so ask before the page closes.
+  const warn = (ev) => { if (!el.isConnected) return removeEventListener("beforeunload", warn); if (dirty) ev.preventDefault(); }; addEventListener("beforeunload", warn);
+  return el;
+}
