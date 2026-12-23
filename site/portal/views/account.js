@@ -15,7 +15,7 @@ function friendly(e) {
 }
 const reload = () => dispatchEvent(new Event("rya:reload"));
 
-export function signIn() {
+export function signIn(why) {
   const box = h("div"), email = { name: "email", label: "Email address", type: "email", required: true, autocomplete: "username", wide: true };
   const sent = (text) => box.replaceChildren(h("h1", null, "Check your email"), h("p", null, text), h("p", null, h("button", { type: "button", class: "btn", onclick: () => show("in") }, "Back to sign in")));
   const link = (text, mode) => h("button", { type: "button", class: "linkish", onclick: () => show(mode) }, text);
@@ -27,9 +27,9 @@ export function signIn() {
       up: ["Create an account", form([email, { name: "password", label: "Password", type: "password", required: true, autocomplete: "new-password", hint: "At least 10 characters.", wide: true }], null, { label: "Create account", submit: async (v) => { await auth(db.auth.signUp({ ...v, options: { emailRedirectTo: here() } })); sent(`Open the link we sent to ${v.email} to confirm your address. If you already have an account, sign in instead.`); } }), h("p", { class: "links" }, link("I have an account", "in"))],
       reset: ["Reset your password", form([email], null, { label: "Send the link", submit: async (v) => { await auth(db.auth.resetPasswordForEmail(v.email, { redirectTo: here() })); sent(`If ${v.email} has an account, a reset link is on its way. Open it in this browser.`); } }), h("p", { class: "links" }, link("Back to sign in", "in"))],
     };
-    const [title, ...body] = pages[mode]; box.replaceChildren(h("h1", null, title), ...body); box.querySelector("input")?.focus();
+    const [title, ...body] = pages[mode]; box.replaceChildren(h("h1", null, title), why ? h("p", { class: "notice" }, why) : "", ...body); box.querySelector("input")?.focus();
   }
-  show("in");
+  show(why ? "up" : "in");
   return h("div", { class: "signin" }, box);
 }
 

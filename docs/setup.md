@@ -180,3 +180,28 @@ Members open **My sailing record** in the Portal once their State is open. They 
 - In a Feed club, a change waits under **Changes members ask for** until the club has made it in its own system. The State answers there for the name or date of birth of someone it has confirmed.
 
 A class registrar checks hull numbers in **Boats**, once the class association is set up as an organisation and linked to its class (`classes.org_id`). Until then, a State registrar can settle a disputed owner.
+
+## 9. Joining a club online
+
+For clubs that keep their members in the Portal. A club whose own system sends its members keeps its own form. It works only while the State's member records are open (section 8) and the State has a published privacy policy.
+
+1. A State admin opens **Fees and joining** and enters the State's fee for each kind of membership, with ARYA's part of it. Enter 0 where there is no fee. A club cannot offer a kind of membership until its State fee is there. A lower price for part of the season is optional.
+2. On the same screen the State can change the dates: when renewals and applications open (1 June), the last day to renew (31 July), and the days to pay after a club approves (30). Later seasons follow the dates of the season before.
+3. A club admin opens **Fees and joining** at the club, adds its memberships and prices, enters the bank account for EFT, chooses who approves, and presses **Open the form**. The club's page then shows those prices and links to the form.
+
+What happens to an application:
+
+| Step | Who | Where |
+|---|---|---|
+| Apply, change or withdraw | Applicant, signed in | **Join a club** |
+| Ask, decline or approve, and say whether the person is already recorded | Club admin, membership secretary, or whoever the club chose | **Applications** |
+| Pay by EFT with the reference | Applicant | Bank |
+| Mark the payment | Club admin, membership secretary or treasurer | **Applications** |
+| Approve the membership | State registrar | **Members** |
+
+- Nobody becomes a member record before the payment is marked. Unpaid applications get two reminders and then end.
+- The State's fee is charged once a season for each person, whichever club they joined first.
+- Only a club admin or treasurer can change the bank account, and both get an email when it changes.
+- **Fees and joining** shows what each club owes the State, and ARYA's part. It covers memberships approved after the State entered its fee, also those from a club's own system.
+- Drafts are deleted after 30 days, and finished applications after 7 years.
+
