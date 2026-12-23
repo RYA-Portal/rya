@@ -63,6 +63,14 @@ export function fromRaceDay(f) {
   return { entries, races, report: f.raceReport || null, external_ref: f.eventID ? String(f.eventID) : null, about: { name: f.regattaName ?? null, date: d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : f.regattaDate ?? null, format: f.formatId ?? null } };
 }
 
+/** An event's results as mySailingResults gives them. Contact details and everything else in their answer are left behind. */
+export function fromMsr(answer) {
+  const list = Array.isArray(answer?.results) ? answer.results : [], nos = [...new Set(list.flatMap((c) => Object.keys(c.results ?? {})))].filter((k) => /^r\d{1,2}$/i.test(k)).sort((a, b) => a.slice(1) - b.slice(1));
+  if (!list.length || !nos.length) return null;
+  const { entries, races, check } = fromTable([["Fleet", "Sail no", "Helm", "Club", ...nos, "Nett"], ...list.map((c) => [c.fleet, c.compsailno || "?", c.compname, c.compclubname, ...nos.map((k) => [c.results?.[k], c.racecodes?.[k]].filter(Boolean).join(" ")), c.nettScore].map((v) => String(v ?? "")))]);
+  return { entries, races, check };
+}
+
 /** text: the whole file. csv: splits text into rows. */
 export function readResults(text, csv) {
   if (/^\s*\{/.test(text)) { let f; try { f = JSON.parse(text); } catch { fail("The file is damaged. Make it again and try once more."); } return fromRaceDay(f); }

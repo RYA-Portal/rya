@@ -54,6 +54,18 @@ paths:
         Answers 403 `MEMBERS_CLOSED` until your State has opened member records.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Boat" } } } } } } }
       responses: *results
+  /results:
+    post:
+      summary: Send the results of whole events, up to 50 events at a time
+      description: |
+        A row is one event with all its boats and races. The Portal scores it. Send the same row again and nothing changes.
+        Send a changed row and it becomes a new version; the public page says what changed.
+        Leave `final` out while results can still change: they are public as provisional. Send `final: true` when protests are over.
+        A club event is then published. A State or Regional event your club runs goes to the State, and `GET /status` says what it decided.
+        Names show as each person chose. A helm who is not a member we know shows as an initial and a family name.
+        Answers 403 `RESULTS_CLOSED` until your State has opened results.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/EventResults" } } } } } } }
+      responses: *results
   /status:
     get:
       summary: What changed on the club's events and members, and which rows were rejected
@@ -158,19 +170,68 @@ components:
         guardian_email: { type: string, format: email }
         guardian_phone: { type: string }
         deleted: { type: boolean, description: Ends the membership for the season }
+    EventResults:
+      type: object
+      required: [entries, races]
+      properties:
+        ext_id: { type: string, description: "The event's ext_id in /events. Use event_id for an event your State entered" }
+        event_id: { type: string, description: The id that GET /status gives for the event }
+        final: { type: boolean, default: false, description: No protests or hearings are open }
+        format: { type: string, description: "A format in Portal > Results, by its name or its name in your own system. Left out: the format of the event's series, or Scratch" }
+        entries:
+          type: array
+          maxItems: 300
+          items:
+            type: object
+            required: [sail_no, helm]
+            properties:
+              ref: { type: string, description: "Any short name for this boat, used in races. Left out: the sail number" }
+              sail_no: { type: string }
+              helm: { type: string, examples: [Jane Citizen] }
+              class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN], description: Not needed when the event has one class }
+              club: { type: string }
+              crew: { type: string }
+              fleet: { type: string }
+              arya_no: { type: string }
+        races:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [no]
+            properties:
+              no: { type: integer, minimum: 1 }
+              fleet: { type: string }
+              type: { type: string, enum: [scratch, handicap], description: "Left out: as the format says" }
+              weight: { type: number, description: "2 counts double. Left out: as the format says" }
+              status: { type: string, enum: [sailed, abandoned], default: sailed }
+              order: { type: array, items: { type: string }, description: The refs of the boats that finished, first to last }
+              results:
+                type: array
+                description: Boats with a code, or places when you do not use order
+                items: { type: object, properties: { ref: { type: string }, place: { type: integer }, code: { type: string, examples: [DNF, DNS, RET, DSQ, SCP, RDG, DUTY] }, points: { type: number, description: "Replaces the score, for redress or a penalty" } } }
+        protest_until: { type: string, format: date-time }
+        hearing_open: { type: boolean }
+        report: { type: string, maxLength: 4000, description: Public }
+        reason: { type: string, maxLength: 500, description: "What changed since the published results, or why they are taken down. Public" }
+        reason_code: { type: string, enum: [scoring_error, protest_decision, redress, appeal_decision, data_fix], default: data_fix }
+        deleted: { type: boolean, description: Takes the results off the site }
     Result:
       type: object
       properties:
         ext_id: { type: [string, "null"] }
         id: { type: string }
         status: { type: string, enum: [created, updated, unchanged, rejected] }
-        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED, UNKNOWN_SEASON, ARYA_NO_MISMATCH, DUPLICATE_MEMBER, BOAT_REFUSED, DUPLICATE_BOAT] }
+        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED, UNKNOWN_SEASON, ARYA_NO_MISMATCH, DUPLICATE_MEMBER, BOAT_REFUSED, UNKNOWN_EVENT, UNKNOWN_FORMAT, DUPLICATE_BOAT] }
         reason: { type: string }
         help: { type: string }
         membership_status: { $ref: "#/components/schemas/MembershipStatus" }
         arya_no: { type: string }
         possible_match: { type: boolean, description: Someone with this name is already here. The State checks whether they are the same person }
         warning: { type: string }
+        results_status: { type: string, enum: [draft, provisional, submitted, published, withdrawn], description: "submitted: the State is checking them. draft: not public, see warning" }
+        version: { type: integer, description: Of the event's results }
+        not_matched: { type: integer, description: Helms who are not members we know }
         registration: { $ref: "#/components/schemas/BoatRegistration" }
         sail_no: { type: string, description: "The number in use: personal, then class, then club" }
         owner_status: { $ref: "#/components/schemas/OwnerStatus" }

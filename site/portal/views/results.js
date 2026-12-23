@@ -36,7 +36,7 @@ async function sheet(o, id) {
   const lines = show && (await rpc("result_lines", { p_set_id: show.id })), host = state.orgs.find((x) => x.id === e.org_id)?.name ?? "";
   const top = [h("h1", null, "Results", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
     !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
-    all.source !== "portal" && h("p", { class: "notice" }, "This club's results come from its own system. Change them there."),
+    all.source !== "portal" && h("p", { class: "notice" }, all.source === "msr" ? "This club's results are read from mySailingResults. Change them there. A change can take an hour to reach us." : "This club's results come from its own system. Change them there."),
     (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so."))];
   if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here)];
   if (!show) return [...top, h("p", { class: "empty" }, "No results yet.")];
@@ -56,7 +56,7 @@ async function sheet(o, id) {
     (e.tier === "club" || show.status === "provisional" ? all.write : all.decide) && ["provisional", "published"].includes(show.status) && ask("Take down", "Take these results down?", "withdraw_results", (n) => ({ p_reason: n }), "The reason is public."),
     write && show.status === "draft" && act("Delete draft", "delete_results", "Draft deleted", { confirm: "Delete this draft? What is public stays as it is." })];
   return [...top, asked && h("p", null, h("a", { href: `#${here}` }, "Back to the latest version")), h("h2", null, `Version ${show.version} `, resultsBadge(show.status)),
-    show.comment && h("p", { class: "notice" }, h("strong", null, "Sent back: "), show.comment), show.under_appeal && h("p", { class: "notice" }, "Under appeal. They count until the appeal is decided."),
+    show.source_note && h("p", { class: "notice" }, show.source_note, "."), show.comment && h("p", { class: "notice" }, h("strong", null, "Sent back: "), show.comment), show.under_appeal && h("p", { class: "notice" }, "Under appeal. They count until the appeal is decided."),
     draft && out && show === draft && h("p", null, `Version ${out.version} stays public until this one is published.`), show.reason && h("p", null, h("strong", null, show.status === "withdrawn" ? "Why: " : "What changed: "), show.reason),
     current && (stops.length + notes.length > 0) && h("div", { class: "notice" }, stops.length > 0 && [h("p", null, h("strong", null, "To do before they are final")), h("ul", null, stops.map((p) => h("li", null, p.text)))], notes.length > 0 && [h("p", null, h("strong", null, "Have a look at")), h("ul", null, notes.map((p) => h("li", null, p.text)))]),
     h("p", { class: "actions" }, buttons), h("p", null, `${show.format_name}, ${show.system === "low" ? "low" : "high"} point.`, show.posted_at && ` Public since ${when(show.posted_at)}.`),

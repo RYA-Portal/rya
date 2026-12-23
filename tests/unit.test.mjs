@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
-import { fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -89,6 +89,12 @@ test("results file: a race day file from a club's own system", () => {
   assert.deepEqual(x.races[0].results, [{ e: 1, place: 1 }, { e: 0, place: 2 }, { e: 2, place: 3 }, { e: 3, code: "DNF" }]);
   assert.deepEqual(x.races[1].results, [{ e: 3, place: 1 }, { e: 2, code: "DNS" }, { e: 1, code: "DSQ" }, { e: 0, code: "DUTY" }], "a disqualified boat has no place"); assert.equal(x.races[2].status, "abandoned");
   assert.throws(() => fromRaceDay({ ...f, races: [{ raceNumber: 1, positions: ["55"] }] }), /Race 1: boat 55 is not in the entries/); assert.throws(() => fromRaceDay({}), /not a race day file/);
+});
+test("results file: an answer from mySailingResults", () => {
+  const boat = (n, results, racecodes = [], more = {}) => ({ comppos: String(n), compname: `Helm ${n}`, compsailno: String(n * 10), compclubname: "", fleet: "", nettScore: "4.0", results, racecodes, compemail: "x@example.test", ...more });
+  const x = fromMsr({ ok: true, event: { clubBank: "123" }, results: [boat(1, { r1: "1.0", r2: "(2.0)", r10: "1.0" }), boat(2, { r1: "2.0", r2: "1.0", r10: "(3.0)" }, { r10: "DNF" })] });
+  assert.deepEqual(x.entries, [{ sail_no: "10", helm: "Helm 1" }, { sail_no: "20", helm: "Helm 2" }], "nothing else is kept"); assert.deepEqual(x.check, [4, 4]); assert.deepEqual(x.races.map((r) => r.no), [1, 2, 10]);
+  assert.deepEqual(x.races[2].results, [{ e: 0, place: 1 }, { e: 1, code: "DNF" }]); assert.equal(fromMsr({ ok: true, results: [] }), null);
 });
 test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
   const rows = [["State Championship"], ["Rank", "Fleet", "SailNo", "HelmName", "Club", "R1", "R2", "R3", "Total", "Nett"], ["1st", "", "12", "Ann Able", "Lake", "1.0", "(2.5)", "1", "4.5", "2"], ["2nd", "", "7", "Bob Baker", "Lake", "3.4 SCP", "2.5", "2", "7.9", "4.5"], ["3rd", "", "9", "Cat Cole", "Bay", "3.0", "1.0", "(6.0 DNF)", "10", "4"], ["4th", "", "10", "Dan Dee", "Bay", "4", "4", "RDG 3.5", "11.5", "7.5"]];

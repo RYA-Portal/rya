@@ -150,7 +150,25 @@ test("msr-read: reads every page, keeps no contact details, and stops on a bad a
   answer = (req) => (req.url.includes("offset=200") ? [500, {}] : [200, { ok: true, events: [event(1, `First ${tag}`, 20)], hasMore: true }]);
   assert.equal((await read()).status, 502);
   assert.equal(sql(`select count(*) from events where org_id = '${club}' and ext_id like 'msr:%' and status = 'withdrawn'`), "0");
-  answer = old; sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'`);
+  // Results of the finished one. Bank and contact details in the answer are left behind.
+  sql(`insert into club_data_config (club_id, area, source) values ('${club}', 'results', 'msr'); update feature_flags set enabled = true where key = 'results' and scope_org_id = (select id from orgs where slug = 'nsw')`);
+  const boat = (n, name, r1, r2, code) => ({ comppos: String(n), compname: name, compsailno: String(n), compclubname: "", fleet: "", nettScore: String(r1 + r2), results: { r1: `${r1}.0`, r2: `${r2}.0` }, racecodes: code ? { r2: code } : [] });
+  answer = (req) => { const u = new URL(req.url, "http://x"); return [200, u.pathname === "/api/results/get_results.php" ? { ok: true, event: { eventid: Number(u.searchParams.get("eventid")), clubBank: `Bank ${tag}`, email: `x-${tag}@mail.example` }, results: [boat(1, "Ann Able", 1, 2), boat(2, "Bob Baker", 2, 1), boat(3, "Cat Cole", 3, 3), boat(4, "Dan Dee", 4, 5, "DNF")] } : { ok: true, events: [], hasMore: false }]; };
+  const x = await read(); assert.equal(x.status, 200); assert.equal((await x.json()).results, 1);
+  assert.equal(sql(`select string_agg(l.rank || ' ' || l.name || ' ' || l.nett::float, ', ' order by l.rank) from result_lines_public l join results_public r on r.id = l.set_id join events e on e.id = r.event_id where e.org_id = '${club}'`), "1 B. Baker 3, 2 A. Able 3, 3 C. Cole 6, 4 D. Dee 9");
+  assert.equal(sql(`select count(*) from result_sets s join events e on e.id = s.event_id where e.org_id = '${club}' and (s::text like '%Bank ${tag}%' or s::text like '%mail.example%')`), "0");
+  answer = (req) => (req.url.includes("get_results") ? [200, { ok: false }] : [200, { ok: true, events: [], hasMore: false }]); sql(`delete from msr_result_reads`); assert.equal((await read()).status, 502); assert.equal((await (await read()).json()).results, 0, "a bad one is not tried again at once");
+  answer = old; sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area in ('events','results')`);
+});
+test("feed: results go in for a key that may send them, and status says what became of them", async () => {
+  assert.equal((await feed("results", { method: "POST", body: "[]" })).status, 403);
+  sql(`update sync_keys set scopes = scopes || '{results}' where club_id = '${club}'; insert into events (org_id, state_id, ext_id, name, start_date, end_date, tier, status) select id, state_id, 'res-1', 'Fn results ${tag}', current_date - 2, current_date - 2, 'club', 'sanctioned' from orgs where id = '${club}'`);
+  const row = { ext_id: "res-1", final: true, entries: ["Ann", "Bob", "Cat", "Dan"].map((n, i) => ({ sail_no: String(i + 1), helm: `${n} Test`, class: "DF65" })), races: [{ no: 1, order: ["2", "1", "3"], results: [{ ref: "4", code: "RET" }] }] };
+  const r = await (await feed("results", { method: "POST", body: JSON.stringify([row, { ext_id: "none" }]) })).json();
+  assert.equal(r.results[0].results_status, "published"); assert.equal(r.results[0].not_matched, 4); assert.equal(r.results[1].code, "UNKNOWN_EVENT"); assert.deepEqual(r.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 });
+  assert.equal((await feed("results", { method: "POST", body: JSON.stringify(Array(51).fill({})) })).status, 413);
+  assert.equal((await (await feed("status?since=2020-01-01")).json()).results.find((x) => x.ext_id === "res-1").results_status, "published");
+  sql(`update feature_flags set enabled = false where key = 'results'`); const no = await feed("results", { method: "POST", body: "[]" }); assert.equal(no.status, 403); assert.equal((await no.json()).error, "RESULTS_CLOSED");
 });
 
 const mail = (n) => `${n}-${tag}@mail.example`, pub = (path, body) => fetch(`${url()}/public/v1/${path}`, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
