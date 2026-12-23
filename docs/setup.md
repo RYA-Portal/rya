@@ -19,10 +19,10 @@ The hosted project is in **Sydney (ap-southeast-2)** on the Free plan. Move to P
    | Kind | Name | Where it comes from |
    |---|---|---|
    | Secret | `SUPABASE_ACCESS_TOKEN` | Supabase > Account > Access tokens. Make a scoped token, as below |
-   | Secret | `SUPABASE_DB_PASSWORD` | The password you chose for the project |
+   | Secret | `SUPABASE_DB_PASSWORD` | The password you chose for the project. Supabase does not show it again: if it is lost, reset it under Database > Settings. Only this workflow uses it |
    | Variable | `SUPABASE_PROJECT_REF` | Project settings > General |
 
-   Limit the token to this one project. Start from **No access**, then allow **Project settings**, **API keys** and **API key secrets** as read only, and **Edge Functions** as read and write. Migrations use the database password, so the token needs no database permission. A token lasts a year at most: note the date, and replace the secret before then.
+   Limit the token to this one project. Start from **No access**, then allow **Project settings**, **API keys**, **API key secrets** and **Connection pooling** as read only, and **Edge Functions** as read and write. Migrations use the database password, so the token needs no **Database** permission. A token lasts a year at most: note the date, and replace the secret before then.
 
 3. Then run **Actions > Update database** after each change to `supabase/`. It applies only what is new. Do this before you merge a change to the Portal that needs it, because merging publishes the site.
 4. In Supabase, open **Authentication**:

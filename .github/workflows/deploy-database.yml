@@ -18,5 +18,5 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx supabase link --project-ref "$PROJECT_REF"
-      - run: npx supabase db push
-      - run: npx supabase functions deploy --project-ref "$PROJECT_REF"
+      - run: npx supabase db push --yes --remote
+      - run: npx supabase functions deploy --yes --remote="$PROJECT_REF"
