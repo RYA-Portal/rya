@@ -147,7 +147,7 @@ create function pg_temp.phones() returns int language sql as $$ select count(*):
 create function pg_temp.agreed() returns int language sql as $$ select count(*)::int from consents where kind = 'policy' $$;
 
 select set_config('role', 'anon', true);
-select is(pg_temp.try('select 1 from ' || t), '42501', 'anon cannot read ' || t) from unnest(array['public.people','public.state_members','public.memberships','public.consents','public.sensitive_read_log']) t;
+select is(pg_temp.try('select 1 from ' || t), '42501', 'anon cannot read ' || t) from unnest(array['public.people','public.state_members','public.memberships','public.consents','public.sensitive_read_log','public.export_log']) t;
 select pg_temp.logout();
 select pg_temp.login('clubA');
 select is(pg_temp.seen(), 'Ada Jun', 'club admin sees own members, not another club''s, a pending second-club member, or someone who left over a year ago');

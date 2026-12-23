@@ -1,6 +1,7 @@
 // A club's members, and the State's approvals and duplicates. The database decides who sees whom: see 0700_members.sql.
 import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, date, today, words, refresh, org, has, keepsMembers, none, when } from "../lib.js";
 import { changesText } from "./record.js";
+import { downloadButton, uploadList, recentUploads } from "./lists.js";
 
 export const members = (o) => (o.type === "state" ? stateMembers(o) : clubMembers(o));
 
@@ -56,7 +57,7 @@ async function clubMembers(o) {
   if (!season) return [heading, none(`${stateName} has not set up a season yet.`)];
   const list = await all(() => db.rpc("club_members", { p_club_id: o.id, p_season_id: season.id })), feed = config?.source === "feed";
   const mayAct = keepsMembers(o), theState = has(o.state_id, "state_admin", "registrar"), mayAdd = mayAct && open && !feed;
-  const [asked, people] = mayAct ? await Promise.all([rpc("change_list", { p_org_id: o.id }), run(db.from("record_requests").select("id,name,email,message").eq("club_id", o.id).eq("status", "waiting").order("created_at"))]) : [[], []];
+  const [asked, people, uploads] = mayAct ? await Promise.all([rpc("change_list", { p_org_id: o.id }), run(db.from("record_requests").select("id,name,email,message").eq("club_id", o.id).eq("status", "waiting").order("created_at")), !feed && recentUploads(o, "memberships")]) : [[], []];
 
   const pick = h("select", { "aria-label": "Season", onchange: (e) => { chosen = e.target.value; refresh(); } }, seasons.map((s) => h("option", { value: s.id }, s.label))); pick.value = season.id;
   const find = h("input", { type: "search", placeholder: "Name or number", "aria-label": "Find a member" }), body = h("div");
@@ -98,8 +99,9 @@ async function clubMembers(o) {
     !open && h("p", { class: "notice" }, "Member records are not open in this State yet. Nothing can be added until they are."),
     feed && h("p", { class: "notice" }, "Your club's own system sends its members. Change them there."),
     matchPanel(people, list), askedPanel(asked, false),
-    h("p", { class: "actions" }, pick, find, mayAdd && h("button", { type: "button", class: "btn primary", onclick: add }, "Add a member")),
-    h("p", null, `${n("active")} approved, ${n("pending")} waiting for the State, ${n("returned")} sent back.`), body];
+    h("p", { class: "actions" }, pick, find, mayAdd && h("button", { type: "button", class: "btn primary", onclick: add }, "Add a member"),
+      mayAdd && season.end_date >= today() && action("Upload a list", () => uploadList(o, "memberships", season)), list.length > 0 && downloadButton(o, "memberships", season)),
+    h("p", null, `${n("active")} approved, ${n("pending")} waiting for the State, ${n("returned")} sent back.`), body, uploads];
 }
 
 // ------------------------------------------------------------ the State's part
@@ -124,6 +126,7 @@ async function stateMembers(o) {
 
   const now = seasons.find((s) => s.start_date <= today() && today() <= s.end_date) ?? seasons[0], here = counts.filter((c) => c.season_id === now?.id);
   const clubIds = [...new Set(here.map((c) => c.club_id))].sort((a, b) => (org(a)?.name ?? "").localeCompare(org(b)?.name ?? "")), n = (club, s) => String(here.filter((c) => c.club_id === club && c.status === s).length);
+  const which = h("select", { "aria-label": "Season to download" }, seasons.map((s) => h("option", { value: s.id }, s.label))); if (now) which.value = now.id;
   return [h("h1", null, "Members", h("small", null, o.name)),
     !open && h("p", { class: "notice" }, "Member records are not open in this State yet. A system admin opens them."),
     panel("Waiting for approval", waiting.length > 0 && mayAct && h("div", { class: "field check" }, h("label", null, everyone, `Choose all ${waiting.length}`)),
@@ -133,5 +136,6 @@ async function stateMembers(o) {
     askedPanel(asked, true),
     mayAct && panel("Possible duplicates", h("p", null, "Records with the same name. Merging keeps the first record, fills its gaps from the second, and moves the memberships across."),
       table([["Name", (t) => t.name], ["First record", (t) => facts(t.a)], ["Second record", (t) => facts(t.b)], ["", merge]], twins, "No possible duplicates.")),
-    panel(now ? `Clubs in ${now.label}` : "Clubs", table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => n(c, "active")], ["Waiting", (c) => n(c, "pending")], ["Sent back", (c) => n(c, "returned")], ["Ended", (c) => n(c, "lapsed")]], clubIds, "No club has sent members yet."))];
+    panel(now ? `Clubs in ${now.label}` : "Clubs", table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => n(c, "active")], ["Waiting", (c) => n(c, "pending")], ["Sent back", (c) => n(c, "returned")], ["Ended", (c) => n(c, "lapsed")]], clubIds, "No club has sent members yet."),
+      mayAct && clubIds.length > 0 && h("p", { class: "actions" }, which, downloadButton(o, "memberships", () => season(which.value))))];
 }

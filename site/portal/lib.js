@@ -171,6 +171,11 @@ export function showOnce(title, secret, note) {
   const input = h("input", { readonly: true, "aria-label": title }); input.value = secret;
   modal(title, h("div", null, h("p", null, note), h("p", { class: "copy" }, input, action("Copy", async () => { await navigator.clipboard.writeText(secret); toast("Copied"); }, { kind: "primary" }))));
 }
+/** A date in a file, as 2027-04-10 or 10/4/2027. Null when it is neither, or not a real day. */
+export function readDay(t) {
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/), d = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t;
+  return /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d) ? d : null;
+}
 /** Splits CSV text into rows of fields, with quotes handled. */
 export function csv(text) {
   const rows = [[]]; let cell = "", quoted = false;

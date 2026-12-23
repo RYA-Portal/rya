@@ -201,6 +201,41 @@ test("members see and change their own record, and the club answers, matches and
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 
+test("a club uploads, undoes and downloads its lists, and the State downloads them all", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'listone ${run}', 'listone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const one = id(`listone-${run}`), fam = `List${run}`;
+  await makeUser(mail("lsec"), `listone-${run}`, "membership_secretary"); await makeUser(mail("lreg"), "nsw", "registrar"); await makeUser(mail("ladm"), "nsw", "state_admin");
+  const box = (p) => p.locator("dialog").last(), choose = (p, lines, enc = "utf8") => box(p).locator("input[type=file]").setInputFiles({ name: "list.csv", mimeType: "text/csv", buffer: Buffer.from(lines.join("\r\n"), enc) });
+  const download = async (p) => { const [d] = await Promise.all([p.waitForEvent("download"), press(p, "Download")]); return { name: d.suggestedFilename(), text: await (await import("node:fs/promises")).readFile(await d.path(), "utf8") }; };
+  try {
+    const a = await open(mail("lsec")); await go(a, `/org/${one}/members`); await press(a, "Upload a list");
+    await box(a).locator("input[type=file]").setInputFiles({ name: "list.xlsx", mimeType: "", buffer: Buffer.from("PK..") }); await box(a).getByText("Save it as CSV first").waitFor();
+    // The club's own headings, an older alphabet, a lost zero, and columns the Portal does not know.
+    await choose(a, ["First name,Clan,Email address,Mobile,DOB,Paid,Shoe size", `Zo\u00eb,${fam},zoe-${run}@example.test,400000001,1/2/1970,Yes,9`, `Max,${fam},zoe-${run}@example.test,,31/2/1970,,9`, `Kim,${fam},,'+61 400 000 002,,No,9`], "latin1");
+    await box(a).getByText("Choose which column is family name").waitFor(); await box(a).getByLabel("Clan").selectOption({ label: "Family name" });
+    await box(a).getByText("2 to add, 0 to change, 0 the same, 0 to answer, 1 that cannot be saved").waitFor(); await box(a).getByText("Date of birth must be like").waitFor();
+    assert.equal(sql(`select count(*) from public.people where family_name = '${fam}'`), "0", "the check saves nothing");
+    await press(box(a), "Save"); await toast(a, "2 members saved"); await box(a).getByText("1 row not saved").waitFor(); await press(box(a), "Close");
+    assert.equal(sql(`select string_agg(given_name || ' ' || phone || coalesce(' ' || dob, ''), ', ' order by given_name) from public.people p join public.state_members s on s.person_id = p.id where family_name = '${fam}'`), "Kim +61 400 000 002, Zo\u00eb 0400000001 1970-02-01");
+    // The columns are remembered, a shared email is a question, and those left out are named.
+    await press(a, "Upload a list"); await choose(a, ["First name,Clan,Email address,Mobile", `Zo\u00eb,${fam},,0400 000 009`, `Max,${fam},zoe-${run}@example.test,`]);
+    await box(a).getByText("0 to add, 1 to change, 0 the same, 1 to answer").waitFor(); await box(a).getByText("Phone: 0400000001 to 0400 000 009").waitFor(); await box(a).getByText("On the list but not in the file (1)").waitFor();
+    await box(a).getByLabel(`Who is Max ${fam}?`).selectOption("new"); await press(box(a), "Save"); await toast(a, "2 members saved"); await a.locator("#main").getByText(`Max ${fam}`).waitFor();
+    const uploads = a.locator("section", { hasText: "Uploads in the last 7 days" }); await press(uploads.locator("tbody tr").first(), "Undo"); await press(box(a), "Undo"); await toast(a, "1 member removed."); await uploads.getByText("Undone").waitFor();
+    assert.equal(sql(`select string_agg(given_name, ' ' order by given_name) from public.people where family_name = '${fam}'`), "Kim Zo\u00eb");
+    // What comes out goes back in with nothing to do.
+    const file = await download(a); assert.match(file.name, new RegExp(`^members-listone-${run}-\\d{4}-\\d\\d\\.csv$`)); assert.match(file.text, /^\uFEFFMember number,Given name,Family name,/); assert.match(file.text, /,'\+61 400 000 002,/, "a cell that looks like a formula is made safe");
+    await press(a, "Upload a list"); await choose(a, [file.text]); await box(a).getByText("0 to add, 0 to change, 2 the same").waitFor(); await box(a).getByText("There is nothing to save").waitFor(); await press(box(a), "Close");
+    // Boats.
+    await go(a, `/org/${one}/boats`); await press(a, "Upload a list"); await choose(a, ["Class,Sail no,Hull no,Owner", `iom,07,L${run},Kim ${fam}`, "tugboat,1,,"]); await box(a).getByText("1 to add").waitFor(); await box(a).getByText("That class is not in the Portal").waitFor();
+    await press(box(a), "Save"); await toast(a, "1 boat saved"); await press(box(a), "Close"); await a.locator("#main tr", { hasText: `Kim ${fam}` }).getByText("07").waitFor(); assert.match((await download(a)).text, new RegExp(`IOM,L${run.toUpperCase()},07,Class,`));
+    await a.setViewportSize({ width: 390, height: 800 }); await press(a, "Upload a list"); await choose(a, ["Class,Sail no,Colour", "IOM,07,Red"]); await box(a).getByText("1 to change").waitFor(); assert.ok(await box(a).evaluate((d) => d.scrollWidth <= d.clientWidth + 1), "the check fits a phone");
+
+    const s = await open(mail("lreg")); await twoStep(s); await go(s, `/org/${nsw}/members`); assert.match((await download(s)).text, new RegExp(`listone ${run},,Kim,${fam}`));
+    const b = await open(mail("ladm")); await twoStep(b); await go(b, `/org/${nsw}/audit`); const log = b.locator("section", { hasText: "Who downloaded a list" }); await log.getByText(mail("lreg")).waitFor(); assert.equal(await log.locator("tr", { hasText: `listone ${run}` }).count(), 2);
+  } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");
