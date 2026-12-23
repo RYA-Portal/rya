@@ -35,6 +35,15 @@ export async function clubs(o) {
   return [h("h1", null, "Clubs", h("small", null, o.name)), h("p", null, `${list.filter((c) => c.status === "active").length} active clubs.`), h("p", null, find), body];
 }
 
+/** Days before an event for each reminder. A State without its own uses ARYA's. */
+const REMINDERS = [["NOR_EARLY", "First notice, to the host and the State"], ["NOR_REQUEST", "Ask the host for the Notice of Race"], ["NOR_WARNING", "Warn the host and the State"], ["NOR_OVERDUE", "Late: the host, the State and ARYA are told, and the public page says so"], ["SI_DUE", "Ask the host for the sailing instructions"]];
+export async function reminders(o) {
+  const rows = await rpc("reminder_days", { p_org_id: o.id }), by = Object.fromEntries(rows.map((r) => [r.trigger_code, r])), own = rows.some((r) => r.own), now = Object.fromEntries(rows.map((r) => [r.trigger_code, r.active ? r.days : null]));
+  return panel("Notice of Race reminders", h("p", null, `Days before each ${o.type === "national" ? "" : "State or Regional "}event starts. Empty turns a reminder off.${o.type === "state" && !own ? " These are ARYA's days, until you save your own." : ""}`),
+    form(REMINDERS.map(([c, label]) => ({ name: c, label, type: "number", min: "1", maxValue: "180" })), now, { done: "Saved", submit: async (v) => { await run(db.from("event_trigger_rules").upsert(REMINDERS.map(([c]) => ({ org_id: o.id, trigger_code: c, days: v[c] ?? by[c].days, active: v[c] != null }))).select("trigger_code")); refresh(); },
+      extra: o.type === "state" && own && action("Use ARYA's days", async () => { await run(db.from("event_trigger_rules").delete().eq("org_id", o.id).select("trigger_code")); toast("Saved"); refresh(); }) }));
+}
+
 export async function keyDates(o) {
   const [rows, [settings]] = await Promise.all([run(db.from("state_key_dates").select("*").eq("org_id", o.id).order("start_date")), run(db.from("state_calendar_settings").select("*").eq("org_id", o.id))]);
   const F = [{ name: "label", label: "Name", required: true, max: 120, wide: true }, { name: "start_date", label: "First day", type: "date", required: true }, { name: "end_date", label: "Last day", type: "date" }, { name: "kind", label: "Kind", type: "select", required: true, options: [["info", "For information"], ["closed", "Closed, warn clubs about events in it"]] }, { name: "class_ids", label: "Only for these classes", type: "checks", options: classOptions(), hint: "Leave all empty for every class." }];
@@ -42,5 +51,6 @@ export async function keyDates(o) {
   return [h("h1", null, "Key dates", h("small", null, o.name)), h("p", null, "Holidays, meetings and closed periods. They show on the State page, and closed periods warn anyone who plans an event in them."),
     table([["Name", (r) => r.label], ["Date", (r) => dates(r.start_date, r.end_date)], ["Kind", (r) => (r.kind === "closed" ? "Closed" : "Information")], ["Classes", (r) => classCodes(r.class_ids) || "All"], ["", (r) => h("button", { type: "button", class: "btn", onclick: () => open(r) }, "Change")]], rows, "No key dates yet."),
     h("p", null, h("button", { type: "button", class: "btn primary", onclick: () => open() }, "Add a key date")),
-    settings && (isSystem() || has(o.id, "state_admin")) && panel("New event dates", form([{ name: "auto_accept_days", label: "Accept a new date after this many days if nobody decides", type: "number", min: "1", maxValue: "90", hint: "Leave empty to always decide by hand." }], settings, { done: "Saved", submit: (v) => save(db.from("state_calendar_settings").update(v).eq("org_id", o.id)) }))];
+    settings && (isSystem() || has(o.id, "state_admin")) && panel("New event dates", form([{ name: "auto_accept_days", label: "Accept a new date after this many days if nobody decides", type: "number", min: "1", maxValue: "90", hint: "Leave empty to always decide by hand." }], settings, { done: "Saved", submit: (v) => save(db.from("state_calendar_settings").update(v).eq("org_id", o.id)) })),
+    await reminders(o)];
 }

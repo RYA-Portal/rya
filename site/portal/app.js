@@ -5,6 +5,7 @@ import { home } from "./views/home.js";
 import { details, officials, access, clubData, website } from "./views/club.js";
 import { calendar, event, eventNew } from "./views/calendar.js";
 import { nor } from "./views/nor.js";
+import { seasonNor, writesSeason } from "./views/season-nor.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
@@ -21,6 +22,7 @@ const main = document.getElementById("main"), side = document.getElementById("si
 const SCREENS = {
   calendar: ["Calendar", calendar, () => true],
   season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
+  "season-nor": ["Season notice", seasonNor, (o) => o.type === "club" && writesSeason(o)],
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
@@ -97,7 +99,7 @@ async function route() {
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
     if (o && screen === "nor") return show(await nor(o, bits[3]));
-    if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o));
+    if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o, bits[3]));
     show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your role does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);
   } catch (e) { show([h("h1", null, "This page did not load"), problem(e), h("p", null, h("button", { type: "button", class: "btn", onclick: route }, "Try again"))]); }
 }

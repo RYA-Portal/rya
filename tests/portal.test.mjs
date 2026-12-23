@@ -368,6 +368,21 @@ test("the State names the host, the club writes the Notice of Race, and the Stat
   await go(c, "/"); await go(c, `/org/${club}/nor/${ev}`); await c.getByRole("link", { name: "Write a new version" }).click(); await c.locator("[name=changed]").waitFor(); assert.equal(await c.locator("[name=fee]").inputValue(), "25");
 });
 
+test("a club publishes its season notice, and the State chooses the reminder days", async () => {
+  const season = sql(`select id from public.seasons where org_id = '${nsw}' and label = '2026-27'`), email = mail("season-club");
+  await makeUser(email, "smmc", "club_admin"); await makeUser(mail("season-state"), "nsw", "state_admin");
+  const c = await open(email), box = c.locator("dialog").last(), set = (k, v) => c.locator(`[name=${k}]`).fill(v);
+  await go(c, `/org/${club}/season-nor`); await set("eligibility", "Members"); await press(c, "Publish and send to ARYA"); await press(box, "Publish and send to ARYA"); await c.locator(".error", { hasText: "Still needed: a contact's name" }).waitFor();
+  await set("contact_name", "Pat Example"); await set("contact_email", "pat@example.test"); await set("instructions", "On the notice board");
+  await press(c, "Preview"); await box.getByText("Season Notice of Race 2026-27").waitFor(); await box.getByText("The 1st Saturday", { exact: false }).first().waitFor(); await press(box, "Close");
+  await press(c, "Publish and send to ARYA"); await press(box, "Publish and send to ARYA"); await toast(c, "Published"); await c.getByRole("link", { name: "Write a new version" }).waitFor();
+  assert.equal(sql(`select count(*) from public.season_nor_public where club_id = '${club}' and facts->>'season' = '2026-27'`), "1");
+  const s = await open(mail("season-state")); await twoStep(s); await go(s, `/org/${nsw}/keydates`); const f = s.locator("section", { hasText: "Notice of Race reminders" });
+  assert.equal(await f.locator("[name=NOR_REQUEST]").inputValue(), "42"); await f.locator("[name=NOR_REQUEST]").fill("45"); await f.locator("[name=NOR_EARLY]").fill(""); await press(f, "Save"); await toast(s, "Saved");
+  await f.getByRole("button", { name: "Use ARYA's days" }).waitFor(); assert.equal(await f.locator("[name=NOR_EARLY]").inputValue(), ""); await press(f, "Use ARYA's days"); await f.getByText("These are ARYA's days").waitFor();
+  assert.ok(season); sql(`delete from public.season_nors where club_id = '${club}'`);
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");

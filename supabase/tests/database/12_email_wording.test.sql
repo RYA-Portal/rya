@@ -38,7 +38,7 @@ select pg_temp.login('sec'); select is(email_wording_list(pg_temp.t('word-a')), 
 select pg_temp.login('sadmW'); select is(pg_temp.save('nsw', 'APP_APPROVED', 'Hi', 'Hi'), 'You cannot change the wording of this email', 'nor does another State');
 
 select pg_temp.login('sadm');
-select is(jsonb_array_length(email_wording_list(pg_temp.t('nsw')) -> 'emails'), 22, 'a State admin sees the calendar emails too');
+select is(jsonb_array_length(email_wording_list(pg_temp.t('nsw')) -> 'emails'), 24, 'a State admin sees the calendar emails too');
 select is(pg_temp.one('nsw', 'APP_APPROVED') ->> 'clubs', '["Word Club A"]', 'and which clubs have their own wording');
 select is(pg_temp.save('nsw', 'APP_APPROVED', 'State welcome', 'Welcome to {{club}}'), '', 'and writes for the whole State');
 select is(pg_temp.save('nsw', 'EVENT_CHANGED', 'State change', '{{event}} {{dates}}'), '', 'also the calendar emails');

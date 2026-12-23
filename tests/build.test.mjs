@@ -72,3 +72,11 @@ test("a published Notice of Race has its own page, in the standard form", async 
   assert.match(out[path], /Version 2, published Mon 21 December 2026\. What changed: New &lt;b&gt;fee/); assert.ok(!out[path].includes("calendar has changed"));
   assert.match(make({ outdated: true })[path], /calendar has changed since/);
 });
+test("a late Notice of Race, sailing instructions and a club's season notice show where they should", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), e = data.events.find((x) => x.tier !== "club"), c = data.clubs.find((x) => x.slug === "smmc"), p = `/nsw/c/smmc/season/2026-27/`;
+  const make = () => pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out, page = () => make()[`/events/${e.id}/index.html`];
+  assert.ok(!page().includes("Notice of Race")); e.nor_late = true; assert.match(page(), /Notice of Race[^<]* not (yet )?(been )?published/i);
+  Object.assign(e, { nor_late: false, si_url: "https://x.example/si.pdf", nor_url: "https://x.example/nor.pdf" }); assert.match(page(), /href="https:\/\/x\.example\/si\.pdf"/); assert.match(page(), /href="https:\/\/x\.example\/nor\.pdf"/);
+  data.seasonNors = [{ club_id: c.id, version: 1, published_at: "2026-12-20T22:00:00Z", details: { contact_name: "Pat <script>" }, facts: { club: c.name, state: "State", season: "2026-27", start_date: "2026-07-01", end_date: "2027-06-30", venues: [], patterns: [], days: [] } }];
+  const out = make(); assert.match(out[`${p}index.html`], /Pat &lt;script&gt;/); assert.ok(Object.entries(out).some(([k, h]) => k.startsWith("/nsw/c/smmc/") && !k.includes("/season/") && h.includes(`href="/rya${p}"`)));
+});
