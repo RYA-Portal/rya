@@ -8,6 +8,7 @@ import { nor } from "./views/nor.js";
 import { seasonNor, writesSeason } from "./views/season-nor.js";
 import { results, seesResults } from "./views/results.js";
 import { series } from "./views/series.js";
+import { ranking } from "./views/rankings.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
@@ -94,7 +95,7 @@ async function route() {
     const next = localStorage.getItem("rya-next"); localStorage.removeItem("rya-next");
     if (next && !bits.length) return go(next);
     const o = bits[0] === "org" ? org(bits[1]) : null, screen = bits[0] === "org" ? bits[2] ?? "calendar" : bits[0];
-    menu(o, ["event", "nor"].includes(screen) ? "calendar" : screen === "series" ? "results" : screen, look);
+    menu(o, ["event", "nor"].includes(screen) ? "calendar" : ["series", "ranking"].includes(screen) ? "results" : screen, look);
     if (!bits.length) return show(await home());
     if (bits[0] === "account") return show(await account());
     if (bits[0] === "record") return show(await record());
@@ -103,6 +104,7 @@ async function route() {
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
     if (o && screen === "results" && bits[3]) return show(await results(o, bits[3]));
     if (o && screen === "series" && bits[3]) return show(await series(o, bits[3]));
+    if (o && screen === "ranking" && bits[3]) return show(await ranking(o, bits[3]));
     if (o && screen === "nor") return show(await nor(o, bits[3]));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o, bits[3]));
     show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your role does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);
@@ -129,6 +131,7 @@ else {
     const key = `${session?.user?.id}:${session?.access_token && JSON.parse(atob(session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal}`;
     if (type === "PASSWORD_RECOVERY") state.recovering = true;
     else if (key === last) return;
+    if (type === "SIGNED_OUT") for (const k of Object.keys(localStorage)) if (k.startsWith("raceday:day:")) localStorage.removeItem(k);   // it holds names. Races that are not sent yet stay
     last = key; setTimeout(start, 0, type === "PASSWORD_RECOVERY");
   });
 }

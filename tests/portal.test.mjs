@@ -384,6 +384,57 @@ test("a club publishes its season notice, and the State chooses the reminder day
   assert.ok(season); sql(`delete from public.season_nors where club_id = '${club}'`);
 });
 
+test("race day: boats, races with no signal, two scorers at once and the first results", async () => {
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), helms = ["Ann Able", "Bob Baker", "Cat Cole", "Dan Dee", "Eve East"].map((n) => `${n}${run}`), sails = ["11", "22", "33", "44", "55"];
+  const own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, venue_text, class_ids) select '${club}', '${nsw}', 'Lake day ${run}', '${day}', '${day}', 'club', 'sanctioned', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
+  const recorded = (no) => sql(`select string_agg(coalesce(t.place::text, t.code) || ':' || n.sail_no, ' ' order by t.place, t.code, n.sail_no) from public.races c join public.results t on t.race_id = c.id join public.result_entries n on n.id = t.entry_id join public.result_sets s on s.id = c.set_id where s.event_id = '${own}' and s.status = 'draft' and c.race_no = ${no}`);
+  const phone = async (email) => { await makeUser(email, "smmc", "race_officer"); const p = await open(email); await p.setViewportSize({ width: 390, height: 800 }); return p; };
+  const a = await phone(mail("lake-a")), b = await phone(mail("lake-b")), box = a.locator("dialog").last(), tap = async (p, ...list) => { for (const s of list) await p.locator(".tile", { hasText: s }).click(); }, sent = (p) => p.locator("#sync", { hasText: "All sent" }).waitFor();
+  await go(a, "/"); await a.getByRole("link", { name: `Race day: Lake day ${run}` }).click(); await a.getByRole("heading", { name: `Lake day ${run}` }).waitFor();
+  for (const [i, n] of helms.entries()) { await press(a, "Add a boat"); await box.locator("[name=helm]").fill(n); await box.locator("[name=sail_no]").fill(sails[i]); await press(box, "Add"); await box.waitFor({ state: "detached" }); }
+  await a.locator(".format select").selectOption({ label: "Handicap" }); await press(a, "Save entries"); await a.getByRole("heading", { name: /^Race 1/ }).waitFor();
+  await a.locator(".starts").waitFor(); await press(a, "Start race"); await tap(a, "11", "33", "22"); await a.locator(".slot", { hasText: "33" }).click(); await tap(a, "33"); await a.getByRole("button", { name: "Move 33 up to 2" }).click(); await a.getByRole("button", { name: /^DNF/ }).click(); await tap(a, "44");
+  await press(a, "Finish race"); await press(box, "They were not there"); await sent(a); assert.equal(recorded(1), "1:11 2:33 3:22 DNF:44");
+
+  await b.goto(`${PORTAL}raceday/#/${own}`); await b.getByRole("heading", { name: /^Race 2/ }).waitFor(); await b.evaluate(() => navigator.serviceWorker.ready); await b.waitForTimeout(500);
+  await a.context().setOffline(true); await press(a, "Start race"); await tap(a, "22", "11", "33", "44", "55"); await press(a, "Save race 2"); await a.locator("#sync.wait", { hasText: "1 race to send" }).waitFor();
+  assert.ok(await a.locator(".starts").innerText().then((t) => t.includes("22")), "the next start is worked out on the phone"); assert.equal(recorded(2), "");
+  await press(b, "Start race"); await tap(b, "11", "22", "33", "44", "55"); await press(b, "Save race 2"); await sent(b); assert.equal(recorded(2), "1:11 2:22 3:33 4:44 5:55");
+  await a.context().setOffline(false); await box.getByRole("heading", { name: "Race 2 has been saved by someone else" }).waitFor(); assert.equal(recorded(2), "1:11 2:22 3:33 4:44 5:55", "nothing is lost quietly"); await press(box, "Use mine"); await sent(a);
+  assert.equal(recorded(2), "1:22 2:11 3:33 4:44 5:55"); assert.equal(await a.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  await a.context().setOffline(true); await a.reload(); await a.getByRole("heading", { name: `Lake day ${run}` }).waitFor(); await a.context().setOffline(false); await sent(a);   // it opens with no signal
+  await press(a, "Results"); await a.locator(".sheet").getByText("R2").waitFor(); assert.equal(await a.locator(".sheet tbody tr").count(), 5); await a.locator("[name=report]").fill("Light wind."); await press(a, "Show as provisional"); await a.getByText("marked provisional").waitFor();
+  assert.equal(sql(`select status || ' ' || report from public.result_sets where event_id = '${own}'`), "provisional Light wind.");
+  await press(a, "Record more races"); await a.getByRole("heading", { name: /^Race 3/ }).waitFor(); await a.goto(`${PORTAL}raceday/#/practice`); await tap(a, "12"); await a.getByText("Nothing is saved").waitFor();
+  await b.goto(PORTAL); await b.locator("#usernav").getByRole("button", { name: "Sign out" }).click(); await b.locator("[name=email]").waitFor(); assert.equal(await b.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("raceday:day")).length), 0, "names leave the phone");
+  sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
+
+test("cards: a judge gives one with no signal, the scores follow, and the race officer overturns it", async () => {
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), entries = JSON.stringify([1, 2, 3, 4].map((n) => ({ sail_no: `7${n}`, helm: `Card Helm${n}${run}` }))), races = JSON.stringify([1, 2].map((no) => ({ no, results: [0, 1, 2, 3].map((e) => ({ e, place: e + 1 })) })));
+  const own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) select '${club}', '${nsw}', 'Card day ${run}', '${day}', '${day}', 'club', 'sanctioned', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
+  sql(`select app.save_results('${own}', '{"entries":${entries},"races":${races}}', 'typed')`);
+  await makeUser(mail("judge"), "smmc", "judge"); await makeUser(mail("card-ro"), "smmc", "race_officer");
+  const j = await open(mail("judge")), box = j.locator("dialog").last(), sent = () => j.locator("#sync", { hasText: "All sent" }).waitFor(), row = (n) => j.locator(".sheet tbody tr", { hasText: `7${n}` }).innerText();
+  await j.setViewportSize({ width: 390, height: 800 }); await go(j, "/"); await j.getByRole("link", { name: `Race day: Card day ${run}` }).click(); await j.getByRole("button", { name: "Give a card" }).waitFor();
+  assert.deepEqual(await j.locator(".tabs button").allInnerTexts(), ["Cards", "Results"], "a judge records no races");
+  await j.context().setOffline(true); await press(j, "Give a card"); await box.locator("[name=boat]").selectOption({ label: `71 Card Helm1${run}` }); await box.locator("[name=race]").fill("2"); await box.locator("[name=taken]").selectOption("false"); await press(box, "Give card");
+  await j.locator("#sync.wait", { hasText: "1 card to send" }).waitFor(); await j.getByText("To send", { exact: true }).waitFor(); assert.equal(await j.evaluate(() => document.documentElement.scrollWidth), 390); await j.context().setOffline(false); await sent();
+  await j.getByText("DSQ").waitFor(); await press(j, "Results"); assert.match(await row(1), /5 DSQ Y/); assert.match(await row(2), /\t2\t1\t3/);
+
+  const p = await open(mail("card-ro")), top = p.locator("dialog").last(), panel = p.locator(".panel", { has: p.getByRole("heading", { name: "Cards" }) }), here = `/org/${club}/results/${own}`;
+  await go(p, here); await p.locator(".sheet").getByText("5 DSQ").waitFor(); await p.locator("input[accept='.csv,text/csv']").setInputFiles({ name: "jury.csv", mimeType: "text/csv", buffer: Buffer.from("Sail no,Race,Taken\n71,2,No\n72,1,\n") });
+  await toast(p, "1 added, 1 were there already"); await p.getByText("say if the boat took its penalty").waitFor();
+  await panel.getByRole("row", { name: /72/ }).getByRole("button", { name: "Change" }).click(); await top.locator("[name=taken]").selectOption("true"); await press(top, "Save card"); await toast(p, "Card saved");
+  await panel.getByRole("row", { name: /71/ }).getByRole("button", { name: "Contested" }).click(); await p.getByText("it is contested. Say if it stands").waitFor(); await press(panel, "Overturn"); await top.locator("[name=reason]").fill("The judge saw another boat"); await press(top, "Overturn");
+  await panel.getByText("The judge saw another boat").waitFor(); assert.equal(await p.locator(".sheet").getByText("DSQ").count(), 0);
+  await go(p, `/org/${club}/results`); await p.getByText(/Cards in the last 12 months/).click(); await p.getByRole("cell", { name: "Overturned" }).first().waitFor();
+  sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
+
 test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
   const day = new Date(Date.now() - 2 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), helms = ["Ann Able", "Bob Baker", "Cat Cole", "Dan Dee"].map((n) => `${n}${run}`);
   const event = (name, tier) => sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, venue_text, class_ids) select '${club}', '${nsw}', '${name}', '${day}', '${day}', '${tier}', 'sanctioned', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
@@ -412,6 +463,20 @@ test("a race officer enters results, posts them, reads a file and runs a series,
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
+test("a club says how many races its rankings count, and sees who is left out", async () => {
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  const iom = sql("select id from public.classes where code = 'IOM'"), helms = ["Ida", "Jon", "Kay", "Lou"].map((n) => `${n} Rank${run}`), rule = () => sql(`select string_agg(coalesce(k.code, 'all') || ' ' || r.best_n, ', ' order by k.code nulls first) from public.ranking_rules r left join public.classes k on k.id = r.class_id where r.org_id = '${club}'`);
+  sql(`delete from public.ranking_rules where org_id = '${club}'`);
+  sql(`do $$ declare e uuid; s uuid; begin insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) values ('${club}', '${nsw}', 'Rank day ${run}', current_date - 1, current_date - 1, 'club', 'completed', array['${iom}'::uuid]) returning id into e;
+    s := app.save_results(e, '${JSON.stringify({ entries: helms.map((helm, i) => ({ helm, sail_no: String(i + 60) })), races: [{ no: 1, results: helms.map((_, i) => ({ e: i, place: i + 1 })) }] })}', 'typed');
+    insert into public.people (given_name, family_name, dob) values ('Ida', 'Rank${run}', '1970-01-01'); insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${club}' from public.people where family_name = 'Rank${run}';
+    insert into public.memberships (state_member_id, club_id, season_id, state_id, status) select m.id, '${club}', n.id, '${nsw}', 'active' from public.state_members m join public.people p on p.id = m.person_id and p.family_name = 'Rank${run}', public.seasons n where n.org_id = '${nsw}' and current_date between n.start_date and n.end_date;
+    update public.result_entries set person_id = (select id from public.people where family_name = 'Rank${run}') where set_id = s and helm like 'Ida%'; perform app.publish_results(s); end $$`);
+  await makeUser(mail("ranker"), "smmc", "race_officer"); const p = await open(mail("ranker")), rank = p.locator(".panel", { has: p.getByRole("heading", { name: "Class rankings" }) });
+  await go(p, `/org/${club}/results`); await rank.getByLabel("Best races of the season").fill("12"); await rank.getByText("A different number for one class").click(); await rank.getByLabel("Dragonflite 65").fill("0"); await press(rank, "Save"); await toast(p, "Saved"); assert.equal(rule(), "all 12, DF65 0");
+  await rank.getByRole("link", { name: "IOM" }).click(); await at(p, `/org/${club}/ranking/${iom}`); await p.getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); await p.locator("tr", { hasText: `Jon Rank${run}` }).getByText(/Not (matched to|on|a member)/).waitFor();
+  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390); sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");

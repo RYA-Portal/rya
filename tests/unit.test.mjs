@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
-import { fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { fromJurySheet, fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -81,6 +82,24 @@ test("nor: a club's season says when it races and lists every race day once", ()
   assert.match(seasonDoc({ ...f, patterns: [] }, {}).sections.find((s) => s.title === "Racing").clauses[0][1], /^3 race sessions from 1 July 2026/);
 });
 
+const HANDICAP = { positions: ["1", "2", "3", "4", "n", "L-3", "L-2", "L-1", "L"], brackets: { "<4": [0, 0, 0, 0, 0, 0, 0, 0, 0], "<7": [10, 5, 0, 0, 0, 0, 0, -5, -10], "<13": [15, 10, 5, 0, 0, 0, -5, -10, -15], "13+": [20, 15, 10, 5, 0, -5, -10, -15, -20] } };
+test("race day: start times, the same as the database works out", () => {
+  const steps = (n) => Array.from({ length: n }, (_, i) => offsetStep(HANDICAP, i + 1, n)).join(" ");
+  // The same numbers as app.offset_step gives, in supabase/tests/database/18_race_day.test.sql.
+  assert.equal(steps(3), "0 0 0"); assert.equal(steps(4), "10 5 -5 -10"); assert.equal(steps(6), "10 5 0 0 -5 -10"); assert.equal(steps(8), "15 10 5 0 0 -5 -10 -15"); assert.equal(steps(14), "20 15 10 5 0 0 0 0 0 0 -5 -10 -15 -20");
+  assert.equal(offsetStep(null, 1, 5), 0); assert.equal(clock(45), "45 s"); assert.equal(clock(60), "1 min"); assert.equal(clock(75), "1 min 15 s");
+});
+test("race day: races that wait for a signal are on top of the saved ones", () => {
+  const format = { min_boats: 4, specs: [{ type: "scratch", count: 1 }, { type: "handicap", count: 5, config: HANDICAP }] }, boats = ["a", "b", "c", "d"], places = (order) => order.map((entry, i) => ({ entry, place: i + 1 }));
+  const day = { recalc: "per_race", set: { format }, entries: boats.map((id, i) => ({ id, sail_no: String(i + 1), fleet: "", offset: i === 0 ? 5 : 0 })), races: [{ no: 1, fleet: "", type: "scratch", status: "sailed", version: 1, results: places(boats) }] };
+  assert.equal(specOf(format, 1).type, "scratch"); assert.equal(specOf(format, 3).type, "handicap"); assert.equal(specOf(format, 40).type, "handicap");
+  const wait = (races) => starts(day, races, "", 9).map((x) => `${x.entry.id} ${x.seconds}`).join(", ");
+  assert.equal(wait(day.races), "b 0, c 0, d 0, a 5", "a scratch race changes no start");
+  const more = overlay(day, [{ no: 2, fleet: "", version: 0, body: { results: places(["b", "a", "c", "d"]) } }]);
+  assert.deepEqual(more.map((r) => [r.no, r.type, !!r.waiting]), [[1, "scratch", false], [2, "handicap", true]]); assert.equal(wait(more), "d 0, c 5, a 20, b 20");
+  assert.equal(starts(day, more, "", 9, { c: 30 }).at(-1).entry.id, "c", "the race officer's change is on top");
+  assert.deepEqual(overlay(day, [{ no: 1, fleet: "", version: 0, body: { insert: true, results: [] } }]).map((r) => [r.no, !!r.waiting]), [[1, true], [2, false]], "a race in between moves the others");
+});
 test("results file: a race day file from a club's own system", () => {
   const f = { eventID: "61D3198E", regattaDate: "28/11/2026", regattaName: "General Handicap", formatId: "FMT-1", entries: [["2", "428"], ["9", "86"], ["82", "813"], ["7", "429"]].map(([boatId, sailNo]) => ({ boatId, sailNo, member: `Helm ${sailNo}`, className: "DF65" })), raceReport: "Light wind",
     races: [{ raceNumber: 1, raceRO: "", positions: ["9", "2", "82"], dnf: ["7"], dns: [] }, { raceNumber: 2, raceRO: "2", positions: ["7", "9"], dsq: ["9"], dns: ["82"] }, { raceNumber: 3, abandoned: true, positions: [] }] };
@@ -90,6 +109,12 @@ test("results file: a race day file from a club's own system", () => {
   assert.deepEqual(x.races[1].results, [{ e: 3, place: 1 }, { e: 2, code: "DNS" }, { e: 1, code: "DSQ" }, { e: 0, code: "DUTY" }], "a disqualified boat has no place"); assert.equal(x.races[2].status, "abandoned");
   assert.throws(() => fromRaceDay({ ...f, races: [{ raceNumber: 1, positions: ["55"] }] }), /Race 1: boat 55 is not in the entries/); assert.throws(() => fromRaceDay({}), /not a race day file/);
 });
+test("results file: an answer from mySailingResults", () => {
+  const boat = (n, results, racecodes = [], more = {}) => ({ comppos: String(n), compname: `Helm ${n}`, compsailno: String(n * 10), compclubname: "", fleet: "", nettScore: "4.0", results, racecodes, compemail: "x@example.test", ...more });
+  const x = fromMsr({ ok: true, event: { clubBank: "123" }, results: [boat(1, { r1: "1.0", r2: "(2.0)", r10: "1.0" }), boat(2, { r1: "2.0", r2: "1.0", r10: "(3.0)" }, { r10: "DNF" })] });
+  assert.deepEqual(x.entries, [{ sail_no: "10", helm: "Helm 1" }, { sail_no: "20", helm: "Helm 2" }], "nothing else is kept"); assert.deepEqual(x.check, [4, 4]); assert.deepEqual(x.races.map((r) => r.no), [1, 2, 10]);
+  assert.deepEqual(x.races[2].results, [{ e: 0, place: 1 }, { e: 1, code: "DNF" }]); assert.equal(fromMsr({ ok: true, results: [] }), null);
+});
 test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
   const rows = [["State Championship"], ["Rank", "Fleet", "SailNo", "HelmName", "Club", "R1", "R2", "R3", "Total", "Nett"], ["1st", "", "12", "Ann Able", "Lake", "1.0", "(2.5)", "1", "4.5", "2"], ["2nd", "", "7", "Bob Baker", "Lake", "3.4 SCP", "2.5", "2", "7.9", "4.5"], ["3rd", "", "9", "Cat Cole", "Bay", "3.0", "1.0", "(6.0 DNF)", "10", "4"], ["4th", "", "10", "Dan Dee", "Bay", "4", "4", "RDG 3.5", "11.5", "7.5"]];
   const x = fromTable(rows); assert.deepEqual(x.entries[0], { sail_no: "12", helm: "Ann Able", club: "Lake" }); assert.deepEqual(x.races.map((r) => r.no), [1, 2, 3]);
@@ -97,4 +122,11 @@ test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
   assert.deepEqual(x.races[1].results.map((r) => r.place), [2, 2, 1, 4], "2.5 twice is a tie for 2nd"); assert.deepEqual(x.races[2].results.slice(2), [{ e: 2, code: "DNF" }, { e: 3, code: "RDG", points: 3.5 }]);
   assert.throws(() => fromTable([["Sail no", "Skipper", "R1"], ["1", "Ann", "first"]]), /Ann, race 1: "first" is not a place or a code/); assert.throws(() => fromTable([["A", "B"]]), /headings/); assert.throws(() => fromTable([["Sail no", "Skipper"], ["1", "Ann"]]), /column for each race/);
   assert.deepEqual(["", "-", "(3)", "dnf", "12 DNF", "RAF", "[4.5]", "OOD", "3x", "abc"].map(readCell), [null, null, { points: 3 }, { code: "DNF" }, { points: 12, code: "DNF" }, { code: "RET" }, { points: 4.5 }, { code: "DUTY" }, undefined, undefined]);
+});
+
+test("a jury sheet finds the boats, and says which line is wrong", () => {
+  const boats = [{ sail_no: "12", helm: "Ann Able", fleet: "" }, { sail_no: "28", helm: "Bob Baker", fleet: "" }, { sail_no: "28", helm: "Cat Cole", fleet: "B" }], head = ["Sail no", "Helm", "Race", "Kind", "Taken", "Judge", "Note"], read = (...rows) => fromJurySheet([["Jury"], head, ...rows], boats);
+  assert.deepEqual(read(["12", "", "R3", "P 42", "Yes", "J Judge", "Rocking"], ["28", "cat cole", "4", "Umpire", "no", "", ""]), [{ fleet: "", helm: "Ann Able", race: 3, kind: "rule42", taken: true, judge: "J Judge", note: "Rocking" }, { fleet: "B", helm: "Cat Cole", race: 4, kind: "umpire", taken: false, judge: null, note: null }]);
+  assert.equal(read(["12", "", "1", "", "", "", ""])[0].taken, null);
+  assert.throws(() => read(["28", "", "1"]), /two boats have it/); assert.throws(() => read(["9", "", "1"]), /no boat in the results/); assert.throws(() => read(["12", "", "x"]), /is not a race/); assert.throws(() => read(["12", "", "1", "", "maybe"]), /write Yes or No/); assert.throws(() => fromJurySheet([["a"]], boats), /line of headings/);
 });

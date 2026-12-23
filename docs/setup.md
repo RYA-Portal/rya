@@ -124,11 +124,13 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 1. Do section 4, then add the Portal's own mySailingResults key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_PORTAL`. It is used for every club.
 2. In the Portal, open **Data and keys** for the club, enter its mySailingResults club number and turn on sending. The queue is sent every 5 minutes.
 
+**Results:** when a club's events are sent, the final results of its club days follow within 5 minutes, and again after a correction. The key needs the **Upload Club Results** permission. Provisional results, State events, high point results and several fleets in one class are not sent. The event's page in the Portal shows what was sent, or why not, and has **Send the results again**.
+
 **Feed clubs:** a club whose events come by Feed, such as SMMC, sends them to mySailingResults from its own system. The Portal does not send them, and will not let sending be switched on.
 
 **Clubs that already send to mySailingResults themselves**, such as SMMC, can have their events read from there. In **Data and keys**, a State admin chooses **Read from mySailingResults** for Club events, and the club number is entered below. The `msr-read` service reads the public list every hour, 10 minutes before the site is built, and needs no key.
 
-- It adds, moves, cancels and postpones events to match, and links finished events to their results. Results themselves are not copied.
+- It adds, moves, cancels and postpones events to match, and links finished events to their results. Results are copied too, once the State has opened results and the club's results are switched to mySailingResults (section 10).
 - Regional, State and National events are left out, because the State keeps those.
 - Events the list never had, such as social sailing, stay as they are.
 - An event that disappears from the list is cancelled here. An empty or failed list changes nothing.
@@ -258,7 +260,13 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 ```
 
 - A club's race officers, results officers and admins enter results in **Results**, or read them from a CSV or a race day file. A club day is published when they finish it.
+- On the day they can record races at the lake with **Race day**, on a phone, with or without a signal. **Practice** on that page saves nothing.
 - The State sees what is waiting in **Approvals**. Results are never approved without someone looking.
 - Series, formats and handicap start times are on the same screen. Four standard formats come with the Portal.
 - The public pages change with the next hourly site build.
+- A club that keeps results in its own system has them sent or read. A State admin opens the club's **Data and keys** and switches **Results of club events** to Feed, or to **Read from mySailingResults** when its events are read from there too. With Feed, the club creates a key with **Results** ticked and sends to `POST /results`.
+- From mySailingResults, results are provisional for three days after the event and then final. Recent events are read every hour and older ones once a week, for a year.
+- **Judges:** the host gives them the role Judge under **Access**. They give yellow cards and umpire penalties on **Race day** or under **Results**, and the scores follow. Check the steps in `card_rules` with a judge before the first event that uses Appendix P.
+- **Rankings** start by themselves for the State: the State championship and the best 4 other events. A club has one once it, or its State, says how many races count, in **Results > Class rankings**. They follow new results every hour, and memberships every night. For the first year to be right, enter or read in last season's State championship results.
+- Every night the Portal looks for members among the helms it did not know, so results that came first get their people later.
 - Reminders about missing or waiting results follow the switch in **Portal > System > Event reminders**.

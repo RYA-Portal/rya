@@ -1,9 +1,11 @@
-// Reads club events from the mySailingResults public list, for clubs whose events come from there.
-// Called every hour by a schedule, with x-cron-secret. The list needs no key. Contact names, phones and emails in it are not kept.
+// Reads club events, and their results, from what mySailingResults shows everyone, for clubs that keep them there.
+// Called every hour by a schedule, with x-cron-secret. It needs no key. Contact names, phones, emails and bank details in the answers are not kept.
 import { json, logFault, rpc } from "../_shared/api.ts";
+import { fromMsr } from "../../../site/assets/results-file.js";
 
 type Row = Record<string, unknown>;
 const LIST = new URL("/api/events.php", Deno.env.get("MSR_API_URL") ?? "https://mysailingresults.com");
+const RESULTS = new URL("/api/results/get_results.php", LIST);
 const PERIODS = ["upcoming", "live", "results"], PAGE = 200, MAX_PAGES = 10;
 
 /** Every page of one period. A failed page throws, so a half-read list never looks like removed events. */
@@ -20,6 +22,17 @@ async function read(club: number, period: string): Promise<Row[]> {
     if (!body.hasMore) return out;
   }
   throw new Error("mySailingResults list: too many pages");
+}
+
+/** One event's results: entries, races and their nett scores. Null when none are there yet. */
+async function readResults(id: number) {
+  const url = new URL(RESULTS);
+  url.searchParams.set("eventid", String(id));
+  const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`mySailingResults results: HTTP ${res.status}`);
+  const body = await res.json();
+  if (!body?.ok || Number(body.event?.eventid) !== id) throw new Error("mySailingResults results: not in the expected form");
+  return fromMsr(body);
 }
 
 const day = (v: unknown) => String(v ?? "").slice(0, 10);
@@ -50,7 +63,18 @@ Deno.serve(async (req) => {
         await logFault("integration", "MSR_READ", err);
       }
     }
-    return json(failed ? 502 : 200, { clubs: out });
+    let results = 0;
+    for (const d of await rpc<{ event: string; msr_event_id: number }[]>("svc_msr_results_due", { p_limit: 25 })) {
+      try {
+        const p = await readResults(d.msr_event_id);
+        if ((await rpc<Row>("svc_msr_results", { p_event: d.event, p })).status !== "unchanged") results++;
+      } catch (err) {
+        failed = true;
+        await rpc("svc_msr_results", { p_event: d.event, p: null });   // so one bad event does not hold up the others
+        await logFault("integration", "MSR_RESULTS", err);
+      }
+    }
+    return json(failed ? 502 : 200, { clubs: out, results });
   } catch (err) {
     await logFault("integration", "MSR_READ", err);
     return json(500, { error: "server" });
