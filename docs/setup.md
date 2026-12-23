@@ -127,3 +127,21 @@ npx supabase db dump --data-only -f rya-data.sql
 Do not save it in this repository or as a GitHub Actions artifact. Both are public.
 
 The hourly site build reads the database, which also stops a Free project from pausing.
+
+## 8. Opening member records
+
+Member records are closed in every State until someone opens them. While a State is closed, nobody can add a member there. Before opening one:
+
+1. Move the Supabase project to **Pro**, and test restoring a backup.
+2. Publish a new version of that State's privacy policy that covers member details.
+3. Have a second system admin who has accepted.
+4. Ask the clubs to tell their members where their details are going.
+
+Then run this in the Supabase SQL editor, with the State's web name. To close it again, use `false`. Closing stops new members and leaves the records that are there.
+
+```sql
+update public.feature_flags set enabled = true
+where key = 'members' and scope_org_id = (select id from public.orgs where type = 'state' and slug = 'nsw');
+```
+
+**Portal > System > Switches** shows which States are open.
