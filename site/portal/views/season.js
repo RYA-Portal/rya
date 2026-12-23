@@ -1,5 +1,5 @@
 // A club's season pattern, and the yearly State and National schedules.
-import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, badge, date, dates, refresh, org, classOptions, classCodes, csv, today, TIER, AppError, none, canCalendar } from "../lib.js";
+import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, badge, date, dates, refresh, org, classOptions, classCodes, csv, readDay, today, TIER, AppError, none, canCalendar } from "../lib.js";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], NTH = ["1st", "2nd", "3rd", "4th", "5th"];
 const months = MON.map((m, i) => [i + 1, m]), weeks = NTH.map((n, i) => [i + 1, n]), hm = (t) => t?.slice(0, 5);
@@ -57,12 +57,11 @@ async function clashReport(o) {
 function importCsv(o, plan) {
   const out = h("div"), file = h("input", { type: "file", accept: ".csv,text/csv" }), clubs = state.orgs.filter((x) => x.type === "club" && (o.type === "national" || x.state_id === o.id)), states = state.orgs.filter((x) => x.type === "state");
   const find = (list, t) => list.find((x) => [x.name, x.short_name, x.slug, x.region_code].some((n) => n?.toLowerCase() === t.toLowerCase()));
-  const day = (t) => { const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/), d = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t; return /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d) ? d : null; };
   file.addEventListener("change", async () => {
     const [head = [], ...body] = csv(await file.files[0].text()), cols = head.map((c) => c.toLowerCase().replace(/[^a-z]+/g, "_"));
     const missing = ["name", "start_date"].filter((c) => !cols.includes(c)); if (missing.length) return out.replaceChildren(h("p", { class: "notice error", role: "alert" }, `The file needs these columns in its first row: ${missing.join(", ")}.`));
     const rows = body.map((r, i) => {
-      const x = Object.fromEntries(cols.map((c, j) => [c, r[j] ?? ""])), bad = [], start = day(x.start_date), end = x.end_date ? day(x.end_date) : start;
+      const x = Object.fromEntries(cols.map((c, j) => [c, r[j] ?? ""])), bad = [], start = readDay(x.start_date), end = x.end_date ? readDay(x.end_date) : start;
       if (!x.name) bad.push("no name"); if (!start || !end) bad.push("dates must be like 2027-04-10 or 10/4/2027"); else if (end < start) bad.push("ends before it starts");
       const codes = (x.classes ?? x.class ?? "").split(/[;/ ]+/).filter(Boolean), ids = codes.map((c) => state.classes.find((k) => k.code.toLowerCase() === c.toLowerCase())?.id); if (ids.includes(undefined)) bad.push(`unknown class ${codes[ids.indexOf(undefined)]}`);
       const host = x.host ? find([o, ...clubs], x.host) : o; if (!host) bad.push(`unknown host ${x.host}`);

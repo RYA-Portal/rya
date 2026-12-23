@@ -1,5 +1,6 @@
 // Club settings: details, venues, officials, access, keys and links, and the club website.
 import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError } from "../lib.js";
+import { downloadLog } from "./lists.js";
 
 const title = (o, t) => h("h1", null, t, h("small", null, o.name));
 const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
@@ -67,6 +68,7 @@ export async function clubData(o) {
         ["", (k) => [action("Replace", async () => { const r = await rpc("regenerate_sync_key", { p_id: k.id }); refresh(); setTimeout(() => showOnce("Your new key", r.key, "Copy it now. The old key keeps working for 7 days.")); }, { confirm: "Create a new key in place of this one? The old key works for 7 more days." }), " ", action("Revoke", async () => { await rpc("revoke_sync_key", { p_id: k.id }); toast("Key revoked"); refresh(); }, { confirm: "Revoke this key? Your system stops being able to send data at once." })]]], keys, "No keys yet."),
       h("p", null, h("button", { type: "button", class: "btn", onclick: newKey }, "Create a key"))),
     panel("Recent uploads", table([["When", (s) => when(s.at)], ["Area", (s) => words(s.area)], ["Result", (s) => `${s.created} created, ${s.updated} updated, ${s.unchanged} unchanged, ${s.rejected} rejected`], ["Reasons", (s) => [...new Set((s.reasons ?? []).map((r) => r.reason))].slice(0, 3).join(" ")]], syncs, "Nothing has been sent yet.")),
+    await downloadLog(o),
     faults.length > 0 && panel("Problems", table([["Last seen", (f) => when(f.last_seen)], ["Problem", (f) => f.message], ["Times", (f) => String(f.count)], ["Status", (f) => words(f.status)]], faults)),
     panel("mySailingResults", h("p", null, src("events") === "msr" ? "Your club events, and links to their results, are read from mySailingResults every hour." : "Sends your club events to mySailingResults, so you do not enter them twice."), src("events") === "feed" && h("p", { class: "notice" }, "Your club's own system sends its events, so the Portal does not send them to mySailingResults."),
       src("events") === "msr" && h("p", null, `Last read: ${msr?.last_read_at ? when(msr.last_read_at) : "never"}.`), src("events") === "msr" && !msr?.msr_club_id && h("p", { class: "notice" }, "Add the club number to start."),

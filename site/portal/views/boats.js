@@ -1,5 +1,6 @@
 // Boats for a club, a State and a class association. The database decides who sees and changes what: see 0900_boats.sql.
 import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers } from "../lib.js";
+import { downloadButton, uploadList, recentUploads } from "./lists.js";
 
 export const REG = { registered: ["Registered", "plain"], owner_not_approved: ["Owner not approved by the State", "b-provisional"], no_hull_number: ["No hull number", "b-provisional"], no_owner: ["No owner", "b-provisional"], sent_back: ["Sent back by the class", "b-postponed"], retired: ["Retired", "b-withdrawn"] };
 const OWNER = { waiting: "Waiting for the current owner's club or the class to agree", refused: "The current owner's club or the class refused the change", other: "Someone in another club", none: "None" };
@@ -60,6 +61,8 @@ export async function boats(o) {
     feed && h("p", { class: "notice" }, "Your club's own system sends its boats. Change them there."),
     o.type === "state" && h("p", null, "A boat is registered here once it has a hull number and its owner is an approved member. You do not approve boats one by one."),
     claimPanel(claims),
-    h("p", { class: "actions" }, find, only, o.type === "club" && mayChange && h("button", { type: "button", class: "btn primary", onclick: () => edit() }, "Add a boat")),
-    h("p", null, `${n("registered")} registered, ${list.filter((b) => !b.ended && !["registered", "retired"].includes(b.registration)).length} with something missing.`), body];
+    h("p", { class: "actions" }, find, only, o.type === "club" && mayChange && h("button", { type: "button", class: "btn primary", onclick: () => edit() }, "Add a boat"),
+      o.type === "club" && mayChange && action("Upload a list", () => uploadList(o, "boats")), o.type !== "class" && list.length > 0 && downloadButton(o, "boats")),
+    h("p", null, `${n("registered")} registered, ${list.filter((b) => !b.ended && !["registered", "retired"].includes(b.registration)).length} with something missing.`), body,
+    o.type === "club" && mayChange && await recentUploads(o, "boats")];
 }

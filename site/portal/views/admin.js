@@ -1,5 +1,6 @@
 // Support tickets, logs, help articles and system settings.
 import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, when, date, words, refresh, org, isSystem, isNational, has, canEdit, go, showOnce, richText, live, AppError } from "../lib.js";
+import { downloadLog } from "./lists.js";
 
 const CATEGORY = [["data_correction", "Something is wrong in our data"], ["content", "Website or help text"], ["feed", "Sending data from our own system"], ["bug", "Something in the Portal does not work"], ["privacy", "Privacy"], ["access_recovery", "I cannot get in"], ["other", "Something else"]];
 const PRIORITY = [["normal", "Normal"], ["high", "High, it stops us working"], ["low", "Low"]];
@@ -36,7 +37,7 @@ export async function audit(o) {
   let q = db.from("audit_log").select("*").order("id", { ascending: false }).limit(200); if (o.type === "state") q = q.eq("state_id", o.id);
   const rows = await run(q), show = (r) => modal(`${words(r.table_name)}: ${words(r.action)}`, table([["Field", (k) => words(k)], ["Before", (k) => text(r.old?.[k])], ["After", (k) => text(r.new?.[k])]], r.changed?.length ? r.changed : Object.keys(r.new ?? r.old ?? {}), "No details were kept."));
   const text = (v) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
-  return [h("h1", null, "Change log", h("small", null, o.name)), h("p", null, "The latest 200 changes."), table([["When", (r) => when(r.at)], ["What", (r) => words(r.table_name)], ["Change", (r) => words(r.action.toLowerCase())], ["For", (r) => org(r.org_id)?.name ?? ""], ["Fields", (r) => (r.changed ?? []).map(words).join(", ")], ["", (r) => h("button", { type: "button", class: "btn", onclick: () => show(r) }, "See")]], rows)];
+  return [h("h1", null, "Change log", h("small", null, o.name)), h("p", null, "The latest 200 changes."), table([["When", (r) => when(r.at)], ["What", (r) => words(r.table_name)], ["Change", (r) => words(r.action.toLowerCase())], ["For", (r) => org(r.org_id)?.name ?? ""], ["Fields", (r) => (r.changed ?? []).map(words).join(", ")], ["", (r) => h("button", { type: "button", class: "btn", onclick: () => show(r) }, "See")]], rows), o.type === "state" && await downloadLog(o)];
 }
 
 export async function help(o) {

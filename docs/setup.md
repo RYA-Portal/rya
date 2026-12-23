@@ -172,6 +172,16 @@ A club keeps its members in the Portal unless its own system sends them. To swit
 2. A club admin creates a key there with **Members** and **Boats** ticked, and **Read status** so the system hears the State's answer.
 3. The club's system sends to `POST /memberships`, then `POST /boats`, so that each boat finds its owner (see `docs/openapi.yaml`). The State approves in **Members**. Boats need no approval: one is registered when it has a hull number and its owner is approved.
 
+A club that keeps its members in the Portal can bring them in from a spreadsheet, saved as CSV:
+
+1. In **Members**, choose the season, then **Upload a list**. **Get an empty file** gives the right headings. Other headings work too: the club says once which column is which.
+2. The Portal shows what each row does, and asks about anyone who may already be recorded. Nothing is saved until the club presses **Save**. A file has up to 300 rows.
+3. New members wait for the State as usual. Do **Boats** second, so that each boat finds its owner.
+
+An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except what the State has approved, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
+
+Club admins, membership secretaries, State admins and State registrars can **Download** the lists they see. Each download is recorded: clubs find it in **Data and keys**, States in **Change log**.
+
 Members open **My sailing record** in the Portal once their State is open. They create their own account, and nobody has to invite them.
 
 - One adult with the account's confirmed email gets in at once. Anyone else picks their club and asks. The club answers in **Members**, under **People asking to see their record**. Tell clubs to make sure who is asking.
