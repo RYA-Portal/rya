@@ -1,6 +1,6 @@
 // Applications to join, for the club that answers them and the State that sees them. The database decides who sees what.
-import { h, rpc, form, panel, table, action, modal, toast, badge, date, today, when, refresh, none, has } from "../lib.js";
-import { money, FEE } from "./join.js";
+import { h, rpc, form, panel, table, action, modal, toast, badge, date, today, when, refresh, none, has, words } from "../lib.js";
+import { money, FEE, renewal } from "./join.js";
 
 const STATUS = { submitted: ["To answer", "b-provisional"], more_info: ["With the applicant", "b-postponed"], awaiting_payment: ["Waiting for payment", "b-postponed"], state_review: ["With the State", "b-provisional"], approved: ["Approved", "plain"], declined: ["Not accepted", "b-withdrawn"], withdrawn: ["Withdrawn", "b-withdrawn"], expired: ["Not paid in time", "b-withdrawn"] };
 const EVENT = { submitted: "Sent by the applicant", approved: "Approved", asked: "Question to the applicant", removed: "Person taken off", declined: "Declined", withdrawn: "Withdrawn", accepted: "Asked to pay", paid: "Payment marked", state_approved: "Approved by the State", expired: "Ended, not paid in time", ended: "Ended by the club" };
@@ -20,26 +20,36 @@ async function open(a, club) {
       p.person_id && h("p", null, "Already has a sailing record."), like && h("div", { class: "notice" }, h("p", null, "Someone with matching details is already recorded. Choose them if it is the same person, so that each person has one record."), pick),
       answers && a.people.filter((x) => !x.removed).length > 1 && !p.removed && h("p", null, h("button", { type: "button", class: "linkish", onclick: () => say(`Take ${personName(p)} off`, "Why", async (p_note) => { await rpc("remove_applicant", { p_application_person_id: p.id, p_note }); box.close(); toast("Taken off. The total has changed"); refresh(); }) }, "Take this person off"))); };
   const yes = Object.entries(SAID).filter(([k]) => a.answers[k]).map(([, v]) => v);
+  const renews = a.kind === "renewal", agreed = !renews || a.answers.policy;
   const box = modal(`${a.ref}, ${a.tier}`, h("div", null, h("p", { class: "tags" }, badge(...STATUS[a.status])),
     a.note && h("p", { class: "notice" }, a.note), h("ul", { class: "todo" }, a.people.map(who)),
     a.message && [h("h3", null, "Message"), h("p", null, a.message)],
-    h("p", null, `Applied from ${a.email} for ${a.season}. Agreed to the privacy policy, the club's rules and the member protection policy. ${yes.length ? `Also said yes to ${yes.join(", ")}.` : "Said no to the optional choices."}`),
+    h("p", null, `${renews ? (a.answers.policy ? `A renewal for ${a.season}, sent from ${a.email}.` : `The club renewed this membership for ${a.season}.`) : `Applied from ${a.email} for ${a.season}.`} ${agreed ? "Agreed to the privacy policy, the club's rules and the member protection policy." : ""} ${renews ? "" : yes.length ? `Also said yes to ${yes.join(", ")}.` : "Said no to the optional choices."}`),
     h("p", null, h("strong", null, `Total ${money(a.total)}`), a.fees.length > 0 && `: ${a.fees.map((f) => `${FEE[f.kind].toLowerCase()} ${money(f.amount)}`).join(", ")}`),
     a.before.length > 0 && h("div", { class: "notice" }, h("p", null, h("strong", null, "Earlier applications")), a.before.map((b) => h("p", null, `${date(b.at)}, ${b.club}: ${STATUS[b.status][0].toLowerCase()}${b.note ? `, "${b.note}"` : ""}`))),
     answers && a.needed > 1 && h("p", null, `${a.yes} of ${a.needed} approvals so far.`),
     h("p", { class: "actions" }, answers && !a.mine && action("Approve", () => act("approve"), { kind: "primary" }), answers && a.mine && badge("You have approved"),
-      answers && h("button", { type: "button", class: "btn", onclick: () => say("Ask the applicant", "Your question", (n) => act("ask", n)) }, "Ask a question"),
+      answers && !renews && h("button", { type: "button", class: "btn", onclick: () => say("Ask the applicant", "Your question", (n) => act("ask", n)) }, "Ask a question"),
       club && ["submitted", "more_info", "awaiting_payment"].includes(a.status) && h("button", { type: "button", class: "btn", onclick: () => say("Decline", "Why the club says no", (n) => act("decline", n)) }, "Decline")),
     h("details", null, h("summary", null, "History"), h("ul", { class: "todo" }, (a.events ?? []).map((e) => h("li", null, `${when(e.at)}: ${EVENT[e.action]}${e.by && e.action !== "submitted" ? `, ${e.by}` : ""}`, e.note && h("p", null, e.note)))))));
 }
 
+// Last season's members who have not renewed. The club renews those who pay without signing in.
+function renewals(o, r) {
+  const open = (m) => { const box = modal(`Renew ${m.name}`, renewal({ ...r, people: r.left.filter((p) => p === m || p.type === "family" || p.family_name === m.family_name) }, [m.person_id], [{ name: "paid_on", label: "Paid on", type: "date", required: true, maxValue: today() }], { label: "Renew", submit: async (v) => {
+    const said = await rpc("renew_for_members", { p_club_id: o.id, p_tier_id: v.tier, p_person_ids: v.people, p_paid_on: v.paid_on }); box.close(); toast(said === "approved" ? "Renewed" : "Renewed. The State approves next"); refresh(); } })); };
+  return panel(`Renewals for ${r.season}`, h("p", null, `${r.renewed} renewed, ${r.left.length} still to renew. The last day is ${date(r.lapses_on)}. The Portal reminds members by email. If someone paid you without signing in, renew them here.`),
+    r.left.length > 0 && h("details", null, h("summary", null, `Still to renew (${r.left.length})`), table([["Name", (m) => h("strong", null, m.name)], ["Last season", (m) => words(m.type)], ["Email", (m) => (m.told ? "Yes" : badge("No email address", "b-postponed"))], ["", (m) => h("button", { type: "button", class: "btn", onclick: () => open(m) }, "Renew")]], r.left)));
+}
+
 export async function applications(o) {
-  const rows = await rpc("application_list", { p_org_id: o.id }), club = o.type === "club", list = (...s) => rows.filter((a) => s.includes(a.status)), pays = club && has(o.id, "club_admin", "membership_secretary", "treasurer");
-  const pay = (a) => { const box = modal(`Payment from ${a.name}`, h("div", null, h("p", null, `Check that ${money(a.total)} with the reference ${a.ref} is in the club's account. Marking it sends the membership to the State.`), form([{ name: "p_paid_on", label: "Paid on", type: "date", required: true, maxValue: today() }], { p_paid_on: today() }, { label: "Mark as paid", submit: async (v) => { await rpc("mark_application_paid", { ...v, p_id: a.id }); box.close(); toast("Paid. The State approves next"); refresh(); } }))); };
-  const show = (list, more, blank) => table([["Name", (a) => h("span", null, h("strong", null, a.name), h("small", null, h("br"), a.ref))], !club && ["Club", (a) => a.club], ["Membership", (a) => `${a.tier}, ${a.season}`], ...more, ["", (a) => h("span", { class: "actions" }, pays && a.status === "awaiting_payment" && h("button", { type: "button", class: "btn primary", onclick: () => pay(a) }, "Mark as paid"), a.people && action("Open", () => open(a, club)))]].filter(Boolean), list, blank);
+  const club = o.type === "club", [rows, renew] = await Promise.all([rpc("application_list", { p_org_id: o.id }), club ? rpc("renewal_list", { p_club_id: o.id }) : null]), list = (...s) => rows.filter((a) => s.includes(a.status)), pays = club && has(o.id, "club_admin", "membership_secretary", "treasurer");
+  const pay = (a) => { const box = modal(`Payment from ${a.name}`, h("div", null, h("p", null, `Check that ${money(a.total)} with the reference ${a.ref} is in the club's account. Marking it ${a.kind === "renewal" ? "renews the membership" : "sends the membership to the State"}.`), form([{ name: "p_paid_on", label: "Paid on", type: "date", required: true, maxValue: today() }], { p_paid_on: today() }, { label: "Mark as paid", submit: async (v) => { await rpc("mark_application_paid", { ...v, p_id: a.id }); box.close(); toast(a.kind === "renewal" ? "Payment marked" : "Paid. The State approves next"); refresh(); } }))); };
+  const show = (list, more, blank) => table([["Name", (a) => h("span", null, h("strong", null, a.name), h("small", null, h("br"), a.kind === "renewal" ? `${a.ref}, renewal` : a.ref))], !club && ["Club", (a) => a.club], ["Membership", (a) => `${a.tier}, ${a.season}`], ...more, ["", (a) => h("span", { class: "actions" }, pays && a.status === "awaiting_payment" && h("button", { type: "button", class: "btn primary", onclick: () => pay(a) }, "Mark as paid"), a.people && action("Open", () => open(a, club)))]].filter(Boolean), list, blank);
   const status = ["Status", (a) => badge(...STATUS[a.status])], total = ["Total", (a) => money(a.total)];
   const closed = list("approved", "declined", "withdrawn", "expired");
   return [h("h1", null, "Applications", h("small", null, o.name)), h("p", null, club ? "People who ask to join online. You approve, they pay by EFT, you mark the payment, and the State approves the membership." : "People who ask to join a club online. The club answers. You approve the membership in Members once it is paid."),
+    renew && renewals(o, renew),
     panel(club ? "To answer" : "With the club", show(list("submitted"), [["Sent", (a) => when(a.submitted_at)], total, club && ["Approvals", (a) => (a.needed > 1 ? `${a.yes} of ${a.needed}` : "")]].filter(Boolean), "Nothing is waiting for the club.")),
     panel("Waiting for payment", show(list("awaiting_payment"), [total, ["Due", (a) => date(a.due_on)]], "No payment is due.")),
     panel("With the applicant or the State", show(list("more_info", "state_review"), [status, ["Paid", (a) => (a.paid_on ? date(a.paid_on) : "No")]], "None.")),
