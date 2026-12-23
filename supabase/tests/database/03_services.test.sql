@@ -120,6 +120,17 @@ select pg_temp.login('adminA');
 select set_msr_config(pg_temp.t('svc-a'), true, null, null, false);
 select pg_temp.logout();
 select is((select array_agg(key_status order by msr_club_id) from club_msr_config where msr_club_id in (777, 778, 779)), array['rejected','missing','missing'], 'saving again restarts them, but not a club with its own key');
+-- A Feed club's own system sends to mySailingResults, so the Portal must not.
+update msr_sync_queue set next_attempt_at = now() where club_id = pg_temp.t('svc-a');
+select is((select count(*)::int from msr_sync_queue where club_id = pg_temp.t('svc-a') and status = 'pending'), 2, 'two jobs are waiting');
+update club_data_config set source = 'feed' where club_id = pg_temp.t('svc-a') and area = 'events';
+insert into events (org_id, name, start_date, end_date, tier, class_ids) values (pg_temp.t('svc-a'), 'From the feed', current_date + 43, current_date + 43, 'club', array[(select id from classes where code = 'IOM')]);
+select is((select count(*)::int from msr_sync_queue where club_id = pg_temp.t('svc-a') and status = 'pending'), 2, 'a Feed club''s new event is not queued');
+select is((select count(*)::int from jsonb_array_elements(svc_msr_claim()) j join msr_sync_queue q on q.id = (j ->> 'job')::bigint where q.club_id = pg_temp.t('svc-a')), 0, 'and its waiting jobs are not sent');
+select pg_temp.login('adminA');
+select throws_ok(format('select set_msr_config(%L, true, null, null, false)', pg_temp.t('svc-a')), '22023', null, 'a Feed club cannot switch sending on');
+select throws_ok(format('select msr_push_season(%L)', pg_temp.t('svc-a')), '22023', null, 'or send its season');
+select pg_temp.logout();
 
 -- ------------------------------------------------------------ invitations and new clubs
 select pg_temp.login('adminA');

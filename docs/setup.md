@@ -102,6 +102,8 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 1. Do section 4, then add the Portal's own mySailingResults key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_PORTAL`. It is used for every club.
 2. In the Portal, open **Data and keys** for the club, enter its mySailingResults club number and turn on sending. The queue is sent every 5 minutes.
 
+**Feed clubs:** a club whose events come by Feed, such as SMMC, sends them to mySailingResults from its own system. The Portal does not send them, and will not let sending be switched on.
+
 **Events already in mySailingResults:** the Portal adds every coming event it has no link for, so turn sending on only after linking the ones they already list. Their public list is `https://mysailingresults.com/api/events.php?club_id=<number>&period=upcoming&limit=200`. For each one, add a row to `msr_event_links` with their event number, `msr_status` `published` and `state` `synced`. The Portal then updates that event instead of adding another.
 
 **General (GEN)** has no mySailingResults class number yet, so its events are not sent. When they give one, add it to `msr_class_map` in a new migration, then choose to send the season again in **Data and keys**.
