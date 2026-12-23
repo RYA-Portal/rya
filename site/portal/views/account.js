@@ -37,9 +37,10 @@ const codeField = { name: "code", label: "6-digit code", required: true, autocom
 export async function secondStep() {
   const { totp } = await auth(db.auth.mfa.listFactors());
   return h("div", { class: "signin" }, h("h1", null, "Enter your code"),
+    h("p", null, "Open the authenticator app you used when you turned on two-step login, and find RYA Portal. The app shows the code. The Portal does not send it by email, text or notification."),
     form([totp.length > 1 && { name: "factorId", label: "Device", type: "select", required: true, options: totp.map((f) => [f.id, f.friendly_name || date(f.created_at)]) }, codeField], null,
       { label: "Continue", submit: (v) => auth(db.auth.mfa.challengeAndVerify({ factorId: v.factorId ?? totp[0].id, code: v.code })) }),
-    h("p", null, "Lost your phone? Ask another admin of your State or ARYA to contact the system admin, who can reset it after checking who you are."));
+    h("p", null, "Lost your phone, or no longer have the app? Ask another admin of your State or ARYA to contact the system admin, who can reset it after checking who you are."));
 }
 export const newPassword = (done) => h("div", { class: "signin" }, h("h1", null, "Choose a new password"),
   form([{ name: "password", label: "New password", type: "password", required: true, autocomplete: "new-password", hint: "At least 10 characters.", wide: true }], null, { label: "Save password", done: "Password saved", submit: async (v) => { await auth(db.auth.updateUser(v)); done(); } }));
@@ -50,7 +51,7 @@ async function twoStep() {
   const enrol = async (btn) => {
     for (const f of every.filter((x) => x.status === "unverified")) await auth(db.auth.mfa.unenroll({ factorId: f.id }));
     const f = await auth(db.auth.mfa.enroll({ factorType: "totp", issuer: "RYA Portal", friendlyName: `Device ${totp.length + 1}, ${new Date().toISOString().slice(0, 16)}` }));
-    btn.closest(".panel").replaceChildren(h("h2", null, "Scan this code"), h("img", { src: f.totp.qr_code, alt: "QR code for your authenticator app", width: "220", height: "220", class: "qr" }),
+    btn.closest(".panel").replaceChildren(h("h2", null, "Scan this code"), h("p", null, "Scan it with an authenticator app, such as Google Authenticator or Microsoft Authenticator. Keep the app: you need a code from it when you sign in, and this QR code is shown only once."), h("img", { src: f.totp.qr_code, alt: "QR code for your authenticator app", width: "220", height: "220", class: "qr" }),
       h("p", null, "Cannot scan it? Type this key into the app: ", h("code", null, f.totp.secret)),
       form([codeField], null, { label: "Turn on two-step login", done: "Two-step login is on", submit: async (v) => { await auth(db.auth.mfa.challengeAndVerify({ factorId: f.id, code: v.code })); } }));
   };

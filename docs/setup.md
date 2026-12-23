@@ -45,7 +45,7 @@ where u.email = 'YOUR-EMAIL' and o.type = 'national';
 
 Then turn on two-step login in **My account**. Every other role is given out in the Portal. Name a second system admin early.
 
-**Someone lost their phone:** check who they are, then delete their factor in Supabase under **Authentication > Users**.
+**Someone lost their phone:** check who they are, then delete their factor in Supabase under **Authentication > Users**. They sign in with their password, then set up two-step login again in **My account**. Their admin roles stay locked until they do. The Portal never sends the code: it comes only from the authenticator app that scanned the QR code.
 
 ## 4. Schedules
 
