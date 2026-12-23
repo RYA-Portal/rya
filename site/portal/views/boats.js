@@ -1,10 +1,10 @@
 // Boats for a club, a State and a class association. The database decides who sees and changes what: see 0900_boats.sql.
 import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers } from "../lib.js";
 
-const REG = { registered: ["Registered", "plain"], owner_not_approved: ["Owner not approved by the State", "b-provisional"], no_hull_number: ["No hull number", "b-provisional"], no_owner: ["No owner", "b-provisional"], sent_back: ["Sent back by the class", "b-postponed"], retired: ["Retired", "b-withdrawn"] };
+export const REG = { registered: ["Registered", "plain"], owner_not_approved: ["Owner not approved by the State", "b-provisional"], no_hull_number: ["No hull number", "b-provisional"], no_owner: ["No owner", "b-provisional"], sent_back: ["Sent back by the class", "b-postponed"], retired: ["Retired", "b-withdrawn"] };
 const OWNER = { waiting: "Waiting for the current owner's club or the class to agree", refused: "The current owner's club or the class refused the change", other: "Someone in another club", none: "None" };
-const HRN = { name: "hrn", label: "Hull registration number", max: 20, hint: "From the class association. Without it the boat is not registered." };
-const FACTS = [{ name: "model", label: "Design or model", max: 80 }, { name: "colour", label: "Hull colour", max: 60 }, { name: "name", label: "Boat name", max: 60 }];
+export const HRN = { name: "hrn", label: "Hull registration number", max: 20, hint: "From the class association. Without it the boat is not registered." };
+export const FACTS = [{ name: "model", label: "Design or model", max: 80 }, { name: "colour", label: "Hull colour", max: 60 }, { name: "name", label: "Boat name", max: 60 }];
 const act = (label, work, done, opt) => action(label, async () => { await work(); toast(done); refresh(); }, opt);
 
 /** New owners that wait for this club, State or class to answer. */

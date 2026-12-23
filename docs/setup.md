@@ -152,4 +152,11 @@ A club keeps its members in the Portal unless its own system sends them. To swit
 2. A club admin creates a key there with **Members** and **Boats** ticked, and **Read status** so the system hears the State's answer.
 3. The club's system sends to `POST /memberships`, then `POST /boats`, so that each boat finds its owner (see `docs/openapi.yaml`). The State approves in **Members**. Boats need no approval: one is registered when it has a hull number and its owner is approved.
 
+Members open **My sailing record** in the Portal once their State is open. They create their own account, and nobody has to invite them.
+
+- One adult with the account's confirmed email gets in at once. Anyone else picks their club and asks. The club answers in **Members**, under **People asking to see their record**. Tell clubs to make sure who is asking.
+- A parent sees a junior's record when their account's email is the parent or guardian's email on that record. This ends when the junior turns 18.
+- In a club that keeps its members in the Portal, a member's change applies straight away. The club opens the member, chooses **See what changed**, and can put the old details back.
+- In a Feed club, a change waits under **Changes members ask for** until the club has made it in its own system. The State answers there for the name or date of birth of someone it has confirmed.
+
 A class registrar checks hull numbers in **Boats**, once the class association is set up as an organisation and linked to its class (`classes.org_id`). Until then, a State registrar can settle a disputed owner.

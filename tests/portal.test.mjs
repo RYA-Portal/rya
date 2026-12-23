@@ -170,6 +170,37 @@ test("a club adds boats, the class registrar checks them, and a new owner waits"
   } finally { sql(`update public.feature_flags set enabled = false where key = 'members'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'IOM'`); }
 });
 
+test("members see and change their own record, and the club answers, matches and puts back", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) select 'club', x || ' ${run}', x || '-${run}', '${nsw}', 'active' from unnest(array['recone','recfeed']) x; insert into public.club_data_config (club_id, area, source) select id, a, 'feed' from public.orgs, unnest(array['memberships','boats']) a where slug = 'recfeed-${run}';
+    update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const one = id(`recone-${run}`), feed = id(`recfeed-${run}`), season = sql(`select id from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`);
+  const person = (given, club, email, more = {}) => sql(`with p as (insert into public.people (given_name, family_name, email, dob) values ('${given}', 'Rec${run}', '${email}', ${more.dob ?? "null"}) returning id), s as (insert into public.state_members (person_id, state_id, parent_club_id, guardian_name, guardian_email) select id, '${nsw}', '${club}', ${more.parent ? `'Pat', '${more.parent}'` : "null, null"} from p returning id) insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select id, '${nsw}', '${club}', '${season}', 'active' from s`);
+  person("Ann", one, mail("rann")); person("May", one, mail("pair")); person("Max", one, mail("pair")); person("Joe", one, mail("rann"), { dob: "current_date - interval '10 years'", parent: mail("rann") }); person("Fay", feed, mail("rfay"));
+  for (const n of ["rann", "pair", "rfay"]) await makeUser(mail(n)); await makeUser(mail("rsec"), `recone-${run}`, "membership_secretary"); await makeUser(mail("fsec"), `recfeed-${run}`, "membership_secretary");
+  try {
+    const box = (p) => p.locator("dialog").last(), rec = (p, n) => p.locator("section.panel", { has: p.getByRole("heading", { name: `${n} Rec${run}` }) });
+    const a = await open(mail("rann")); await a.getByRole("link", { name: "Open My sailing record" }).click(); await rec(a, "Ann").waitFor(); await rec(a, "Joe").getByText("You are the parent or guardian").waitFor();
+    await rec(a, "Ann").locator("[name=phone]").fill("0400 000 123"); await press(rec(a, "Ann"), "Save details"); await toast(a, "Saved");
+    await press(rec(a, "Joe"), "Add a boat"); await box(a).locator("[name=class]").selectOption("DF65"); await box(a).locator("[name=sail_no]").fill("42"); await press(box(a), "Add boat"); await toast(a, "Saved"); await rec(a, "Joe").getByText("No hull number").waitFor();
+    await rec(a, "Joe").locator("[name=mode]").selectOption("hidden"); await press(rec(a, "Joe"), "Save name choice"); await toast(a, "Saved"); assert.equal(sql(`select public_name_mode from public.people where given_name = 'Joe' and family_name = 'Rec${run}'`), "hidden");
+
+    const m = await open(mail("pair")); await go(m, "/record"); await m.getByRole("heading", { name: "Find your record" }).waitFor(); assert.equal(await m.getByText(`Rec${run}`).count(), 0, "a shared email opens nothing");
+    await m.locator("[name=p_club_id]").selectOption({ label: `recone ${run}` }); await m.locator("[name=p_name]").fill(`max rec${run}`); await press(m, "Ask the club"); await m.getByText("has your request").waitFor();
+
+    const s = await open(mail("rsec")); await s.getByRole("link", { name: /asking to see their record/ }).click(); const ask = s.locator("section", { hasText: "People asking" });
+    assert.equal(await ask.locator("select option:checked").innerText(), `Max Rec${run}`, "the name picks the member"); await press(ask, "Open their record"); await toast(s, "They can see their record");
+    await m.reload(); await rec(m, "Max").waitFor(); assert.equal(await rec(m, "May").count(), 0, "and only that one");
+    const row = s.locator("tr", { hasText: `Ann Rec${run}` }).first(); await press(row, "Change"); await press(box(s), "See what changed"); await box(s).getByText("0400 000 123").waitFor(); await box(s).getByText("The member", { exact: true }).waitFor();
+    await press(box(s), "Put back"); await press(box(s), "Put back"); await toast(s, "Old details are back"); assert.equal(sql(`select phone is null from public.state_members s join public.people p on p.id = s.person_id where p.given_name = 'Ann' and p.family_name = 'Rec${run}'`), "t");
+
+    const f = await open(mail("rfay")); await go(f, "/record"); await rec(f, "Fay").locator("[name=address]").fill("9 Lake Rd"); await press(rec(f, "Fay"), "Send to the club"); await toast(f, `Sent to recfeed ${run}`); await rec(f, "Fay").getByText("Waiting", { exact: true }).waitFor();
+    const c = await open(mail("fsec")); await go(c, `/org/${feed}/members`); const asked = c.locator("section", { hasText: "Changes members ask for" }); await asked.getByText("9 Lake Rd").waitFor(); await press(asked, "Refuse"); await box(c).locator("[name=note]").fill("Use the street number"); await press(box(c), "Tell the member"); await toast(c, "The member has been told");
+    await f.reload(); await rec(f, "Fay").getByText("Use the street number").waitFor(); assert.equal(sql(`select address is null from public.state_members s join public.people p on p.id = s.person_id where p.given_name = 'Fay' and p.family_name = 'Rec${run}'`), "t");
+    for (const p of [a, s, f]) { await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone"); }
+    if (process.env.SHOTS) { await a.screenshot({ path: `${process.env.SHOTS}/phone.png`, fullPage: true }); await a.setViewportSize({ width: 1280, height: 900 }); await a.screenshot({ path: `${process.env.SHOTS}/wide.png`, fullPage: true }); }
+  } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");
