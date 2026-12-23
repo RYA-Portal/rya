@@ -74,6 +74,9 @@ export function canCalendar(o) {
   return isNational("arya_admin", "arya_events");
 }
 
+/** Mirrors app.can_keep_members and app.member_states in the database. A system admin can look but not change. */
+export const keepsMembers = (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary") || has(o.state_id, "state_admin", "registrar") : o.type === "state" && has(o.id, "state_admin", "registrar"));
+
 // ------------------------------------------------------------ words
 export const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" });
 const D = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

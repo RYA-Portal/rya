@@ -145,3 +145,9 @@ where key = 'members' and scope_org_id = (select id from public.orgs where type 
 ```
 
 **Portal > System > Switches** shows which States are open.
+
+A club keeps its members in the Portal unless its own system sends them. To switch a club, once its State is open:
+
+1. A State admin opens the club's **Data and keys** and switches **Members** to Feed. The Portal stops accepting changes from the club.
+2. A club admin creates a key there with **Members** ticked, and **Read status** so the system hears the State's answer.
+3. The club's system sends to `POST /memberships` (see `docs/openapi.yaml`). The State approves in **Members**.

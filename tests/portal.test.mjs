@@ -106,6 +106,42 @@ test("a State admin needs two-step login, then approves clubs, dates and a sched
   await p.fill("[name=code]", code(secret)); await press(p, "Continue"); await p.getByRole("heading", { name: "Home", exact: true }).waitFor();
 });
 
+test("a club adds members, and the State approves, sends back and merges them", async () => {
+  sql(`update public.feature_flags set enabled = false where key = 'members'; insert into public.orgs (type, name, slug, state_id, status) select 'club', x || ' ${run}', x || '-${run}', '${nsw}', 'active' from unnest(array['memone','memtwo']) x`);
+  const one = id(`memone-${run}`), two = id(`memtwo-${run}`), who = (n) => `${n}${run}`;
+  await makeUser(mail("sec"), `memone-${run}`, "membership_secretary"); await makeUser(mail("sec2"), `memtwo-${run}`, "membership_secretary"); await makeUser(mail("reg"), "nsw", "registrar");
+  try {
+    const c = await open(mail("sec")), box = c.locator("dialog").last(), row = (p, n) => p.locator("#main section, #main").first().locator("tr", { hasText: who(n) }).first();
+    await go(c, `/org/${one}/members`); await c.getByText("not open in this State yet").waitFor(); assert.equal(await c.getByRole("button", { name: "Add a member" }).count(), 0);
+    sql(`update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+    const add = async (p, given, family, more = {}) => { await press(p, "Add a member"); const d = p.locator("dialog").last(); for (const [k, v] of Object.entries({ given_name: given, family_name: who(family), ...more })) await d.locator(`[name=${k}]`).fill(v); await press(d, "Add member"); };
+    await c.reload(); await add(c, "Ann", "Adult", { dob: "1970-02-03", email: mail("ann"), phone: "0400 000 000" }); await toast(c, "Added"); await row(c, "Adult").getByText("Waiting for the State").waitFor();
+    await add(c, "Joe", "Junior", { dob: "2015-02-03" }); await row(c, "Junior").getByText("parent or guardian").waitFor();
+    await add(c, "Ann", "Adult", { dob: "1970-02-03" }); await box.getByText("name and date of birth", { exact: false }).waitFor(); await press(box, "Someone else"); await c.getByText("0 approved, 3 waiting").waitFor();
+
+    const s = await open(mail("reg")); await twoStep(s); await go(s, "/"); await s.getByRole("link", { name: /to approve in/ }).click(); await s.getByRole("heading", { name: "Waiting for approval" }).waitFor();
+    const ask = s.locator("dialog").last(), mine = (n) => s.locator("section", { hasText: "Waiting for approval" }).locator("tr", { hasText: who(n) });
+    const twin = s.locator("section", { hasText: "Possible duplicates" }).locator("tr", { hasText: who("Adult") }); await press(twin, "Merge"); await press(ask, "Merge"); await toast(s, "Merged"); await twin.waitFor({ state: "detached" });
+    assert.equal(sql(`select count(*) from public.people where family_name = '${who("Adult")}'`), "1");
+    await press(mine("Adult"), "Change"); await ask.locator("[name=arya_no]").fill(`T${run}`); await press(ask, "Save"); await toast(s, "Saved"); await mine("Adult").getByText(`T${run}`, { exact: true }).or(mine("Adult").getByText(`T${run}`.toUpperCase())).first().waitFor();
+    await mine("Adult").getByRole("checkbox").check(); await mine("Junior").getByRole("checkbox").check(); await press(s, "Approve chosen");
+    await s.getByText("A junior needs a parent or guardian's name and email").waitFor(); await press(ask, "Close"); await mine("Junior").getByRole("checkbox").check();
+    await press(s, "Send back chosen"); await ask.locator("[name=note]").fill("Add a parent or guardian"); await press(ask, "Send back"); await toast(s, "1 sent back");
+
+    await go(c, "/"); await c.getByRole("link", { name: /sent back by the State/ }).click(); await row(c, "Junior").getByText("Add a parent or guardian").waitFor();
+    await press(row(c, "Junior"), "Change"); await box.locator("[name=guardian_name]").fill("Pat Parent"); await box.locator("[name=guardian_email]").fill(mail("pat")); await press(box, "Save"); await toast(c, "Saved"); await c.getByText("1 approved, 1 waiting").waitFor();
+    await press(row(c, "Adult"), "Change"); assert.equal(await box.locator("[name=family_name]").isDisabled(), true, "the State has confirmed who this is"); assert.equal(await box.locator("[name=phone]").isDisabled(), false); await press(box, "Close");
+    await press(row(c, "Junior"), "Change"); await press(box, "End membership"); await press(box, "End membership"); await toast(c, "Membership ended"); await row(c, "Junior").getByText("Ended").waitFor();
+
+    // A second club links the same person by ARYA number, and sees no details until the State approves.
+    const d = await open(mail("sec2")); await go(d, `/org/${two}/members`); await add(d, "Ann", "Adult", { arya_no: `t${run}` }); await row(d, "Adult").getByText(`Parent club: memone ${run}`).waitFor();
+    await press(row(d, "Adult"), "Change"); await d.getByText("You see them once the State approves").waitFor(); assert.equal(await d.locator("dialog [name=phone]").inputValue(), ""); await press(d.locator("dialog").last(), "Close");
+    await go(d, `/org/${one}/members`); await d.getByRole("heading", { name: "Not available" }).waitFor();
+    sql(`insert into public.club_data_config (club_id, area, source) values ('${two}', 'memberships', 'feed')`); await go(d, `/org/${two}/members`); await d.getByText("own system sends its members").waitFor(); assert.equal(await d.getByRole("button", { name: "Add a member" }).count(), 0);
+    for (const p of [c, s]) { await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone"); }
+  } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");
