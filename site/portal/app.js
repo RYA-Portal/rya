@@ -129,6 +129,7 @@ else {
     const key = `${session?.user?.id}:${session?.access_token && JSON.parse(atob(session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal}`;
     if (type === "PASSWORD_RECOVERY") state.recovering = true;
     else if (key === last) return;
+    if (type === "SIGNED_OUT") for (const k of Object.keys(localStorage)) if (k.startsWith("raceday:day:")) localStorage.removeItem(k);   // it holds names. Races that are not sent yet stay
     last = key; setTimeout(start, 0, type === "PASSWORD_RECOVERY");
   });
 }

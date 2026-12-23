@@ -1,9 +1,10 @@
 // The first screen: what needs a decision, then where the person can go.
-import { db, state, h, run, rpc, all, live, org, panel, none, isSystem, canEdit, has, keepsMembers } from "../lib.js";
+import { db, state, h, run, rpc, all, live, org, panel, none, isSystem, canEdit, has, keepsMembers, today } from "../lib.js";
 
 export async function home() {
   const renew = state.membersOpen ? (await rpc("my_renewals")).map((r) => h("li", null, h("a", { href: "#/join" }, `Renew at ${r.club} for ${r.season}`))) : [];
-  if (!state.roles.length) return [h("h1", null, "Welcome"), h("p", null, state.membersOpen ? "Members see and change their own details, boats and privacy choices in My sailing record." : "You are signed in, and you have no role yet."), h("ul", { class: "todo" }, renew,
+  const racing = (await rpc("race_days")).filter((d) => d.start_date <= today() && d.end_date >= today()).map((d) => h("li", null, h("a", { href: `raceday/#/${d.id}` }, `Race day: ${d.name}`)));
+  if (!state.roles.length) return [h("h1", null, "Welcome"), h("p", null, state.membersOpen ? "Members see and change their own details, boats and privacy choices in My sailing record." : "You are signed in, and you have no role yet."), h("ul", { class: "todo" }, racing, renew,
     state.membersOpen && h("li", null, h("a", { href: "#/record" }, "Open My sailing record")),
     state.membersOpen && h("li", null, h("a", { href: "#/join" }, "Join a club, renew, or see your application")),
     h("li", null, h("a", { href: "#/account" }, "Ask for access to your club, or register a new one")), h("li", null, h("a", { href: "#/support" }, "Raise a support ticket")))];
@@ -16,7 +17,7 @@ export async function home() {
     mine.some(keepsMembers) ? Promise.all([run(db.from("change_requests").select("org_id").eq("status", "waiting")), run(db.from("record_requests").select("club_id").eq("status", "waiting"))]) : [[], []],
     Promise.all(mine.filter((o) => o.type === "club" && canEdit(o)).slice(0, 10).map(async (o) => ({ o, n: (await run(db.from("user_roles").select("id").eq("org_id", o.id).eq("role", "club_admin").is("ends_at", null))).length }))),
     mine.some((o) => o.type === "club") ? rpc("application_counts") : [], run(db.from("nors").select("status,events(state_id,org_id,tier)").in("status", ["submitted", "returned"])), run(db.from("result_sets").select("status,comment,events(state_id,org_id,tier)").or("status.eq.submitted,comment.not.is.null").in("status", ["submitted", "provisional", "draft"]))]);
-  const todo = [...renew], add = (n, one, many, href) => n && todo.push(h("li", null, h("a", { href }, `${n} ${n === 1 ? one : many}`)));
+  const todo = [...racing, ...renew], add = (n, one, many, href) => n && todo.push(h("li", null, h("a", { href }, `${n} ${n === 1 ? one : many}`)));
   for (const o of mine) {
     if (o.type === "state") { add(apps.filter((a) => a.to_org_id === o.id && has(o.id, "state_admin")).length, `new club to approve in ${o.name}`, `new clubs to approve in ${o.name}`, `#/org/${o.id}/approvals`);
       add(moves.filter((m) => m.events?.state_id === o.id && m.events.tier !== "national" && has(o.id, "state_admin", "regatta_officer")).length, `new event date to decide in ${o.name}`, `new event dates to decide in ${o.name}`, `#/org/${o.id}/approvals`); }

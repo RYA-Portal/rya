@@ -258,6 +258,7 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 ```
 
 - A club's race officers, results officers and admins enter results in **Results**, or read them from a CSV or a race day file. A club day is published when they finish it.
+- On the day they can record races at the lake with **Race day**, on a phone, with or without a signal. **Practice** on that page saves nothing.
 - The State sees what is waiting in **Approvals**. Results are never approved without someone looking.
 - Series, formats and handicap start times are on the same screen. Four standard formats come with the Portal.
 - The public pages change with the next hourly site build.

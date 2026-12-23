@@ -11,6 +11,7 @@ export const runsResults = (o) => isSystem() || (o.type === "national" ? isNatio
 export const seesResults = (o) => runsResults(o) || (o.type === "state" && has(o.id, "results_approver"));
 export const decidesResults = (e) => e.tier !== "club" && (isSystem() || (e.tier === "national" ? isNational("arya_admin", "arya_events") : has(e.state_id, "state_admin", "results_approver")));
 const btn = (label, onclick, kind = "") => h("button", { type: "button", class: `btn ${kind}`, onclick }, label);
+const daysFrom = (d) => (Date.parse(d) - Date.parse(today())) / 864e5;
 const num = (n) => (n == null ? "" : String(Number(n)));
 
 // ------------------------------------------------------------ the list
@@ -37,6 +38,7 @@ async function sheet(o, id) {
   const top = [h("h1", null, "Results", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
     !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
     all.source !== "portal" && h("p", { class: "notice" }, all.source === "msr" ? "This club's results are read from mySailingResults. Change them there. A change can take an hour to reach us." : "This club's results come from its own system. Change them there."),
+    write && daysFrom(e.end_date) >= -3 && daysFrom(e.start_date) <= 8 && h("p", { class: "actions" }, h("a", { class: "btn", href: `raceday/#/${id}` }, "Race day"), h("small", null, "Record races at the lake, on a phone.")),
     (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so."))];
   if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here)];
   if (!show) return [...top, h("p", { class: "empty" }, "No results yet.")];

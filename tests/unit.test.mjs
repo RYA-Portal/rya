@@ -5,6 +5,7 @@ import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -81,6 +82,24 @@ test("nor: a club's season says when it races and lists every race day once", ()
   assert.match(seasonDoc({ ...f, patterns: [] }, {}).sections.find((s) => s.title === "Racing").clauses[0][1], /^3 race sessions from 1 July 2026/);
 });
 
+const HANDICAP = { positions: ["1", "2", "3", "4", "n", "L-3", "L-2", "L-1", "L"], brackets: { "<4": [0, 0, 0, 0, 0, 0, 0, 0, 0], "<7": [10, 5, 0, 0, 0, 0, 0, -5, -10], "<13": [15, 10, 5, 0, 0, 0, -5, -10, -15], "13+": [20, 15, 10, 5, 0, -5, -10, -15, -20] } };
+test("race day: start times, the same as the database works out", () => {
+  const steps = (n) => Array.from({ length: n }, (_, i) => offsetStep(HANDICAP, i + 1, n)).join(" ");
+  // The same numbers as app.offset_step gives, in supabase/tests/database/18_race_day.test.sql.
+  assert.equal(steps(3), "0 0 0"); assert.equal(steps(4), "10 5 -5 -10"); assert.equal(steps(6), "10 5 0 0 -5 -10"); assert.equal(steps(8), "15 10 5 0 0 -5 -10 -15"); assert.equal(steps(14), "20 15 10 5 0 0 0 0 0 0 -5 -10 -15 -20");
+  assert.equal(offsetStep(null, 1, 5), 0); assert.equal(clock(45), "45 s"); assert.equal(clock(60), "1 min"); assert.equal(clock(75), "1 min 15 s");
+});
+test("race day: races that wait for a signal are on top of the saved ones", () => {
+  const format = { min_boats: 4, specs: [{ type: "scratch", count: 1 }, { type: "handicap", count: 5, config: HANDICAP }] }, boats = ["a", "b", "c", "d"], places = (order) => order.map((entry, i) => ({ entry, place: i + 1 }));
+  const day = { recalc: "per_race", set: { format }, entries: boats.map((id, i) => ({ id, sail_no: String(i + 1), fleet: "", offset: i === 0 ? 5 : 0 })), races: [{ no: 1, fleet: "", type: "scratch", status: "sailed", version: 1, results: places(boats) }] };
+  assert.equal(specOf(format, 1).type, "scratch"); assert.equal(specOf(format, 3).type, "handicap"); assert.equal(specOf(format, 40).type, "handicap");
+  const wait = (races) => starts(day, races, "", 9).map((x) => `${x.entry.id} ${x.seconds}`).join(", ");
+  assert.equal(wait(day.races), "b 0, c 0, d 0, a 5", "a scratch race changes no start");
+  const more = overlay(day, [{ no: 2, fleet: "", version: 0, body: { results: places(["b", "a", "c", "d"]) } }]);
+  assert.deepEqual(more.map((r) => [r.no, r.type, !!r.waiting]), [[1, "scratch", false], [2, "handicap", true]]); assert.equal(wait(more), "d 0, c 5, a 20, b 20");
+  assert.equal(starts(day, more, "", 9, { c: 30 }).at(-1).entry.id, "c", "the race officer's change is on top");
+  assert.deepEqual(overlay(day, [{ no: 1, fleet: "", version: 0, body: { insert: true, results: [] } }]).map((r) => [r.no, !!r.waiting]), [[1, true], [2, false]], "a race in between moves the others");
+});
 test("results file: a race day file from a club's own system", () => {
   const f = { eventID: "61D3198E", regattaDate: "28/11/2026", regattaName: "General Handicap", formatId: "FMT-1", entries: [["2", "428"], ["9", "86"], ["82", "813"], ["7", "429"]].map(([boatId, sailNo]) => ({ boatId, sailNo, member: `Helm ${sailNo}`, className: "DF65" })), raceReport: "Light wind",
     races: [{ raceNumber: 1, raceRO: "", positions: ["9", "2", "82"], dnf: ["7"], dns: [] }, { raceNumber: 2, raceRO: "2", positions: ["7", "9"], dsq: ["9"], dns: ["82"] }, { raceNumber: 3, abandoned: true, positions: [] }] };
