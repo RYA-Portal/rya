@@ -199,6 +199,18 @@ select is(pg_temp.live(), 'Bo Able ' || pg_temp.get('Able','Bo','status') || ', 
 select is((undo_import(pg_temp.last('memberships')) ->> 'back')::int, cardinality(pg_temp.ids(pg_temp.v('part'))), 'undo gives them back');
 select is(to_jsonb(pg_temp.live()), pg_temp.v('live'), 'with the status they had, so the State does not approve them again');
 select pg_temp.logout();
+-- Someone who joined online is not ended or removed by a file.
+select pg_temp.login('secA');
+select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Lou","family_name":"Lake"}]', true)), 'created', 'a member comes in by file');
+insert into kv values ('lou', to_jsonb(pg_temp.last('memberships')));
+select pg_temp.logout();
+with t as (insert into membership_tiers (club_id, season_id, name) values (pg_temp.t('list-a'), pg_temp.t('season'), 'Full') returning id),
+  a as (insert into applications (club_id, state_id, season_id, tier_id, email, status) select pg_temp.t('list-a'), pg_temp.t('nsw'), pg_temp.t('season'), id, 'lou@test.example', 'state_review' from t returning id)
+insert into application_people (application_id, position, given_name, membership_id) select a.id, 1, 'Lou', (select id from memberships where import_id = (pg_temp.v('lou') #>> '{}')::bigint) from a;
+select pg_temp.login('secA');
+select is(pg_temp.absent(pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"}]')) like '%Lou Lake%', false, 'an online applicant who waits for the State is not offered for ending');
+select is(undo_import((pg_temp.v('lou') #>> '{}')::bigint), '{"back":0,"kept":1,"removed":0}', 'and undo leaves a membership that someone has since paid for online');
+select pg_temp.logout();
 update sync_log set at = now() - interval '8 days', undone_at = null where id = (pg_temp.v('b1') #>> '{}')::bigint;
 select pg_temp.login('secA');
 select is(pg_temp.try(format('select undo_import(%s)', pg_temp.v('b1'))), '22023', 'not after 7 days');

@@ -4,7 +4,8 @@
 -- The memberships an upload ended, with the status each had: [{"id", "status"}].
 alter table public.sync_log add column ended jsonb not null default '[]';
 
--- As before, and those not in the file now come with their membership's id.
+-- As before, and those not in the file now come with their membership's id. Someone who joined online and waits for the State is not
+-- among them: they are too new for the club's file, and ending them would tell them that they are declined.
 create or replace function app.import_members(p_club uuid, p_season uuid, p_rows jsonb, p_import bigint) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -107,6 +108,7 @@ begin
   return jsonb_build_object('rows', v_out, 'absent', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', q.given_name || ' ' || q.family_name) order by q.family_name, q.given_name)
     from public.memberships x join public.state_members s on s.id = x.state_member_id join public.people q on q.id = s.person_id
     where x.club_id = p_club and x.season_id = p_season and x.status <> 'lapsed' and s.id <> all (v_seen)
+      and not exists (select 1 from public.application_people a join public.applications y on y.id = a.application_id where a.membership_id = x.id and y.status = 'state_review')
       and not exists (select 1 from jsonb_array_elements(v_out) o, jsonb_array_elements(o -> 'matches') t where (t ->> 'person_id')::uuid = q.id)), '[]'));
 end $$;
 
@@ -182,7 +184,8 @@ begin
   for m in select x.*, s.person_id, s.created_at as sm_made, p.created_at as p_made, p.auth_user_id from public.memberships x join public.state_members s on s.id = x.state_member_id join public.people p on p.id = s.person_id
            where l.area = 'memberships' and x.import_id = l.id for update of x loop
     begin
-      if m.status = 'active' or exists (select 1 from public.approvals where entity_id = m.id and process_code = 'MEMBER_REG' and decision = 'approved') then raise exception 'approved' using errcode = 'RYA01'; end if;
+      if m.status = 'active' or exists (select 1 from public.approvals where entity_id = m.id and process_code = 'MEMBER_REG' and decision = 'approved')
+        or exists (select 1 from public.application_people where membership_id = m.id) then raise exception 'approved or joined online' using errcode = 'RYA01'; end if;
       delete from public.memberships where id = m.id;
       if m.sm_made = l.at and not exists (select 1 from public.memberships where state_member_id = m.state_member_id) then
         if m.auth_user_id is not null then raise exception 'in use' using errcode = 'RYA01'; end if;

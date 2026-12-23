@@ -1,7 +1,7 @@
 // Reads the public views, either live or from the saved preview copy. The build never uses a private key.
 import { readFile } from "node:fs/promises";
-const VIEWS = { states: "states_public", classes: "classes_public", clubs: "clubs_public", venues: "venues_public", officials: "officials_public", events: "calendar_public", keyDates: "key_dates_public", sites: "club_sites_public", help: "help_public", privacy: "privacy_public" };
-const ORDER = { events: "start_date,start_time.nullsfirst,name,id", clubs: "name,id", officials: "sort,person_name", help: "sort,slug", keyDates: "start_date,label", venues: "name,id", states: "name", classes: "code", sites: "club_id", privacy: "org_slug" };
+const VIEWS = { states: "states_public", classes: "classes_public", clubs: "clubs_public", venues: "venues_public", officials: "officials_public", events: "calendar_public", keyDates: "key_dates_public", sites: "club_sites_public", help: "help_public", privacy: "privacy_public", join: "join_public" };
+const ORDER = { events: "start_date,start_time.nullsfirst,name,id", clubs: "name,id", officials: "sort,person_name", help: "sort,slug", keyDates: "start_date,label", venues: "name,id", states: "name", classes: "code", sites: "club_id", privacy: "org_slug", join: "club_id,start_date,sort,name" };
 
 export async function fetchAll(base, key) {
   const out = { source: "live", asOf: new Date().toISOString() };

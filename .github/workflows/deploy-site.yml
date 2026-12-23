@@ -4,7 +4,7 @@ name: Publish site
 on:
   push: { branches: [main] }
   workflow_dispatch:
-  # GitHub starts scheduled runs late and skips many of them, so ask three times an hour to get about one.
+  # The database starts this every hour (docs/setup.md section 4). GitHub skips most of these timed runs, so they are only a backup.
   schedule: [{ cron: "13,33,53 * * * *" }]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }

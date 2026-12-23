@@ -29,7 +29,7 @@ The hosted project is in **Sydney (ap-southeast-2)** on the Free plan. Move to P
    - **Multi-factor**: turn on authenticator app (TOTP).
    - **SMTP**: Supabase's own email only reaches members of your Supabase team. Connect Resend here before inviting anyone else (section 5).
 5. Add two repository variables, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, from **Project settings > API keys**. Use the anon or publishable key. The build refuses a secret key.
-6. Run **Publish site** again. From now on it also runs about once an hour. GitHub can start a timed run late or skip it, so run it by hand when a change must show at once.
+6. Run **Publish site** again. GitHub skips most timed runs, so section 4 has the database start one every hour. Run it by hand when a change must show at once.
 
 Supabase's security report lists the ten `_public` views and the functions that signed-in people can call. Both are on purpose: the views are the only thing visitors can read, and each function checks the caller's role itself.
 
@@ -72,6 +72,26 @@ Email and mySailingResults are sent by Edge Functions that the database calls. D
 To add secrets from a terminal instead, run `npx supabase login` and `npx supabase link --project-ref <project-ref>` once, then `npx supabase secrets set NAME=value`.
 
 The migrations add the schedules. They do nothing until both values are there.
+
+### Hourly site build
+
+The database asks GitHub to run **Publish site** at 12 minutes past each hour. It needs a token that can do only that.
+
+1. In GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and generate one. Choose the repository's owner as the resource owner, **Only select repositories** with this repository, and the repository permission **Actions: Read and write**. Note the date it expires.
+2. Run this in the Supabase **SQL editor**, with your own values. Never put the token in chat or in this repository.
+
+   ```sql
+   select vault.create_secret('https://api.github.com/repos/<owner>/rya/actions/workflows/deploy-site.yml/dispatches', 'site_build_url');
+   select vault.create_secret('<token>', 'site_build_token');
+   ```
+
+To replace the token before it expires:
+
+```sql
+select vault.update_secret((select id from vault.secrets where name = 'site_build_token'), '<new token>');
+```
+
+If GitHub refuses the token, the fault `SITE_BUILD_REFUSED` appears in the Portal under **ARYA > System > Faults**.
 
 ## 5. Email
 
@@ -170,3 +190,28 @@ Members open **My sailing record** in the Portal once their State is open. They 
 - In a Feed club, a change waits under **Changes members ask for** until the club has made it in its own system. The State answers there for the name or date of birth of someone it has confirmed.
 
 A class registrar checks hull numbers in **Boats**, once the class association is set up as an organisation and linked to its class (`classes.org_id`). Until then, a State registrar can settle a disputed owner.
+
+## 9. Joining a club online
+
+For clubs that keep their members in the Portal. A club whose own system sends its members keeps its own form. It works only while the State's member records are open (section 8) and the State has a published privacy policy.
+
+1. A State admin opens **Fees and joining** and enters the State's fee for each kind of membership, with ARYA's part of it. Enter 0 where there is no fee. A club cannot offer a kind of membership until its State fee is there. A lower price for part of the season is optional.
+2. On the same screen the State can change the dates: when renewals and applications open (1 June), the last day to renew (31 July), and the days to pay after a club approves (30). Later seasons follow the dates of the season before.
+3. A club admin opens **Fees and joining** at the club, adds its memberships and prices, enters the bank account for EFT, chooses who approves, and presses **Open the form**. The club's page then shows those prices and links to the form.
+
+What happens to an application:
+
+| Step | Who | Where |
+|---|---|---|
+| Apply, change or withdraw | Applicant, signed in | **Join a club** |
+| Ask, decline or approve, and say whether the person is already recorded | Club admin, membership secretary, or whoever the club chose | **Applications** |
+| Pay by EFT with the reference | Applicant | Bank |
+| Mark the payment | Club admin, membership secretary or treasurer | **Applications** |
+| Approve the membership | State registrar | **Members** |
+
+- Nobody becomes a member record before the payment is marked. Unpaid applications get two reminders and then end.
+- The State's fee is charged once a season for each person, whichever club they joined first.
+- Only a club admin or treasurer can change the bank account, and both get an email when it changes.
+- **Fees and joining** shows what each club owes the State, and ARYA's part. It covers memberships approved after the State entered its fee, also those from a club's own system.
+- Drafts are deleted after 30 days, and finished applications after 7 years.
+

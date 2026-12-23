@@ -174,5 +174,19 @@ select is((select count(*)::int from client_errors where source like '%?%'), 0, 
 -- ------------------------------------------------------------ schedules
 select lives_ok('select app.run_senders(''email''), app.run_senders(''msr'')', 'with no address in Vault the schedules do nothing');
 select is((select count(*)::int from cron.job where jobname in ('rya-email','rya-msr-push','rya-late-tickets') and active), 3, 'the three schedules are on');
+select is((select schedule from cron.job where jobname = 'rya-site-build' and active), '12 * * * *', 'the site build is started every hour');
+select app.run_site_build();
+select is((select count(*)::int from app.site_build), 0, 'with no token in Vault no site build is asked for');
+select vault.create_secret('https://build.example/dispatches', 'site_build_url'), vault.create_secret('test-token', 'site_build_token');
+select app.run_site_build();
+select is((select q.url || '|' || convert_from(q.body, 'utf8') || '|' || (q.headers->>'authorization') from net.http_request_queue q join app.site_build b on b.request_id = q.id),
+  'https://build.example/dispatches|{"ref": "main"}|Bearer test-token', 'with a token it asks GitHub to build main');
+insert into net._http_response (id, status_code, timed_out) select request_id, 200, false from app.site_build;
+select app.run_site_build();
+select is((select count(*)::int from fault_log where code = 'SITE_BUILD_REFUSED'), 0, 'a build that started is not a fault');
+insert into net._http_response (id, status_code, timed_out) select request_id, 401, false from app.site_build;
+select app.run_site_build();
+select is((select source || '|' || (context->>'status') || '|' || (context::text || message like '%test-token%') from fault_log where code = 'SITE_BUILD_REFUSED'), 'build|401|false', 'a refusal is logged as a fault, without the token');
+select is(has_table_privilege('authenticated', 'app.site_build', 'select') or has_function_privilege('authenticated', 'app.run_site_build()', 'execute'), false, 'people cannot see or start it');
 select * from finish();
 rollback;

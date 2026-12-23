@@ -80,7 +80,7 @@ export async function clubData(o) {
 
 // ------------------------------------------------------------ website
 export async function website(o) {
-  const [site] = await run(db.from("club_site").select("*").eq("club_id", o.id)), v = site ?? { mode: "listing", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", tiers: [] };
+  const [[site], [joining]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id))]), v = site ?? { mode: "listing", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", tiers: [] };
   const url = `${location.origin}${base}/${state.orgs.find((s) => s.id === o.state_id)?.slug}/c/${o.slug}/`;
   const { published, published_at, updated_at, club_id, ...draft } = site ?? {};
   const same = site && published && JSON.stringify(sorted(draft)) === JSON.stringify(sorted(published));
@@ -93,7 +93,7 @@ export async function website(o) {
     { name: "logo_url", label: "Logo address", hint: "A web address that starts with https://." }, { name: "hero_url", label: "Main photo address", hint: "A web address that starts with https://. Only use photos you have permission to show." },
     { name: "home_layout", label: "Home page layout", type: "select", required: true, options: [["a", "Large banner, then events, then membership"], ["b", "Short banner, with events and membership side by side"]], wide: true },
     { name: "about_md", label: "About the club", type: "textarea", rows: 8, max: 20000, wide: true, hint: "Start a line with ## for a heading, or - for a list." },
-    { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], v,
+    { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, joining?.is_open && h("p", { class: "notice" }, "You take applications online, so your page shows the memberships and prices in ", h("a", { href: `#/org/${o.id}/fees` }, "Fees and joining"), ". The list and the join form address below are not used."), tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], v,
   { label: "Save draft", submit: async (x) => { const row = { ...x, tiers: tiers.read(), club_id: o.id }; await save(site ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); toast("Draft saved. Publish when you are ready."); refresh(); },
     change: (x) => { preview.style.setProperty("--brand", x.brand_colour); preview.style.background = x.brand_colour; preview.style.color = readable(x.brand_colour); preview.replaceChildren(h("strong", null, x.headline || o.name), h("span", { style: `background:${x.accent_colour};color:${readable(x.accent_colour)}` }, "Button")); } });
   return [title(o, "Website"), h("p", null, !site ? "Fill this in, save it, then publish." : same ? `Published ${when(published_at)}. ` : published ? `You have changes that are not published yet. Last published ${when(published_at)}. ` : "Saved as a draft. Nothing is public yet. ", published && h("a", { href: url }, "See the live site")),

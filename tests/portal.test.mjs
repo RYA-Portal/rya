@@ -241,6 +241,55 @@ test("a club uploads, undoes and downloads its lists, and the State downloads th
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 
+test("someone joins a club online: fees, application, approval, payment and the State", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'joinone ${run}', 'joinone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}';
+    insert into public.privacy_policies (org_id, version, body_md, status, effective_from) values ('${nsw}', 'join-${run}', 'Policy', 'published', current_date); delete from public.state_fees where org_id = '${nsw}'; delete from public.membership_dates where org_id = '${nsw}'`);
+  const one = id(`joinone-${run}`); await makeUser(mail("jadm"), `joinone-${run}`, "club_admin"); await makeUser(mail("jtre"), `joinone-${run}`, "treasurer"); await makeUser(mail("jst"), "nsw", "state_admin"); await makeUser(mail("jann")); await makeUser(mail("jfam"));
+  const box = (p) => p.locator("dialog").last(), section = (p, n) => p.locator("section.panel", { has: p.getByRole("heading", { name: n, exact: true }) }), fill = async (at, v) => { for (const [k, x] of Object.entries(v)) await at.locator(`[name=${k}]`).fill(x); };
+  try {
+    const s = await open(mail("jst")); await twoStep(s); await go(s, `/org/${nsw}/fees`);
+    for (const [type, amount, arya] of [["senior", "60", "35"], ["family", "50", "35"]]) { await press(s, "Add a fee"); await box(s).locator("[name=type]").selectOption(type); await fill(box(s), { amount, arya_amount: arya }); await press(box(s), "Save"); await s.locator("dialog").waitFor({ state: "detached" }); await s.locator("td", { hasText: `$${amount}` }).first().waitFor(); }
+
+    const day = section(s, "Dates for 2026-27"); assert.equal(await day.locator("[name=lapses_on]").inputValue(), "2026-07-31"); await fill(day, { lapses_on: "2026-08-31", pay_days: "21" }); await press(day, "Save dates"); await toast(s, "Dates saved"); await day.getByText("These dates are set for this season").waitFor();
+
+    const c = await open(mail("jadm")); await go(c, `/org/${one}/fees`);
+    for (const [name, type, club_fee, joining_fee] of [["Full", "senior", "85.50", "20"], ["Family", "family", "120", "0"]]) { await press(c, "Add a membership"); await box(c).locator("[name=type]").selectOption(type); await fill(box(c), { name, club_fee, joining_fee }); await press(box(c), "Save"); await c.locator("dialog").waitFor({ state: "detached" }); await c.getByRole("cell", { name: new RegExp(`^${name}`) }).first().waitFor(); }
+    await c.getByText("$165.50").waitFor(); await press(c, "Open the form"); await c.getByText("Enter the bank account").waitFor();
+    await fill(c, { eft_name: "Join One", eft_bsb: "123 456", eft_account: "12345678" }); await press(c, "Save bank account"); await toast(c, "Saved"); await c.getByRole("cell", { name: "Full Senior" }).waitFor(); await press(c, "Open the form"); await toast(c, "The form is open"); await c.getByText("Taking applications", { exact: true }).waitFor();
+
+    // A visitor comes from the club's page, signs in, and lands on the form.
+    const a = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); a.setDefaultTimeout(8000); a.on("pageerror", (e) => faults.push(`applicant: ${e.message}`));
+    await a.goto(`${PORTAL}#/join/${one}`); await a.getByText("To join a club, first create an account").waitFor(); await press(a, "I have an account"); await fill(a, { email: mail("jann"), password: PASSWORD }); await press(a, "Sign in");
+    await a.getByRole("heading", { name: `Join joinone ${run}` }).waitFor(); await a.getByRole("heading", { name: "Total $165.50" }).waitFor(); assert.equal(await a.locator("[name=guardian_name]").isVisible(), false); assert.equal(await a.getByRole("button", { name: "Add a family member" }).isVisible(), false);
+    await fill(a, { given_name: "Ann" }); await press(a, "Save and finish later"); await toast(a, "Draft saved"); await a.getByRole("link", { name: "Continue" }).click();
+    await a.getByRole("heading", { name: "Who is joining" }).waitFor(); assert.equal(await a.locator("[name=given_name]").inputValue(), "Ann"); await fill(a, { family_name: `Join${run}`, dob: "1980-02-03", phone: "0400 000 000", address: "1 Lake Rd" });
+    for (const n of ["policy", "club_rules", "member_protection"]) await a.locator(`[name=${n}]`).check(); await press(a, "Send application"); await a.getByText("With the club", { exact: true }).waitFor(); assert.equal(await a.getByText("BSB").count(), 0, "no bank account before the club says yes");
+
+    // A parent applies for a family, and the children need no email.
+    const f = await open(mail("jfam")); await go(f, `/join/${one}`); await f.locator("[name=tier_id]").selectOption({ index: 1 }); await fill(f, { given_name: "Fi", family_name: `Fam${run}`, dob: "1982-02-03", phone: "0400 000 001", address: "2 Lake Rd" });
+    await press(f, "Add a family member"); const kid = section(f, "Person 2"); assert.equal(await kid.locator("[name=family_name]").inputValue(), `Fam${run}`); await fill(kid, { given_name: "Lil", dob: "2016-02-03" }); await f.getByRole("heading", { name: "Total $220" }).waitFor(); await kid.locator("[name=email]").waitFor({ state: "hidden" });
+    if (process.env.SHOTS) await f.screenshot({ path: `${process.env.SHOTS}/join-form.png`, fullPage: true });
+    for (const n of ["policy", "club_rules", "member_protection"]) await f.locator(`[name=${n}]`).check(); await press(f, "Send application"); await f.getByText("With the club", { exact: true }).waitFor();
+
+    await go(c, "/"); await c.getByRole("link", { name: `2 applications to join joinone ${run}` }).click(); const row = (p, n) => p.locator("tr", { hasText: `${n}${run}` }).first();
+    await press(row(c, "Join"), "Open"); await press(box(c), "Ask a question"); await fill(box(c), { note: "Which class do you sail?" }); await press(box(c), "Send"); await toast(c, "The applicant has been told");
+    await a.reload(); await a.getByText("Which class do you sail?").waitFor(); await a.getByRole("link", { name: "Answer and send again" }).click(); await fill(a, { message: "IOM" }); await press(a, "Send again"); await a.getByText("With the club", { exact: true }).waitFor();
+    await c.reload(); await press(row(c, "Join"), "Open"); await box(c).getByText("IOM", { exact: true }).waitFor(); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/review.png` }); await press(box(c), "Approve"); await toast(c, "The applicant is asked to pay");
+    await press(row(c, "Fam"), "Open"); await press(box(c), "Approve"); await toast(c, "The applicant is asked to pay");
+    await a.reload(); await a.getByText("123-456").waitFor(); await a.getByText("Approved, please pay").waitFor(); if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/pay.png`, fullPage: true });
+
+    const t = await open(mail("jtre")); await t.getByRole("link", { name: `2 payments to check at joinone ${run}` }).click(); assert.equal(await row(t, "Join").getByRole("button", { name: "Open" }).count(), 0, "a treasurer sees no details");
+    for (const n of ["Join", "Fam"]) { await press(row(t, n), "Mark as paid"); await press(box(t), "Mark as paid"); await toast(t, "Paid. The State approves next"); await row(t, n).waitFor({ state: "detached" }); }
+    await go(s, `/org/${nsw}/members`); for (const n of ["Ann Join", "Fi Fam", "Lil Fam"]) await s.locator("tr", { hasText: `${n}${run}` }).first().getByRole("checkbox").check(); await press(s, "Approve chosen"); await toast(s, "3 approved");
+    await a.reload(); await a.getByText("You are a member").waitFor(); await a.getByRole("link", { name: "Open My sailing record" }).click(); await a.getByRole("heading", { name: `Ann Join${run}` }).waitFor();
+    await f.goto(`${PORTAL}#/record`); await f.getByRole("heading", { name: `Lil Fam${run}` }).waitFor();
+    await go(s, `/org/${nsw}/fees`); await s.locator("tr", { hasText: `joinone ${run}` }).getByText("$160").waitFor(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-fees.png`, fullPage: true });
+    assert.equal(sql(`select count(*) from public.join_public where club_id = '${one}'`), "2"); await go(c, `/org/${one}/fees`); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/club-fees.png`, fullPage: true });
+    for (const [p, path] of [[a, "/join"], [f, `/join/${one}`], [c, `/org/${one}/fees`], [c, `/org/${one}/applications`], [s, `/org/${nsw}/fees`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
+    if (process.env.SHOTS) await f.screenshot({ path: `${process.env.SHOTS}/join-phone.png`, fullPage: true });
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");

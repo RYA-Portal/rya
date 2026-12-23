@@ -181,16 +181,18 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
   for (const c of data.clubs) {
     const site = siteBy[c.id], full = site?.mode === "full", path = clubPath(c), nav = { state: c.state_slug };
     const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug), results = latestResults(data.events.filter((e) => e.host_id === c.id), 6);
-    const joinUrl = webUrl(site?.join_url), web = webUrl(c.website_url);
+    // A club that takes applications in the Portal shows its prices from there, so they are kept in one place.
+    const offers = (data.join ?? []).filter((j) => j.club_id === c.id), portalJoin = offers.length > 0 && `${u("/portal/")}#/join/${c.id}`;
+    const joinUrl = portalJoin || webUrl(site?.join_url), web = webUrl(c.website_url);
     const lapsed = c.status === "lapsed" && html`<p class="notice">This club's affiliation has lapsed. Check with the club before you travel.</p>`;
     if (!full) {
       add(path, { title: c.name, nav, desc: `${c.name}, ${c.location ?? c.state_code}`, body: html`${head(c.name, c.location, html`<p class="tags">${c.classes.map(classTag)}</p>`)}<div class="wrap cols"><div class="wide">${lapsed}
-${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section>${results}</div>
+${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}${portalJoin && html`<p><a class="btn${web ? "" : " primary"}" href="${portalJoin}">Join ${c.short_name ?? "the club"}</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section>${results}</div>
 <div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}<section><h2>Is this your club?</h2><p>Sign in to the Portal to add classes, officials and events.</p><p><a href="${u("/portal/")}">Ask for access</a></p></section></div></div>` });
       continue;
     }
-    const tiers = site.tiers ?? [], money = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
-    const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.fees ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.fees ?? []).length > 0 && html`<p class="price">${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.fees ?? []).length > 1 && html`<dl>${t.fees.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
+    const seasons = new Set(offers.map((j) => j.season)), tiers = offers.length ? offers.map((j) => ({ name: seasons.size > 1 ? `${j.name}, ${j.season}` : j.name, description: j.description, from: j.type === "family", fees: [["Joining fee", j.joining_fee], ["Club fee", j.club_fee], [j.type === "family" ? "State fee for each person" : "State fee", j.state_fee]].filter(([, n]) => Number(n) > 0).map(([label, amount]) => ({ label, amount })) })) : site.tiers ?? [], money = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
+    const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.fees ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.fees ?? []).length > 0 && html`<p class="price">${t.from && "From "}${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.fees ?? []).length > 1 && html`<dl>${t.fees.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
     const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
     const constitution = webUrl(site.constitution_url) && html`<p><a href="${webUrl(site.constitution_url)}" rel="noopener">Read the club constitution</a></p>`;
     const hero = asset(site.hero_url), logo = asset(site.logo_url);
