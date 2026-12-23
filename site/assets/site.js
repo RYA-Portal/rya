@@ -20,6 +20,8 @@ for (const btn of $$("[data-copy]")) btn.addEventListener("click", async () => {
   setTimeout(() => { btn.textContent = "Copy address"; }, 2500);
 });
 
+for (const btn of $$("[data-print]")) { btn.hidden = false; btn.addEventListener("click", () => print()); }
+
 function open() { const d = location.hash && document.getElementById(location.hash.slice(1)); if (d?.tagName === "DETAILS") d.open = true; }
 addEventListener("hashchange", open); open();
 

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
+import { norDoc } from "../site/assets/nor.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -46,4 +47,25 @@ test("theme: missing or unknown settings fall back, and nothing else gets into t
   assert.deepEqual(settings({}), DEFAULTS); assert.deepEqual(settings(null), DEFAULTS);
   const bad = look({ theme: "x", font: "y", brand_colour: "red;background:url(//x.example)", home_sections: ["venue", "venue", "nope"], pages: [] });
   assert.equal(bad.theme, "harbour"); assert.deepEqual(bad.home_sections, ["venue"]); assert.deepEqual(bad.pages, []); assert.ok(!bad.style.includes("url"));
+});
+
+const FACTS = { template: "1.4", name: "Classic Regatta", host: "Lake Club Inc", tier: "state", state: "State Association Inc", state_host: false, start_date: "2027-02-06", end_date: "2027-02-07", venue: "Test Lake", address: "1 Lake Rd", classes: ["IOM"], class_names: ["International One Metre"] };
+const ANSWERS = { ranking: "yes", contact_name: "Pat Example", entry_method: "either", entry_site: "https://enter.example", entry_closes: "2027-02-05", entry_closes_time: "17:00", entry_final: "2027-02-06", entry_final_time: "09:00", late_entry: "paid", late_fee: "0", fee: "25", other_fees: "none", payment: "Cash", presentation: "After racing", catering: "drinks",
+  venue_detail: "Test Lake\n1 Lake Rd", launching: "both", arbitration: "no", scoring: "shrs", prizes: "First three", notes: "Bring water.\n\nThanks.", days: [{ reg_from: "08:30", reg_to: "09:30", measure_from: "08:30", measure_to: "09:30", briefing: "09:45", first: "10:00", last: "16:00" }, { briefing: "09:00", first: "09:15", last: "15:00" }] };
+const clause = (x, n) => x.sections.flatMap((s) => s.clauses).find((c) => c[0] === n);
+test("nor: the answers and the calendar fill the standard template", () => {
+  const x = norDoc(FACTS, ANSWERS), all = JSON.stringify(x);
+  assert.equal(x.sections.length, 19); assert.ok(!/\{\{|undefined|null/.test(all), all);
+  assert.deepEqual(x.top, ["6 February 2027 to 7 February 2027", "AUSTRALIAN RADIO YACHTING ASSOCIATION INCORPORATED", "Test Lake, 1 Lake Rd", "This is an ARYA Ranking Event"]);
+  assert.match(x.sections[0].clauses[0][1], /Incorporated \(ARYA\), State Association Inc, Lake Club Inc and conducted by/);
+  assert.match(clause(x, "3.5")[1], /^Eligible boats may enter either online/); assert.deepEqual(clause(x, "3.5")[4], ["Entries close at:", "1700 hours on 5 February 2027"]);
+  assert.deepEqual(clause(x, "4.2").slice(1), [["Other fees:", "None"], ["Late fee:", "$0"]]);
+  assert.deepEqual(clause(x, "5.2").slice(3), ["Day 1: 6 February 2027", ["Registration:", "0830 to 0930 hours"], ["Measurement and inspection:", "0830 to 0930 hours"], ["Briefing commences:", "0945 hours"], ["Warning signal for first race:", "1000 hours"], ["Racing concludes:", "No heat will commence after 1600 hours"],
+    "Day 2: 7 February 2027", ["Briefing commences:", "0900 hours"], ["Warning signal for first race:", "0915 hours"], ["Racing concludes:", "No heat will commence after 1500 hours"], ["Presentation function:", "After racing"]]);
+  assert.match(clause(x, "12.2")[1], /will not be used/); assert.match(clause(x, "13.4").at(-1), /Simple Heat Racing System \(SHRS\)/);
+  assert.deepEqual(clause(x, "19.1").slice(2), [["name:", "Pat Example"]], "no address or phone number unless it is given"); assert.deepEqual(x.notes, ["Bring water.", "Thanks."]);
+});
+test("nor: an empty draft still makes a document", () => {
+  const x = norDoc({ ...FACTS, state: null, host: "State Association", state_host: true, venue: null, address: null, class_names: [] }, {});
+  assert.equal(x.sections.length, 19); assert.ok(!/\{\{|undefined|null/.test(JSON.stringify(x))); assert.match(x.sections[0].clauses[0][1], /\(ARYA\), State Association and conducted/);
 });

@@ -1,5 +1,6 @@
 // The calendar and its events, for clubs, States and ARYA.
 import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, when, date, dates, words, go, refresh, org, isSystem, isNational, has, canCalendar, statusBadge, TIER, classOptions, classCodes, today, AppError } from "../lib.js";
+import { norBadge, writesNor } from "./nor.js";
 
 export const clashList = (rows) => h("ul", { class: "clashes" }, rows.map((c) => h("li", null, h("strong", null, c.severity === "clash" ? "Clash: " : c.severity === "warning" ? "Check: " : "Note: "), `${c.event_name}, ${dates(c.start_date, c.end_date)}${c.host ? `, ${c.host}` : ""}${c.state ? ` (${c.state})` : ""}. ${c.rule}.`)));
 const mayWrite = (e) => e.tier === "national" ? isNational("arya_admin", "arya_events") : e.tier === "club" ? canCalendar(org(e.org_id)) : isSystem() || has(e.state_id, "state_admin", "regatta_officer");
@@ -30,10 +31,12 @@ async function lookups(o) {
 }
 function fields(o, look, e, dateLocked) {
   const club = e ? e.tier === "club" : o.type === "club", states = state.orgs.filter((x) => x.type === "state"), tier = e?.tier;
-  const hosts = state.orgs.filter((x) => x.type === "club" && x.status === "active" && (!look.stateId || x.state_id === look.stateId));
+  const hosts = state.orgs.filter((x) => x.type === "club" && x.status === "active" && x.id !== e?.org_id && (!look.stateId || x.state_id === look.stateId));
+  // The State or ARYA itself, and the host the event has now, even if that club has lapsed since.
+  const top = e ? (e.tier === "national" ? state.national : org(e.state_id)) : o, now = e && e.org_id !== top?.id && [e.org_id, org(e.org_id)?.name ?? "The host it has now"];
   return [{ name: "name", label: "Event name", required: true, max: 160, wide: true },
     !club && o.type === "state" && { name: "tier", label: "Level", type: "select", required: true, options: [["state", "State"], ["regional", "Regional"]] },
-    !club && !e && { name: "org_id", label: "Host", type: "select", required: true, options: [[o.id, o.name], ...hosts.map((c) => [c.id, c.name])] },
+    !club && { name: "org_id", label: "Host", type: "select", required: true, options: [top && [top.id, top.name], now, ...hosts.map((c) => [c.id, c.name])].filter(Boolean), hint: "The club that runs the event. It writes the Notice of Race." },
     !club && tier !== "state" && tier !== "regional" && o.type === "national" && { name: "state_id", label: "Held in", type: "select", blank: "Not decided", options: states.map((s) => [s.id, s.name]) },
     !club && { name: "schedule_id", label: "Schedule", type: "select", blank: "None, show it to the public now", options: look.plans.map((p) => [p.id, `${p.name}${p.status === "draft" ? " (draft)" : ""}`]), hint: "Events in a draft schedule stay private until it is published." },
     { name: "start_date", label: "First day", type: "date", required: true, disabled: dateLocked }, { name: "end_date", label: "Last day", type: "date", disabled: dateLocked, hint: dateLocked ? "Ask for a new date to move this event." : "Leave empty for one day." },
@@ -64,7 +67,7 @@ export async function eventNew(o) {
 }
 
 export async function event(o, id) {
-  const [[e], [move], log, links] = await Promise.all([run(db.from("events").select("*,venues(name),schedules(name,status)").eq("id", id)), run(db.from("event_reschedules").select("*").eq("event_id", id).eq("status", "pending")), run(db.from("event_audit").select("*").eq("event_id", id).order("at", { ascending: false }).limit(50)), run(db.from("msr_event_links").select("*").eq("event_id", id))]);
+  const [[e], [move], log, links, nors] = await Promise.all([run(db.from("events").select("*,venues(name),schedules(name,status)").eq("id", id)), run(db.from("event_reschedules").select("*").eq("event_id", id).eq("status", "pending")), run(db.from("event_audit").select("*").eq("event_id", id).order("at", { ascending: false }).limit(50)), run(db.from("msr_event_links").select("*").eq("event_id", id)), run(db.from("nors").select("version,status").eq("event_id", id).neq("status", "replaced").order("version"))]);
   if (!e) throw new AppError("This event was not found, or your role does not open it.");
   const feed = e.tier === "club" && (await feedClub(e.org_id)), write = mayWrite(e) && !feed, closed = ["withdrawn", "completed"].includes(e.status), draft = e.schedules?.status === "draft";
   const locked = e.tier !== "club" && !draft, look = write && !closed ? await lookups(o) : null, clash = h("div", { class: "wide" });
@@ -77,6 +80,8 @@ export async function event(o, id) {
     (canMove || (write && !closed)) && h("p", { class: "actions" }, canMove && h("button", { type: "button", class: "btn", onclick: move2 }, "Ask for a new date"),
       write && !closed && e.status !== "postponed" && action("Postpone", set("postponed", "Event postponed"), { confirm: `Postpone ${e.name}? The host and State are told, and the public calendar shows it as postponed.` }),
       write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })),
+    (nors.length > 0 || (writesNor(e) && !closed)) && panel("Notice of Race", nors.length ? h("p", null, nors.map((n) => [`Version ${n.version} `, norBadge(n.status), " "])) : h("p", null, e.tier === "club" ? "Not written. A club event can do without one." : "Not written yet. The event is provisional until it is published."),
+      h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/nor/${id}` }, nors.length ? "Open the Notice of Race" : "Write the Notice of Race"))),
     look && panel("Change this event", form([...fields(o, look, e, locked), clash], { ...e, end_date: e.end_date }, { done: "Event saved", change: locked ? null : watch(clash, o, { id: e.id, tier: e.tier, state_id: e.state_id, org_id: e.org_id }), submit: async (v) => { await save(db.from("events").update(tidy(v)).eq("id", id)); refresh(); } })),
     links.length > 0 && panel("mySailingResults", table([["Class", (l) => classCodes([l.class_id])], ["Status", (l) => words(l.state)], ["Last sent", (l) => when(l.last_synced_at)], ["Problem", (l) => l.last_error ?? ""]], links)),
     h("details", null, h("summary", null, "History"), table([["When", (a) => when(a.at)], ["What", (a) => words(a.action)], ["Changed", (a) => Object.keys(a.changed_fields ?? {}).map(words).join(", ")], ["From", (a) => words(a.source)]], log))];
