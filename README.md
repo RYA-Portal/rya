@@ -2,7 +2,7 @@
 
 The public site and Portal for radio sailing in Australia: clubs, officials, calendar and club pages, at national, State and club level.
 
-Built so far: Phase 0 and Phase 1 for NSW, and the members, boats, My sailing record, online joining, renewal and lists parts of Phase 2: records, the Feed, fees, applications, CSV files in and out, and the Portal screens for clubs, the State, class registrars and members. Member records are closed in every State, so it holds no member data yet.
+Built so far: Phase 0 and Phase 1 for NSW, and the members, boats, My sailing record, online joining, renewal, lists and email wording parts of Phase 2: records, the Feed, fees, applications, CSV files in and out, and the Portal screens for clubs, the State, class registrars and members. Member records are closed in every State, so it holds no member data yet.
 
 ## Try it on your computer
 

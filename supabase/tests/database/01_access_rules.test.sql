@@ -222,6 +222,22 @@ select pg_temp.login('regNsw', 'aal2');
 select is(pg_temp.try(format('insert into state_fees (org_id, season_id, type, amount) values (%L, %L, ''life'', 0)', pg_temp.o('nsw'), pg_temp.u('season'))), '42501', 'a registrar does not set State fees');
 select pg_temp.logout();
 
+-- ------------------------------------------------------------ email wording
+insert into email_wording (org_id, code, subject, body) values (pg_temp.o('test-a'), 'APP_APPROVED', 'A', 'A'), (pg_temp.o('nsw'), 'APP_APPROVED', 'N', 'N');
+create function pg_temp.words() returns text language sql as $$ select string_agg(case when email_wording_list(pg_temp.o(x)) is null then '0' else '1' end, '' order by x) from unnest(array['nsw','test-a','test-b','test-w','wa']) x $$;
+create function pg_temp.words_of(k text, w text) returns setof text language plpgsql as $$
+begin
+  perform pg_temp.login(k, 'aal2');
+  return next is(pg_temp.words(), w, k || ' writes emails for: ' || w);
+  return next is(pg_temp.try('select 1 from email_wording'), '42501', k || ' cannot read email_wording');
+  return next is(pg_temp.try('update email_wording set body = ''x'''), '42501', k || ' cannot change email_wording');
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('clubA','01000'), ('secA','00000'), ('race','00000'), ('clubB','00100'), ('clubW','00010'), ('regNsw','00000'), ('wa','00011'), ('nobody','00000')) v(k, w), pg_temp.words_of(v.k, v.w) x;
+set local role anon;
+select is(pg_temp.try('select 1 from public.email_wording'), '42501', 'anon cannot read email_wording');
+reset role;
+
 -- ------------------------------------------------------------ suspension
 update orgs set status = 'suspended' where id = pg_temp.o('test-a');
 select pg_temp.login('clubA');

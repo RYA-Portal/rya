@@ -11,6 +11,7 @@ import { boats } from "./views/boats.js";
 import { record } from "./views/record.js";
 import { join } from "./views/join.js";
 import { applications } from "./views/applications.js";
+import { wording } from "./views/wording.js";
 import { fees } from "./views/fees.js";
 import { loadLook, wear, logoAddress } from "./views/look.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
@@ -33,6 +34,7 @@ const SCREENS = {
   access: ["Access", access, (o) => canEdit(o)],
   data: ["Data and keys", clubData, (o) => o.type === "club" && canEdit(o)],
   help: ["Help and privacy", help, (o) => o.type !== "club" && canEdit(o)],
+  wording: ["Email wording", wording, (o) => ["club", "state"].includes(o.type) && canEdit(o)],
   emails: ["Email log", emails, (o) => canEdit(o)],
   audit: ["Change log", audit, (o) => o.type !== "club" && (isSystem() || (o.type === "state" && has(o.id, "state_admin")))],
   system: ["System", system, (o) => o.type === "national" && isNational("arya_admin")],
