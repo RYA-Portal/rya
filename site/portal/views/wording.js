@@ -1,4 +1,4 @@
-// The words of the emails a club or a State sends. The rules are in 20261228000100_email_wording.sql.
+// The words of the emails a club or a State sends. The rules are in 20261229000100_email_wording.sql.
 import { h, rpc, form, panel, table, action, modal, toast, badge, refresh, none } from "../lib.js";
 
 const SOURCE = { standard: ["Standard", "plain"], state: ["The State's", "b-provisional"], own: ["Your own", "b-postponed"] };

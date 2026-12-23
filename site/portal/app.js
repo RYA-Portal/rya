@@ -11,8 +11,8 @@ import { boats } from "./views/boats.js";
 import { record } from "./views/record.js";
 import { join } from "./views/join.js";
 import { applications } from "./views/applications.js";
-import { fees } from "./views/fees.js";
 import { wording } from "./views/wording.js";
+import { fees } from "./views/fees.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
