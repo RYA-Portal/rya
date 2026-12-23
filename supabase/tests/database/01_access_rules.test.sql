@@ -45,7 +45,7 @@ exception when others then return sqlstate; end $$;
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity), 0, 'every table has RLS on');
 select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon' and privilege_type <> 'SELECT'), 0, 'anonymous visitors can write nothing');
 select is((select array_agg(distinct table_name::text order by table_name::text) from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon'),
-  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','key_dates_public','officials_public','privacy_public','states_public','venues_public'], 'anonymous visitors read the public views only');
+  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','join_public','key_dates_public','officials_public','privacy_public','states_public','venues_public'], 'anonymous visitors read the public views only');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and p.prosecdef and not coalesce(p.proconfig::text like '%search_path=%', false)), 0, 'every definer function fixes its search_path');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and has_function_privilege('anon', p.oid, 'execute')), 0, 'anonymous visitors can call no functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'svc\_%' and has_function_privilege('authenticated', p.oid, 'execute')), 0, 'signed-in users cannot call service functions');
@@ -195,6 +195,31 @@ select is(pg_temp.phones() || ' ' || pg_temp.agreed() || ' ' || (select count(*)
 select pg_temp.logout();
 select pg_temp.login('nobody');
 select is(pg_temp.seen(), '', 'a login with no role sees no members');
+select pg_temp.logout();
+
+-- ------------------------------------------------------------ joining: fees, bank accounts and applications
+insert into membership_settings (org_id, eft_name, eft_bsb, eft_account) values (pg_temp.o('test-a'),'Test Club A','111-111','11111'), (pg_temp.o('test-w'),'Test Club W','222-222','22222');
+insert into membership_tiers (club_id, season_id, name) values (pg_temp.o('test-a'), pg_temp.u('season'), 'Full');
+insert into state_fees (org_id, season_id, type, amount) values (pg_temp.o('nsw'), pg_temp.u('season'), 'senior', 60);
+insert into applications (club_id, state_id, season_id, tier_id, auth_user_id, email, status) select club_id, pg_temp.o('nsw'), season_id, id, pg_temp.u('nobody'), 'nobody@test.example', 'submitted' from membership_tiers where club_id = pg_temp.o('test-a');
+create function pg_temp.banks() returns text language sql as $$ select coalesce(string_agg(eft_name, ' ' order by eft_name), 'none') from membership_settings where eft_name like 'Test Club%' $$;
+create function pg_temp.apps() returns text language sql as $$ select string_agg(jsonb_array_length(application_list(pg_temp.o(x)))::text, '' order by x) from unnest(array['nsw','test-a','test-b','test-w','wa']) x $$;
+set local role anon;
+select is(pg_temp.try('select 1 from public.' || t), '42501', 'anon cannot read ' || t) from unnest(array['applications','application_people','application_events','fees','state_fees','membership_tiers','membership_settings','membership_dates']) t;
+reset role;
+create function pg_temp.sees(k text, w text) returns setof text language plpgsql as $$
+declare q text;
+begin
+  perform pg_temp.login(k, 'aal2');
+  return next is(pg_temp.banks() || ' ' || pg_temp.apps(), w, k || ' sees bank accounts and applications: ' || w);
+  foreach q in array array['select 1 from applications','update applications set status = ''approved''','select 1 from application_people','select 1 from application_events','select 1 from fees','update membership_settings set eft_account = ''99999''','insert into fees (line) values (''x'')'] loop
+    return next is(pg_temp.try(q), '42501', k || ' cannot: ' || q);
+  end loop;
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('clubA','Test Club A 01000'), ('secA','Test Club A 01000'), ('race','none 00000'), ('clubB','none 00000'), ('clubW','Test Club W 00000'), ('regNsw','none 10000'), ('wa','none 00000'), ('arya','none 00000'), ('nobody','none 00000')) v(k, w), pg_temp.sees(v.k, v.w) x;
+select pg_temp.login('regNsw', 'aal2');
+select is(pg_temp.try(format('insert into state_fees (org_id, season_id, type, amount) values (%L, %L, ''life'', 0)', pg_temp.o('nsw'), pg_temp.u('season'))), '42501', 'a registrar does not set State fees');
 select pg_temp.logout();
 
 -- ------------------------------------------------------------ suspension

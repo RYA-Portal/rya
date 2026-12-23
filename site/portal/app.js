@@ -9,6 +9,9 @@ import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
 import { boats } from "./views/boats.js";
 import { record } from "./views/record.js";
+import { join } from "./views/join.js";
+import { applications } from "./views/applications.js";
+import { fees } from "./views/fees.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -18,6 +21,8 @@ const SCREENS = {
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
+  applications: ["Applications", applications, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") || state.approves.has(o.id) : o.type === "state" && keepsMembers(o))],
+  fees: ["Fees and joining", fees, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
   boats: ["Boats", boats, (o) => (o.type === "class" ? has(o.id, "class_registrar") || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
   clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
@@ -40,8 +45,8 @@ async function loadAccount() {
   const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
   state.aal = data;
   await rpc("accept_my_invites");
-  const [roles, orgs, classes, open] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1))]);
-  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0 });
+  const [roles, orgs, classes, open, approves] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null))]);
+  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0, approves: new Set(approves.map((r) => r.org_id)) });
 }
 
 /** Admin roles sign in again after 12 hours and everyone else after 30 days (security-privacy.md). */
@@ -53,7 +58,7 @@ function tooOld() {
 function menu(current, screen) {
   const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
   const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record")] : []), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
+  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join a club", screen === "join")] : []), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
   if (!mine.length) return side.replaceChildren();
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));
@@ -66,14 +71,19 @@ async function route() {
   const show = (el, title) => { if (me !== turn) return; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${title ?? main.querySelector("h1")?.textContent ?? "Portal"} | RYA Portal`; if (started) { main.focus({ preventScroll: true }); scrollTo(0, 0); } started = true; };
   for (const d of document.querySelectorAll("dialog")) d.close();
   try {
-    if (!state.user) { nav.replaceChildren(); side.replaceChildren(); return show(signIn()); }
+    // Someone who comes from a club's page to join signs in first, perhaps through an email, and then carries on.
+    if (bits[0] === "join" && !state.user) localStorage.setItem("rya-next", path);
+    if (!state.user) { nav.replaceChildren(); side.replaceChildren(); return show(signIn(bits[0] === "join" ? "To join a club, first create an account, or sign in if you have one. The club writes to this email address." : null)); }
     if (state.aal?.nextLevel === "aal2" && state.aal.currentLevel !== "aal2") { nav.replaceChildren(h("button", { type: "button", class: "btn", onclick: () => db.auth.signOut({ scope: "local" }) }, "Sign out")); side.replaceChildren(); return show(await secondStep()); }
     if (state.recovering) return show(newPassword(() => { state.recovering = false; go("/account"); }));
+    const next = localStorage.getItem("rya-next"); localStorage.removeItem("rya-next");
+    if (next && !bits.length) return go(next);
     const o = bits[0] === "org" ? org(bits[1]) : null, screen = bits[0] === "org" ? bits[2] ?? "calendar" : bits[0];
     menu(o, screen === "event" ? "calendar" : screen);
     if (!bits.length) return show(await home());
     if (bits[0] === "account") return show(await account());
     if (bits[0] === "record") return show(await record());
+    if (bits[0] === "join") return show(await join(bits[1], bits[2]));
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o));
