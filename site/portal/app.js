@@ -8,6 +8,7 @@ import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
 import { boats } from "./views/boats.js";
+import { record } from "./views/record.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -39,8 +40,8 @@ async function loadAccount() {
   const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
   state.aal = data;
   await rpc("accept_my_invites");
-  const [roles, orgs, classes] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort"))]);
-  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national") });
+  const [roles, orgs, classes, open] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1))]);
+  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0 });
 }
 
 /** Admin roles sign in again after 12 hours and everyone else after 30 days (security-privacy.md). */
@@ -52,7 +53,7 @@ function tooOld() {
 function menu(current, screen) {
   const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
   const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  nav.replaceChildren(link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
+  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record")] : []), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
   if (!mine.length) return side.replaceChildren();
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));
@@ -72,6 +73,7 @@ async function route() {
     menu(o, screen === "event" ? "calendar" : screen);
     if (!bits.length) return show(await home());
     if (bits[0] === "account") return show(await account());
+    if (bits[0] === "record") return show(await record());
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o));

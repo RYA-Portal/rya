@@ -2,14 +2,16 @@
 import { db, state, h, run, rpc, all, live, org, panel, none, isSystem, canEdit, has, keepsMembers } from "../lib.js";
 
 export async function home() {
-  if (!state.roles.length) return [h("h1", null, "Welcome"), h("p", null, "You are signed in, and you have no role yet."), h("ul", { class: "todo" },
+  if (!state.roles.length) return [h("h1", null, "Welcome"), h("p", null, state.membersOpen ? "Members see and change their own details, boats and privacy choices in My sailing record." : "You are signed in, and you have no role yet."), h("ul", { class: "todo" },
+    state.membersOpen && h("li", null, h("a", { href: "#/record" }, "Open My sailing record")),
     h("li", null, h("a", { href: "#/account" }, "Ask for access to your club, or register a new one")), h("li", null, h("a", { href: "#/support" }, "Raise a support ticket")))];
   const locked = state.roles.filter((r) => !r.active), mine = [...new Set(live().map((r) => r.org_id))].map(org).filter(Boolean);
-  const [apps, moves, access, tickets, members, claims, admins] = await Promise.all([
+  const [apps, moves, access, tickets, members, claims, asks, admins] = await Promise.all([
     run(db.from("approvals").select("id,to_org_id").eq("decision", "submitted")), run(db.from("event_reschedules").select("id,events(name,state_id,tier)").eq("status", "pending")),
     run(db.from("access_requests").select("id,club_id,status").in("status", ["pending", "cooling_off", "blocked", "fallback"])), run(db.from("tickets").select("id,assigned_org_id").in("status", ["new", "open", "escalated"])),
     mine.some(keepsMembers) ? all(() => db.from("memberships").select("state_id,club_id,status").in("status", ["pending", "returned"]).order("id")) : [],
     Promise.all(mine.filter((o) => keepsMembers(o) || (o.type === "class" && has(o.id, "class_registrar"))).slice(0, 10).map(async (o) => ({ o, n: (await rpc("boat_claims", { p_org_id: o.id })).length }))),
+    mine.some(keepsMembers) ? Promise.all([run(db.from("change_requests").select("org_id").eq("status", "waiting")), run(db.from("record_requests").select("club_id").eq("status", "waiting"))]) : [[], []],
     Promise.all(mine.filter((o) => o.type === "club" && canEdit(o)).slice(0, 10).map(async (o) => ({ o, n: (await run(db.from("user_roles").select("id").eq("org_id", o.id).eq("role", "club_admin").is("ends_at", null))).length })))]);
   const todo = [], add = (n, one, many, href) => n && todo.push(h("li", null, h("a", { href }, `${n} ${n === 1 ? one : many}`)));
   for (const o of mine) {
@@ -21,6 +23,10 @@ export async function home() {
   for (const o of mine.filter(keepsMembers)) {
     if (o.type === "state") add(members.filter((m) => m.state_id === o.id && m.status === "pending").length, `member to approve in ${o.name}`, `members to approve in ${o.name}`, `#/org/${o.id}/members`);
     else add(members.filter((m) => m.club_id === o.id && m.status === "returned").length, `member of ${o.name} sent back by the State`, `members of ${o.name} sent back by the State`, `#/org/${o.id}/members`);
+  }
+  for (const o of mine.filter(keepsMembers)) {
+    add(asks[0].filter((r) => r.org_id === o.id).length, `change a member asks for in ${o.name}`, `changes members ask for in ${o.name}`, `#/org/${o.id}/members`);
+    add(asks[1].filter((r) => r.club_id === o.id).length, `person asking to see their record in ${o.name}`, `people asking to see their records in ${o.name}`, `#/org/${o.id}/members`);
   }
   for (const { o, n } of claims) add(n, `boat with a new owner to agree in ${o.name}`, `boats with new owners to agree in ${o.name}`, `#/org/${o.id}/boats`);
   add(tickets.filter((t) => mine.some((o) => o.id === t.assigned_org_id && canEdit(o))).length, "open support ticket for you", "open support tickets for you", "#/support");

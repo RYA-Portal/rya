@@ -8,7 +8,7 @@ export const base = cfg.base ?? "";
 export const apiUrl = cfg.url;
 
 /** Everything the screens share: the signed-in user, their roles, and the lookups. */
-export const state = { user: null, aal: null, roles: [], orgs: [], classes: [], national: null };
+export const state = { user: null, aal: null, roles: [], orgs: [], classes: [], national: null, membersOpen: false };
 
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);

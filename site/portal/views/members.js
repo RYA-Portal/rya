@@ -1,5 +1,6 @@
 // A club's members, and the State's approvals and duplicates. The database decides who sees whom: see 0700_members.sql.
-import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, date, today, words, refresh, org, has, keepsMembers, none } from "../lib.js";
+import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, date, today, words, refresh, org, has, keepsMembers, none, when } from "../lib.js";
+import { changesText } from "./record.js";
 
 export const members = (o) => (o.type === "state" ? stateMembers(o) : clubMembers(o));
 
@@ -12,6 +13,32 @@ const under18 = (dob, season) => !!dob && !!season && dob > `${season.start_date
 /** What the State still needs to know about someone. */
 const missing = (m, season) => [!m.dob && "date of birth", !m.email && "email", !m.phone && "phone", !m.arya_no && "ARYA number", (m.type === "junior" || under18(m.dob, season)) && !(m.guardian_name && m.guardian_email) && "parent or guardian"].filter(Boolean);
 const missingText = (list) => { const t = list.join(", "); return t && t.charAt(0).toUpperCase() + t.slice(1); };
+
+// ------------------------------------------------------------ what members ask for
+/** Changes that a club makes in its own system, or that the State decides. */
+function askedPanel(rows, theState) {
+  const answer = async (r, p_ok, p_note) => { await rpc("decide_change", { p_id: r.request_id, p_ok, p_note: p_note ?? null }); toast(p_ok ? "Done" : "The member has been told"); refresh(); };
+  const refuse = (r) => { const box = modal("Do not make this change", form([{ name: "note", label: "Why", type: "textarea", required: true, rows: 3, max: 500, wide: true, hint: "Goes in an email to the member." }], null, { label: "Tell the member", submit: async (v) => { await answer(r, false, v.note); box.close(); } })); };
+  return rows.length > 0 && panel("Changes members ask for", h("p", null, theState ? "These members are confirmed, so the State checks a new name or date of birth." : "Make these changes in your club's own system. A change of details closes by itself once your system sends it."),
+    table([["Member", (r) => h("span", null, h("strong", null, r.member), h("small", null, h("br"), [r.member_no, theState && r.club].filter(Boolean).join(", ")))], ["Change", (r) => h("span", null, r.boat && [r.boat, h("br")], changesText(r.changes, r.old))], ["Asked", (r) => when(r.asked_at)],
+      ["", (r) => h("span", { class: "actions" }, action(theState ? "Make the change" : "Done in our system", () => answer(r, true), { kind: "primary" }), h("button", { type: "button", class: "btn", onclick: () => refuse(r) }, "Refuse"))]], rows));
+}
+/** People whose email did not lead to one member. The club says who they are. */
+function matchPanel(rows, list) {
+  const people = list.filter((m) => m.keeps_details && m.status !== "lapsed"), tidy = (s) => s.trim().toLowerCase();
+  const row = (r) => { const pick = h("select", { "aria-label": `Member for ${r.name}` }, h("option", { value: "" }, "Choose the member"), people.map((m) => h("option", { value: m.state_member_id }, m.name))); pick.value = people.find((m) => tidy(m.name) === tidy(r.name))?.state_member_id ?? "";
+    const decide = async (id) => { await rpc("decide_record_request", { p_id: r.id, p_state_member_id: id }); toast(id ? "They can see their record" : "They have been told"); refresh(); };
+    return { r, pick, yes: action("Open their record", async () => { if (!pick.value) return toast("Choose the member first"); await decide(pick.value); }, { kind: "primary" }), no: action("Not a member", () => decide(null), { confirm: `Tell ${r.name} that the club could not match them?` }) }; };
+  return rows.length > 0 && panel("People asking to see their record", h("p", null, "Their email is shared or is not on a member's record. Make sure you know who is asking, because they will see and change that member's details."),
+    table([["Name", (x) => h("span", null, h("strong", null, x.r.name), h("small", null, h("br"), x.r.email))], ["Message", (x) => x.r.message ?? ""], ["Member", (x) => x.pick], ["", (x) => h("span", { class: "actions" }, x.yes, x.no)]], rows.map(row)));
+}
+/** What changed in a member's details, with a way back. */
+async function history(m, mayRestore) {
+  const [rows, [link]] = await Promise.all([rpc("member_history", { p_membership_id: m.membership_id }), run(db.from("state_members").select("people(auth_user_id)").eq("id", m.state_member_id))]);
+  const box = modal(`Changes to ${m.name}`, h("div", null, table([["When", (c) => when(c.at)], ["Who", (c) => c.who], ["Change", (c) => h("span", null, changesText(c.new, c.old))],
+    ["", (c) => mayRestore && action("Put back", async () => { await rpc("restore_change", { p_membership_id: m.membership_id, p_change_id: c.change_id }); box.close(); toast("Old details are back"); refresh(); }, { confirm: "Put the old details of this change back?" })]], rows, "No changes yet."),
+    link?.people?.auth_user_id && h("p", { class: "actions" }, action("Stop this sign-in", async () => { await rpc("disconnect_record", { p_state_member_id: m.state_member_id }); box.close(); toast("They no longer see this record"); }, { confirm: "Use this when the wrong person sees this record. If their email is still on the record, change that first, or they get back in." }))));
+}
 
 // ------------------------------------------------------------ a club's list
 const WHO = [{ name: "given_name", label: "Given name", required: true, max: 80 }, { name: "family_name", label: "Family name", required: true, max: 80 }, { name: "dob", label: "Date of birth", type: "date", min: "1900-01-02", maxValue: today() }, { name: "arya_no", label: "ARYA number", max: 20 }];
@@ -29,6 +56,7 @@ async function clubMembers(o) {
   if (!season) return [heading, none(`${stateName} has not set up a season yet.`)];
   const list = await all(() => db.rpc("club_members", { p_club_id: o.id, p_season_id: season.id })), feed = config?.source === "feed";
   const mayAct = keepsMembers(o), theState = has(o.state_id, "state_admin", "registrar"), mayAdd = mayAct && open && !feed;
+  const [asked, people] = mayAct ? await Promise.all([rpc("change_list", { p_org_id: o.id }), run(db.from("record_requests").select("id,name,email,message").eq("club_id", o.id).eq("status", "waiting").order("created_at"))]) : [[], []];
 
   const pick = h("select", { "aria-label": "Season", onchange: (e) => { chosen = e.target.value; refresh(); } }, seasons.map((s) => h("option", { value: s.id }, s.label))); pick.value = season.id;
   const find = h("input", { type: "search", placeholder: "Name or number", "aria-label": "Find a member" }), body = h("div");
@@ -45,6 +73,7 @@ async function clubMembers(o) {
         extra: !feed && (m.status === "lapsed" ? open && action("Take back", async () => { await rpc("end_membership", { p_membership_id: m.membership_id, p_ended: false }); box.close(); toast("Sent to the State"); refresh(); })
           : action("End membership", async () => { await rpc("end_membership", { p_membership_id: m.membership_id, p_ended: true }); box.close(); toast("Membership ended"); refresh(); }, { confirm: `End ${m.name}'s membership for ${season.label}? You can take them back later.` })) })));
     if (who && contact && feed) box.querySelector(".form .actions")?.remove();
+    if (theState || m.keeps_details) box.append(h("p", { class: "links" }, h("button", { type: "button", class: "linkish", onclick: () => history(m, !feed).catch((e) => toast(e.message)) }, "See what changed")));
   };
 
   const added = (box) => { box.close(); toast("Added. The State approves next."); refresh(); };
@@ -68,6 +97,7 @@ async function clubMembers(o) {
   return [heading,
     !open && h("p", { class: "notice" }, "Member records are not open in this State yet. Nothing can be added until they are."),
     feed && h("p", { class: "notice" }, "Your club's own system sends its members. Change them there."),
+    matchPanel(people, list), askedPanel(asked, false),
     h("p", { class: "actions" }, pick, find, mayAdd && h("button", { type: "button", class: "btn primary", onclick: add }, "Add a member")),
     h("p", null, `${n("active")} approved, ${n("pending")} waiting for the State, ${n("returned")} sent back.`), body];
 }
@@ -76,8 +106,8 @@ async function clubMembers(o) {
 const FIELDS = "id,type,status,paid,ext_id,club_id,season_id,source,state_members(phone,guardian_name,guardian_email,people(id,given_name,family_name,arya_no,dob,email))";
 async function stateMembers(o) {
   const mayAct = keepsMembers(o);
-  const [seasons, open, rows, counts, twins] = await Promise.all([seasonsOf(o.id), isOpen(o.id), all(() => db.from("memberships").select(FIELDS).eq("state_id", o.id).eq("status", "pending").order("created_at").order("id")),
-    all(() => db.from("memberships").select("club_id,season_id,status").eq("state_id", o.id).order("id")), mayAct ? all(() => db.rpc("possible_duplicates", { p_state_id: o.id })) : []]);
+  const [seasons, open, rows, counts, twins, asked] = await Promise.all([seasonsOf(o.id), isOpen(o.id), all(() => db.from("memberships").select(FIELDS).eq("state_id", o.id).eq("status", "pending").order("created_at").order("id")),
+    all(() => db.from("memberships").select("club_id,season_id,status").eq("state_id", o.id).order("id")), mayAct ? all(() => db.rpc("possible_duplicates", { p_state_id: o.id })) : [], mayAct ? rpc("change_list", { p_org_id: o.id }) : []]);
   const season = (id) => seasons.find((s) => s.id === id), again = new Set(twins.flatMap((t) => [t.person_a, t.person_b]));
   const waiting = rows.map((r) => { const { people: p, ...sm } = r.state_members; return { ...sm, ...p, ...r, person: p.id, name: `${p.given_name} ${p.family_name}` }; }), ticks = new Map();
 
@@ -100,6 +130,7 @@ async function stateMembers(o) {
       table([...(mayAct ? [["Choose", tick]] : []), ["Member", (m) => h("span", null, h("strong", null, m.name), again.has(m.person) && h("small", null, h("br"), "May be a duplicate. Check below first."))], ["Club", (m) => org(m.club_id)?.name], ["Season", (m) => season(m.season_id)?.label], ["Membership", (m) => words(m.type)], ["ARYA number", (m) => m.arya_no ?? ""], ["Missing", (m) => missingText(missing(m, season(m.season_id)))],
         ["", (m) => mayAct && h("button", { type: "button", class: "btn", onclick: () => change(m) }, "Change")]], waiting, "No members are waiting."),
       waiting.length > 0 && mayAct && h("p", { class: "actions" }, action("Approve chosen", async () => { const list = ids(); if (list.length) await decide(list, true); }, { kind: "primary" }), h("button", { type: "button", class: "btn", onclick: sendBack }, "Send back chosen"))),
+    askedPanel(asked, true),
     mayAct && panel("Possible duplicates", h("p", null, "Records with the same name. Merging keeps the first record, fills its gaps from the second, and moves the memberships across."),
       table([["Name", (t) => t.name], ["First record", (t) => facts(t.a)], ["Second record", (t) => facts(t.b)], ["", merge]], twins, "No possible duplicates.")),
     panel(now ? `Clubs in ${now.label}` : "Clubs", table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => n(c, "active")], ["Waiting", (c) => n(c, "pending")], ["Sent back", (c) => n(c, "returned")], ["Ended", (c) => n(c, "lapsed")]], clubIds, "No club has sent members yet."))];
