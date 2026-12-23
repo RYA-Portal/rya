@@ -22,9 +22,10 @@ begin
 end $$;
 create function pg_temp.logout() returns void language plpgsql as $$
 begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claims', '{}', true); end $$;
-create function pg_temp.up(p_rows jsonb, p_save boolean default false, p_area text default 'memberships', p_club text default 'list-a', p_season text default 'season', p_map jsonb default null) returns jsonb language plpgsql as $$
-begin return import_list(pg_temp.t(p_club), p_area, pg_temp.t(p_season), (select jsonb_agg(x || jsonb_build_object('line', n + 1)) from jsonb_array_elements(p_rows) with ordinality y(x, n)), p_save, p_map);
+create function pg_temp.up(p_rows jsonb, p_save boolean default false, p_area text default 'memberships', p_club text default 'list-a', p_season text default 'season', p_map jsonb default null, p_end uuid[] default '{}') returns jsonb language plpgsql as $$
+begin return import_list(pg_temp.t(p_club), p_area, pg_temp.t(p_season), (select jsonb_agg(x || jsonb_build_object('line', n + 1)) from jsonb_array_elements(p_rows) with ordinality y(x, n)), p_save, p_map, p_end);
 exception when others then return jsonb_build_object('error', sqlstate, 'message', sqlerrm); end $$;
+create function pg_temp.absent(j jsonb) returns text language sql as $$ select string_agg(coalesce(x ->> 'name', x #>> '{}'), ', ' order by n) from jsonb_array_elements(j -> 'absent') with ordinality y(x, n) $$;
 -- The outcome of each row, in order.
 create function pg_temp.outcome(j jsonb) returns text language sql as $$ select coalesce(j ->> 'message', (select string_agg(x ->> 'status', ' ' order by n) from jsonb_array_elements(j -> 'rows') with ordinality y(x, n))) $$;
 create function pg_temp.try(q text) returns text language plpgsql as $$ begin execute q; return 'ok'; exception when others then return sqlstate; end $$;
@@ -80,7 +81,7 @@ select is(pg_temp.get('Able','Ann','ext_id') || pg_temp.get('Able','Ann','email'
 insert into kv values ('ch', pg_temp.up('[{"ext_id":"007","given_name":"Ann","family_name":"Baker","phone":"0400 000 009"}]', true));
 select is(pg_temp.v('ch') #> '{rows,0,changes}', '[{"field":"phone","new":"0400 000 009","old":"0400 000 001"},{"field":"family_name","new":"Baker","old":"Able"}]', 'a change is shown with the old value');
 select is(pg_temp.get('Baker','Ann','phone'), '0400 000 009', 'and made');
-select is(pg_temp.v('ch') -> 'absent', '["Bo Able", "Flo Fox"]', 'members who are not in the file are listed');
+select is(pg_temp.absent(pg_temp.v('ch')), 'Bo Able, Flo Fox', 'members who are not in the file are listed');
 select is(pg_temp.get('Able','Bo','status'), 'pending', 'and left alone');
 select is(pg_temp.up('[{"ext_id":"8","given_name":"Zed","family_name":"Zane"}]') #>> '{rows,0,reason}', 'Member number 8 belongs to Bo Able. Check the number', 'a number that belongs to someone else is stopped');
 select lives_ok(format('select end_membership(%L, true)', pg_temp.get('Fox','Flo','membership_id')), 'a membership ends');
@@ -90,7 +91,7 @@ select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Flo","family_name":"Fox"}]
 select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Annie","family_name":"Baker","email":"able@test.example"}]', true)), 'possible', 'a shared email is a question');
 insert into kv values ('ask', pg_temp.up('[{"given_name":"Ann","family_name":"Baker","email":"other@test.example"}]'));
 select is(pg_temp.v('ask') #>> '{rows,0,matches,0,why}', 'name, in this club', 'and so is the same name with another email');
-select is(pg_temp.v('ask') -> 'absent' ? 'Ann Baker', false, 'who is not called missing');
+select is(pg_temp.absent(pg_temp.v('ask')) like '%Ann Baker%', false, 'who is not called missing');
 select is(pg_temp.outcome(pg_temp.up(jsonb_build_array(jsonb_build_object('given_name','Ann','family_name','Baker','email','other@test.example','person_id',pg_temp.v('ask') #>> '{rows,0,matches,0,person_id}')), true)), 'updated', 'the answer "same person" updates them');
 select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Ann","family_name":"Baker","email":"new@test.example","new":true}]', true)), 'created', 'and "someone else" adds them');
 select is(pg_temp.up(jsonb_build_array(jsonb_build_object('given_name','Not','family_name','Her','person_id',pg_temp.v('ask') #>> '{rows,0,matches,0,person_id}'))) #>> '{rows,0,reason}', 'That person does not match these details', 'nobody is linked to someone who does not match');
@@ -132,7 +133,7 @@ select is((select string_agg(concat_ws(' ', class, sail_no, sail_no_type, owner)
 select matches(pg_temp.v('boats') #>> '{rows,4,warning}', 'not one of the club', 'and a warning about an owner nobody knows');
 insert into kv values ('b2', pg_temp.up('[{"class":"IOM","sail_no":"7","hrn":"L100"},{"class":"DF65","sail_no":"42","colour":"Red"}]', true, 'boats'));
 select is(pg_temp.outcome(pg_temp.v('b2')), 'unchanged updated', 'found again by hull or sail number');
-select is(pg_temp.v('b2') -> 'absent', '["DF95 5"]', 'and the boat left out is listed');
+select is(pg_temp.absent(pg_temp.v('b2')), 'DF95 5', 'and the boat left out is listed');
 select is((select x ->> 'owner_no' from jsonb_array_elements(export_boats(pg_temp.t('list-a'))) x where x ->> 'hrn' = 'L100'), '007', 'a boat''s download has the owner''s member number');
 
 -- ------------------------------------------------------------ downloads
@@ -155,7 +156,7 @@ select pg_temp.logout();
 select pg_temp.login('sys');
 select is(pg_temp.try(format('select export_members(%L, %L)', pg_temp.t('list-a'), pg_temp.t('season'))), '42501', 'a system admin does not download members');
 select pg_temp.logout();
-select is(has_function_privilege('anon', f, 'execute'), false, 'visitors cannot call ' || f) from unnest(array['public.export_members(uuid, uuid)','public.export_boats(uuid)','public.export_list(uuid)','public.import_list(uuid, text, uuid, jsonb, boolean, jsonb)','public.recent_imports(uuid, text)','public.undo_import(bigint)']) f;
+select is(has_function_privilege('anon', f, 'execute'), false, 'visitors cannot call ' || f) from unnest(array['public.export_members(uuid, uuid)','public.export_boats(uuid)','public.export_list(uuid)','public.import_list(uuid, text, uuid, jsonb, boolean, jsonb, uuid[])','public.recent_imports(uuid, text)','public.undo_import(bigint)']) f;
 
 -- ------------------------------------------------------------ undo
 -- One transaction has one time, so everything so far is moved to yesterday. The next upload is then the only thing made now.
@@ -177,13 +178,27 @@ select pg_temp.login('reg');
 select is(decide_members(array[pg_temp.get('Hill','Jo','membership_id')::uuid], true, null) ->> 'decided', '1', 'the State approves one of them');
 select pg_temp.logout();
 select pg_temp.login('secA');
-select is(undo_import((pg_temp.v('b1') #>> '{}')::bigint), '{"kept":0,"removed":1}', 'undo takes the new boat away');
-select is(undo_import((pg_temp.v('m1') #>> '{}')::bigint), '{"kept":1,"removed":2}', 'and the new members, but not the one the State approved');
+select is(undo_import((pg_temp.v('b1') #>> '{}')::bigint), '{"back":0,"kept":0,"removed":1}', 'undo takes the new boat away');
+select is(undo_import((pg_temp.v('m1') #>> '{}')::bigint), '{"back":0,"kept":1,"removed":2}', 'and the new members, but not the one the State approved');
 select is(pg_temp.try(format('select undo_import(%s)', pg_temp.v('m1'))), '22023', 'once');
 select is(pg_temp.get('Able','Bo','phone'), '0433 333 333', 'a changed detail stays, and goes back from the member''s own history');
 select pg_temp.logout();
 select is(jsonb_build_array((select count(*) from people), (select count(*) from state_members), (select count(*) from memberships), (select count(*) from boats), (select count(*) from boat_owners), (select count(*) from sail_numbers), (select count(*) from club_boats)),
   (select jsonb_build_array((v ->> 0)::int + 1, (v ->> 1)::int + 1, (v ->> 2)::int + 1, v -> 3, v -> 4, v -> 5, v -> 6) from kv where k = 'before'), 'nothing else is left behind or taken away');
+-- Ending those who are not in the file.
+create function pg_temp.live() returns text language sql as $$ select string_agg(name || ' ' || status, ', ' order by name, membership_id) from club_members(pg_temp.t('list-a'), pg_temp.t('season')) where status <> 'lapsed' $$;
+create function pg_temp.ids(j jsonb) returns uuid[] language sql as $$ select array_agg((x ->> 'id')::uuid) from jsonb_array_elements(j -> 'absent') x $$;
+select pg_temp.login('secA');
+insert into kv values ('live', to_jsonb(pg_temp.live())), ('part', pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"},{"ext_id":"52","given_name":"Jo","family_name":"Hill"}]'));
+select ok(cardinality(pg_temp.ids(pg_temp.v('part'))) >= 3, 'the check says who is not in the file');
+select is(pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"},{"given_name":"Jo"}]', true, p_end => pg_temp.ids(pg_temp.v('part'))) ->> 'message', 'Fix or answer every row first, so that nobody in the file loses their membership', 'nobody is ended while a row is refused');
+select is(to_jsonb(pg_temp.live()), pg_temp.v('live'), 'and nothing is saved');
+select is(pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"}]', true, p_end => array[pg_temp.get('Able','Bo','membership_id')::uuid]) ->> 'ended', '0', 'someone who is in the file is never ended');
+select is((pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"},{"ext_id":"52","given_name":"Jo","family_name":"Hill"}]', true, p_end => pg_temp.ids(pg_temp.v('part')) || (select id from memberships where club_id = pg_temp.t('list-a') and season_id = pg_temp.t('next') limit 1)) ->> 'ended')::int, cardinality(pg_temp.ids(pg_temp.v('part'))), 'the ones the club was shown are ended, and no other season''s');
+select is(pg_temp.live(), 'Bo Able ' || pg_temp.get('Able','Bo','status') || ', Jo Hill active', 'those in the file stay');
+select is((undo_import(pg_temp.last('memberships')) ->> 'back')::int, cardinality(pg_temp.ids(pg_temp.v('part'))), 'undo gives them back');
+select is(to_jsonb(pg_temp.live()), pg_temp.v('live'), 'with the status they had, so the State does not approve them again');
+select pg_temp.logout();
 update sync_log set at = now() - interval '8 days', undone_at = null where id = (pg_temp.v('b1') #>> '{}')::bigint;
 select pg_temp.login('secA');
 select is(pg_temp.try(format('select undo_import(%s)', pg_temp.v('b1'))), '22023', 'not after 7 days');

@@ -1,5 +1,5 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
-import { db, h, run, rpc, action, modal, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError } from "../lib.js";
+import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
 const yesNo = (t) => { const v = t.toLowerCase(); if (YES.includes(v)) return true; if (NO.includes(v)) return false; throw new AppError("must be Yes or No"); };
@@ -88,7 +88,7 @@ export async function uploadList(o, area, season) {
   const L = LISTS[area], [config] = await run(db.from("club_data_config").select("csv_mapping").eq("club_id", o.id).eq("area", area));
   const file = h("input", { type: "file", accept: ".csv,text/csv", "aria-label": "CSV file" }), columnsBox = h("div"), out = h("div", { "aria-live": "polite" });
   let data, fields, turn = 0;
-  const send = (rows, p_save) => rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_mapping: p_save && fields.join() !== matchColumns(area, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null });
+  const send = (rows, p_save, p_end = []) => rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_end, p_mapping: p_save && fields.join() !== matchColumns(area, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null });
   const wrong = (e) => { if (!(e instanceof AppError)) throw e; out.replaceChildren(h("p", { class: "notice error", role: "alert" }, e.message)); };
 
   const check = async () => {
@@ -102,18 +102,24 @@ export async function uploadList(o, area, season) {
     for (const r of all) if (r.status === "possible") r.pick = h("select", { "aria-label": `Who is ${r.name}?` }, h("option", { value: "" }, "Choose who this is"), r.matches.map((m) => h("option", { value: m.person_id }, `Same person as ${m.name}${m.clubs?.length ? `, ${m.clubs.join(", ")}` : ""} (same ${m.why})`)), h("option", { value: "new" }, "Someone else"));
     const does = (r) => h("span", null, r.reason, r.pick, (r.changes ?? []).map((c, i) => [i > 0 && h("br"), `${label(area, c.field)}: ${value(c.old)} to ${value(c.new)}`]), r.warning && h("small", null, r.changes && h("br"), r.warning));
     const keep = () => all.filter((r) => !r.reason && (!r.pick || r.pick.value)).map((r) => (r.pick ? { ...r.row, ...(r.pick.value === "new" ? { new: true } : { person_id: r.pick.value }) } : r.row));
+    // Offered for members only, and only with every row in order: a row nobody could read may be one of these people.
+    const endAll = area === "memberships" && answer.absent.length > 0 && n("rejected") === 0 && rows.length > 0 && h("input", { type: "checkbox", onchange: (e) => { if (e.target.checked) someone.open = true; } });
     const save = async () => {
-      const list = keep(); if (!list.length) return toast("Nothing in the file can be saved yet");
-      const done = await send(list, true), sent = new Set(list.map((r) => r.line)), left = [...all.filter((r) => !sent.has(r.line)).map((r) => ({ ...r, reason: r.reason ?? "Nobody chose who this is" })), ...done.rows.filter((r) => ["rejected", "possible"].includes(r.status)).map((r) => ({ ...r, reason: r.reason ?? "May already be recorded. Upload this row again" }))];
+      const list = keep(), end = endAll?.checked ? answer.absent.map((x) => x.id) : []; if (!list.length) return toast("Nothing in the file can be saved yet");
+      if (end.length && list.length < rows.length) throw new AppError("Answer who each person is first, so that nobody in the file loses their membership.");
+      if (end.length && !(await confirmBox(`End the membership of ${count(end.length, "member")} not in the file, for ${season.label}? You can undo the upload for 7 days.`, "End and save"))) return;
+      const done = await send(list, true, end), sent = new Set(list.map((r) => r.line)), left = [...all.filter((r) => !sent.has(r.line)).map((r) => ({ ...r, reason: r.reason ?? "Nobody chose who this is" })), ...done.rows.filter((r) => ["rejected", "possible"].includes(r.status)).map((r) => ({ ...r, reason: r.reason ?? "May already be recorded. Upload this row again" }))];
       const saved = done.rows.filter((r) => ["created", "renewed", "back", "updated"].includes(r.status)).length;
-      toast(`${count(saved, L.one)} saved`); refresh();
+      toast(`${count(saved, L.one)} saved${done.ended ? `, ${count(done.ended, "membership")} ended` : ""}`); refresh();
       if (left.length) modal(`${count(left.length, "row")} not saved`, h("div", null, h("p", null, "Fix these in the file and upload it again. Rows that are already saved stay as they are."), table([["Line", (r) => String(r.line)], [words(L.one), (r) => r.name], ["Why", (r) => r.reason]], left)));
     };
-    const something = n("created", "renewed", "back", "updated", "possible") > 0;
+    const someone = h("details", null, h("summary", null, `On the list but not in the file (${answer.absent.length})`), h("ul", null, answer.absent.map((x) => h("li", null, x.name ?? x))));
+    const something = endAll || n("created", "renewed", "back", "updated", "possible") > 0;
     out.replaceChildren(...[h("p", null, h("strong", null, "Nothing is saved yet. "), `${n("created", "renewed", "back")} to add, ${n("updated")} to change, ${n("unchanged")} the same, ${n("possible")} to answer, ${n("rejected")} that cannot be saved.${read.length > rows.length ? ` ${count(read.length - rows.length, "row")} left out, because the file says they have left.` : ""}`),
       all.length > n("unchanged") && table([["Line", (r) => String(r.line)], [words(L.one), (r) => h("strong", null, r.name || "No name")], ["Result", (r) => badge(...DOES[r.status])], ["Details", does]], all.filter((r) => r.status !== "unchanged")),
-      answer.absent.length > 0 && h("details", null, h("summary", null, `On the list but not in the file (${answer.absent.length})`), h("p", null, `Nothing changes for them. ${area === "boats" ? "Take a boat off the list" : "End a membership"} on the ${words(L.name)} screen if it has left the club.`), h("ul", null, answer.absent.map((t) => h("li", null, t)))),
-      something ? h("p", { class: "actions" }, action("Save", save, { kind: "primary" })) : h("p", null, "There is nothing to save.")].filter(Boolean));
+      answer.absent.length > 0 && [someone, endAll ? h("div", { class: "field check" }, h("label", null, endAll, `End the membership of the ${answer.absent.length} not in the file`), h("small", null, "Leave this empty if the file has only some of your members."))
+        : h("p", null, area === "boats" ? "Nothing changes for boats that are not in the file. Take a boat off the list on the Boats screen if it has left the club." : "Nothing changes for members who are not in the file. To end their memberships together, fix the rows that cannot be saved first.")],
+      something ? h("p", { class: "actions" }, action("Save", save, { kind: "primary" })) : h("p", null, "There is nothing to save.")].flat().filter(Boolean));
   };
   const showColumns = () => columnsBox.replaceChildren(h("details", { open: L.needs.some((k) => !fields.includes(k)) }, h("summary", null, "Which column is which"), h("div", { class: "form" }, data.head.map((t, i) => {
     const pick = h("select", { id: `col${i}`, onchange: (e) => { fields[i] = e.target.value; if (fields[i]) fields.forEach((k, j) => { if (j !== i && k === fields[i]) { fields[j] = ""; columnsBox.querySelector(`#col${j}`).value = ""; } }); check().catch(wrong); } }, h("option", { value: "" }, "Leave out"), L.columns.filter((c) => c[3] !== "out").map(([k, name]) => h("option", { value: k }, name)));
@@ -133,10 +139,10 @@ export async function uploadList(o, area, season) {
 export async function recentUploads(o, area) {
   const rows = await rpc("recent_imports", { p_club_id: o.id, p_area: area }), L = LISTS[area];
   const undo = (r) => action("Undo", async () => {
-    const { removed, kept } = await rpc("undo_import", { p_id: r.id });
-    toast(`${count(removed, L.one)} removed.${kept ? ` ${kept} stay${kept === 1 ? "s" : ""}, because the State has approved them or they are in use.` : ""}`); refresh();
-  }, { confirm: `Remove the ${count(r.created, L.one)} this upload added? Anyone the State has approved stays, and details it changed stay changed.` });
-  return rows.length > 0 && panel("Uploads in the last 7 days", table([["When", (r) => when(r.at)], ...(area === "boats" ? [] : [["Season", (r) => r.season]]), ["Result", (r) => `${r.created} added, ${r.updated} changed`], ["", (r) => (r.undone ? "Undone" : r.created > 0 && undo(r))]], rows));
+    const { removed, kept, back } = await rpc("undo_import", { p_id: r.id });
+    toast([`${count(removed, L.one)} removed.`, back > 0 && `${count(back, "membership")} given back.`, kept > 0 && `${kept} stay${kept === 1 ? "s" : ""}, because the State has approved them or they are in use.`].filter(Boolean).join(" ")); refresh();
+  }, { confirm: `${r.created ? `Remove the ${count(r.created, L.one)} this upload added? Anyone the State has approved stays.` : "Undo this upload?"}${r.ended ? ` The ${count(r.ended, "membership")} it ended come${r.ended === 1 ? "s" : ""} back.` : ""} Details it changed stay changed.` });
+  return rows.length > 0 && panel("Uploads in the last 7 days", table([["When", (r) => when(r.at)], ...(area === "boats" ? [] : [["Season", (r) => r.season]]), ["Result", (r) => `${r.created} added, ${r.updated} changed${r.ended ? `, ${r.ended} ended` : ""}`], ["", (r) => (r.undone ? "Undone" : r.created + r.ended > 0 && undo(r))]], rows));
 }
 export async function downloadLog(o) {
   const rows = await rpc("export_list", { p_org_id: o.id });

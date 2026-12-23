@@ -110,7 +110,7 @@ export function modal(title, body) {
   document.body.append(box); box.addEventListener("close", () => box.remove()); box.showModal();
   return box;
 }
-function confirmBox(question, label) {
+export function confirmBox(question, label) {
   return new Promise((done) => {
     let yes = false;
     const box = modal("Please confirm", h("div", null, h("p", null, question), h("p", { class: "actions" }, h("button", { type: "button", class: "btn primary", onclick: () => { yes = true; box.close(); } }, label))));

@@ -223,6 +223,11 @@ test("a club uploads, undoes and downloads its lists, and the State downloads th
     await box(a).getByLabel(`Who is Max ${fam}?`).selectOption("new"); await press(box(a), "Save"); await toast(a, "2 members saved"); await a.locator("#main").getByText(`Max ${fam}`).waitFor();
     const uploads = a.locator("section", { hasText: "Uploads in the last 7 days" }); await press(uploads.locator("tbody tr").first(), "Undo"); await press(box(a), "Undo"); await toast(a, "1 member removed."); await uploads.getByText("Undone").waitFor();
     assert.equal(sql(`select string_agg(given_name, ' ' order by given_name) from public.people where family_name = '${fam}'`), "Kim Zo\u00eb");
+    // A full list can end everyone who is not in it, and undo gives them back.
+    await press(a, "Upload a list"); await choose(a, ["First name,Clan", `Kim,${fam}`]); await box(a).getByLabel("End the membership of the 1 not in the file").check(); await box(a).getByText(`Zo\u00eb ${fam}`).waitFor();
+    await press(box(a), "Save"); await press(box(a), "End and save"); await toast(a, "0 members saved, 1 membership ended"); await a.locator("#main tr", { hasText: `Zo\u00eb ${fam}` }).getByText("Ended").waitFor();
+    await press(uploads.locator("tbody tr").first(), "Undo"); await press(box(a), "Undo"); await toast(a, "1 membership given back."); await a.locator("#main tr", { hasText: `Zo\u00eb ${fam}` }).getByText("Waiting for the State").waitFor();
+    await press(a, "Upload a list"); await choose(a, ["First name,Clan,DOB", `Kim,${fam},soon`, `Kim,${fam},`]); await box(a).getByText("fix the rows that cannot be saved first").waitFor(); assert.equal(await box(a).getByRole("checkbox").count(), 0); await press(box(a), "Close");
     // What comes out goes back in with nothing to do.
     const file = await download(a); assert.match(file.name, new RegExp(`^members-listone-${run}-\\d{4}-\\d\\d\\.csv$`)); assert.match(file.text, /^\uFEFFMember number,Given name,Family name,/); assert.match(file.text, /,'\+61 400 000 002,/, "a cell that looks like a formula is made safe");
     await press(a, "Upload a list"); await choose(a, [file.text]); await box(a).getByText("0 to add, 0 to change, 2 the same").waitFor(); await box(a).getByText("There is nothing to save").waitFor(); await press(box(a), "Close");

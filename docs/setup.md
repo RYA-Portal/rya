@@ -158,7 +158,7 @@ A club that keeps its members in the Portal can bring them in from a spreadsheet
 2. The Portal shows what each row does, and asks about anyone who may already be recorded. Nothing is saved until the club presses **Save**. A file has up to 300 rows.
 3. New members wait for the State as usual. Do **Boats** second, so that each boat finds its owner.
 
-An empty cell never clears anything, and members who are not in the file stay as they are. **Undo** removes what an upload added for 7 days, except what the State has approved. For a new season, download this season's list and upload it to the next one.
+An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except what the State has approved, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
 
 Club admins, membership secretaries, State admins and State registrars can **Download** the lists they see. Each download is recorded: clubs find it in **Data and keys**, States in **Change log**.
 
