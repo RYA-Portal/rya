@@ -1,11 +1,12 @@
 // Starts the Portal: sign in, menu and page address (#/org/<id>/<screen>).
-import { db, state, h, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, go } from "./lib.js";
+import { db, state, h, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, go } from "./lib.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
 import { details, officials, access, clubData, website } from "./views/club.js";
 import { calendar, event, eventNew } from "./views/calendar.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
+import { members } from "./views/members.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -14,6 +15,7 @@ const SCREENS = {
   season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer") || (o.type === "national" && isNational("arya_events")))],
+  members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
   clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   website: ["Website", website, (o) => o.type === "club" && canEdit(o)],

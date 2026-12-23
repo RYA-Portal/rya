@@ -151,5 +151,96 @@ select is((select string_agg(given::text, ' ' order by id) from consents where k
 select throws_ok(format('select update_member(%L, %L)', (select id from memberships limit 1), '{"type":"life"}'), '42501', null, 'a member cannot change their own membership');
 select pg_temp.logout();
 
+-- ------------------------------------------------------------ Feed
+create function pg_temp.feed(variadic p_rows jsonb[]) returns jsonb language sql as $$ select svc_feed_memberships(pg_temp.t('mem-b'), to_jsonb(p_rows)) $$;
+create function pg_temp.first(jsonb, text) returns text language sql as $$ select $1 #>> array['results','0',$2] $$;
+select is(svc_feed_memberships(pg_temp.t('mem-w'), '[]') ->> 'error', 'MEMBERS_CLOSED', 'the Feed is refused while a State is closed');
+insert into kv values ('f1', pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Feed","email":"Fay@Test.example","phone":"0400 000 009","paid":true}',
+  '{"given_name":"No","family_name":"Number"}', '{"ext_id":"2","given_name":"One"}', '{"ext_id":"3","season":"1999-00","given_name":"Old","family_name":"Season"}',
+  '{"ext_id":"4","season":"2090-91","given_name":"Bad","family_name":"Email","email":"nope"}', '{"ext_id":"5","season":"2090-91","given_name":"Bad","family_name":"Date","dob":"31/12/1970x"}',
+  '{"ext_id":"6","season":"2090-91","given_name":"Wrong","family_name":"Name","arya_no":"AU123"}', '{"ext_id":"7","season":"2090-91","given_name":"Bad","family_name":"Type","type":"king"}'));
+select is(pg_temp.v('f1') -> 'summary', '{"created":1,"updated":0,"unchanged":0,"rejected":7}'::jsonb, 'a good row goes in and bad rows come back');
+select is((select jsonb_agg(x -> 'code') from jsonb_array_elements(pg_temp.v('f1') -> 'results') x where x ->> 'status' = 'rejected'), '["EXT_ID_MISSING","MISSING_FIELD","UNKNOWN_SEASON","INVALID_FIELD","INVALID_FORMAT","ARYA_NO_MISMATCH","INVALID_FIELD"]'::jsonb, 'each with its own code');
+select is((select count(*)::int from people where family_name in ('Email','Type','Date')), 0, 'a rejected row leaves nothing behind');
+select is(pg_temp.first(pg_temp.v('f1'), 'membership_status'), 'pending', 'the new member waits for the State');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Feed","email":"fay@test.example","phone":"0400 000 009","paid":true}'), 'status'), 'unchanged', 'the same row again changes nothing');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Fixed","paid":true}'), 'status'), 'updated', 'a changed row updates');
+select is((select family_name || ' ' || email || ' ' || phone from people p join state_members sm on sm.person_id = p.id where given_name = 'Fay'), 'Fixed fay@test.example 0400 000 009', 'and a field that is left out stays');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2091-92","given_name":"Fay","family_name":"Fixed"}'), 'status'), 'created', 'the same club number next season');
+select is((select count(*)::int from people where given_name = 'Fay'), 1, 'is the same person');
+-- Linking to another club's member must not show or change their details before the State has checked.
+update memberships set status = 'lapsed' where ext_id = 'B-7';
+delete from memberships where ext_id = 'B-7';
+insert into kv values ('f2', pg_temp.feed('{"ext_id":"8","season":"2090-91","given_name":"Ada","family_name":"Able","arya_no":"AU123","phone":"0499 000 000","email":"evil@test.example"}'));
+select is(pg_temp.first(pg_temp.v('f2'), 'status'), 'created', 'the Feed links an ARYA number');
+select is((select phone from state_members sm join people p on p.id = sm.person_id where arya_no = 'AU123'), null, 'and does not change the parent club''s phone number');
+select is((select email from people where arya_no = 'AU123'), 'family@test.example', 'or email');
+select pg_temp.feed('{"ext_id":"8","season":"2090-91","deleted":true}');
+select pg_temp.login('secB');
+select is((select concat(email, dob, details_hidden) from club_members(pg_temp.t('mem-b'), pg_temp.t('season')) where arya_no = 'AU123'), 't', 'ending a membership the State never approved does not open the details');
+select pg_temp.logout();
+-- Another State's member.
+update feature_flags set enabled = true where key = 'members' and scope_org_id = pg_temp.t('wa');
+insert into kv values ('w', svc_feed_memberships(pg_temp.t('mem-w'), '[{"ext_id":"W1","season":"2090-91","given_name":"Ada","family_name":"Able","arya_no":"AU123","phone":"0411 000 000","email":"evil@test.example"}]'));
+select is((select count(*)::int || ' ' || min(p.email) from people p join state_members sm on sm.person_id = p.id where arya_no = 'AU123'), '2 family@test.example', 'a second State gets its own record, and the email stays');
+select is((select phone from state_members where state_id = pg_temp.t('wa')), '0411 000 000', 'with its own phone number');
+-- Sent back, fixed, approved, and the State's changes hold.
+select pg_temp.login('reg');
+select decide_members(array(select id from memberships where ext_id = '1' and season_id = pg_temp.t('season')), false, 'Add a date of birth');
+select pg_temp.logout();
+select is((select x ->> 'membership_status' || ': ' || (x ->> 'note') from jsonb_array_elements(svc_feed_status(pg_temp.t('mem-b'), '2020-01-01', true) -> 'memberships') x where x ->> 'ext_id' = '1' and x ->> 'season' = '2090-91'), 'returned: Add a date of birth', 'status tells the club''s system what to fix');
+select is(svc_feed_status(pg_temp.t('mem-b'), '2020-01-01') ? 'memberships', false, 'but only for a key that may send members');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Fixed","paid":true}'), 'membership_status'), 'returned', 'sending it unchanged leaves it with the club');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Fixed","paid":true,"dob":"1980-02-03"}'), 'membership_status'), 'pending', 'fixing it sends it to the State again');
+insert into club_data_config (club_id, area, source) values (pg_temp.t('mem-b'), 'memberships', 'feed');
+select pg_temp.login('reg');
+select update_member((select id from memberships where ext_id = '1' and season_id = pg_temp.t('season')), '{"family_name":"Corrected"}');
+select pg_temp.logout();
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"1","season":"2090-91","given_name":"Fay","family_name":"Fixed","paid":true,"dob":"1980-02-03"}'), 'status'), 'unchanged', 'the club''s system cannot undo a name the State corrected');
+select is((select count(*)::int from people where family_name = 'Corrected'), 1, 'so the correction stays');
+insert into kv values ('aff', pg_temp.feed('{"ext_id":"20","season":"2090-91","given_name":"Al","family_name":"Affil","type":"affiliate","home_club":"mem club a","phone":"0400 000 020"}', '{"ext_id":"21","season":"2090-91","given_name":"Bo","family_name":"Affil","type":"affiliate","home_club":"Nowhere"}'));
+select is((select o.slug from state_members sm join people p on p.id = sm.person_id join orgs o on o.id = sm.parent_club_id where p.given_name = 'Al'), 'mem-a', 'an affiliate''s parent club is their home club');
+select isnt(pg_temp.v('aff') #>> '{results,1,warning}', null, 'an unknown home club is reported');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"20","season":"2090-91","given_name":"Al","family_name":"Affil","type":"affiliate","phone":"0400 000 021"}'), 'status'), 'updated', 'and the club that sent them keeps the details until the home club has them');
+select is((select count(*)::int from email_outbox where code = 'MEMBERS_WAITING' and entity_id = pg_temp.t('mem-b') and recipient = 'reg@test.example'), 1, 'the registrar gets one email a day for each club');
+select is((select count(*)::int from email_outbox where code = 'MEMBERS_RETURNED' and org_id = pg_temp.t('mem-b') and recipient = 'secb@test.example'), 1, 'the club hears what was sent back');
+select is((select count(*)::int from email_outbox where code like 'MEMBERS%' and body ~ 'Fay|Ada|Kit'), 0, 'with no member''s name in an email');
+
+-- ------------------------------------------------------------ ending a membership in the Portal
+create function pg_temp.finish(p_id jsonb, p_ended boolean) returns text language plpgsql as $$
+begin perform end_membership((p_id ->> 'membership_id')::uuid, p_ended); return (select status from public.memberships where id = (p_id ->> 'membership_id')::uuid);
+exception when others then return sqlstate; end $$;
+update club_data_config set source = 'portal' where club_id = pg_temp.t('mem-a') and area = 'memberships';
+select pg_temp.login('secA');
+insert into kv values ('zed', pg_temp.add('mem-a', '{"given_name":"Zed","family_name":"Leaver"}'));
+select is(pg_temp.finish(pg_temp.v('zed'), true), 'lapsed', 'a club ends a membership it keeps in the Portal');
+select is(pg_temp.finish(pg_temp.v('zed'), false), 'pending', 'and taking them back asks the State again');
+select pg_temp.logout();
+select pg_temp.login('secB');
+select is(pg_temp.finish(pg_temp.v('zed'), true), '42501', 'another club cannot end it');
+select is(pg_temp.finish((select jsonb_build_object('membership_id', id) from memberships where ext_id = '1' and club_id = pg_temp.t('mem-b') limit 1), true), '42501', 'nor can a club whose own system keeps its members');
+select pg_temp.logout();
+
+-- ------------------------------------------------------------ duplicates
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"30","season":"2090-91","given_name":"kit","family_name":"ABLE","email":"kit@test.example"}'), 'possible_match'), 'true', 'the Feed flags a name that is already on the club''s own list');
+select is(svc_feed_memberships(pg_temp.t('mem-w'), '[{"ext_id":"W2","season":"2090-91","given_name":"Al","family_name":"Affil"}]') #>> '{results,0,possible_match}', null, 'but says nothing about a name in another club');
+select pg_temp.login('regW');
+select is((select count(*)::int from possible_duplicates(pg_temp.t('nsw'))), 0, 'another State sees no duplicates here');
+select pg_temp.logout();
+select pg_temp.login('secA');
+select is((select count(*)::int from possible_duplicates(pg_temp.t('nsw'))), 0, 'nor does a club');
+select throws_ok(format('select merge_people(%L, %L)', (select id from people limit 1), (select id from people offset 1 limit 1)), '42501', null, 'and a club cannot merge people');
+select pg_temp.logout();
+select pg_temp.login('reg');
+insert into kv select 'dup', to_jsonb(d) from possible_duplicates(pg_temp.t('nsw')) d where d.b ->> 'email' = 'kit@test.example' and d.a ->> 'arya_no' = 'AU125';
+select is(pg_temp.v('dup') #>> '{b,email}', 'kit@test.example', 'the State sees the pair, with the ARYA number first');
+select throws_ok(format('select merge_people(%L, (select id from people where given_name = %L))', pg_temp.v('dup') ->> 'person_a', 'Fay'), '22023', null, 'different dates of birth cannot be merged');
+select throws_ok(format('select merge_people((select id from people where given_name = %L), (select id from people where arya_no = %L))', 'Al', 'AU123'), '42501', null, 'someone who is also in another State cannot be merged away');
+select lives_ok(format('select merge_people(%L, %L)', pg_temp.v('dup') ->> 'person_a', pg_temp.v('dup') ->> 'person_b'), 'the State merges them');
+select pg_temp.logout();
+select is((select string_agg(o.slug, ' ' order by o.slug) from memberships m join state_members sm on sm.id = m.state_member_id join orgs o on o.id = m.club_id where sm.person_id = (pg_temp.v('dup') ->> 'person_a')::uuid and m.season_id = pg_temp.t('season')), 'mem-a mem-b', 'one person now has both clubs');
+select is((select count(*)::int from people where id = (pg_temp.v('dup') ->> 'person_b')::uuid), 0, 'and the other record is gone');
+select is(pg_temp.first(pg_temp.feed('{"ext_id":"30","season":"2090-91","given_name":"kit","family_name":"ABLE","email":"kit@test.example"}'), 'status'), 'unchanged', 'the club''s system still finds them by its own number');
+
 select * from finish();
 rollback;

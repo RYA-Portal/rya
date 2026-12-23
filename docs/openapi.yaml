@@ -3,7 +3,7 @@ info:
   title: RYA Feed API
   version: "1.0"
   description: |
-    A club's own system sends its officials and events here. The key already says which club is calling.
+    A club's own system sends its officials, events and members here. The key already says which club is calling.
     Every row carries `ext_id`, your own id for the record, so sending the same row again changes nothing.
     One bad row never stops the others: each row comes back with its own result.
 servers:
@@ -35,9 +35,18 @@ paths:
       summary: Add or change club events, up to 500 at a time
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Event" } } } } } } }
       responses: *results
+  /memberships:
+    post:
+      summary: Add or change the club's members, up to 500 at a time
+      description: |
+        Send a member once your club has approved them. The State then approves each one, and `GET /status` says what it decided.
+        `ext_id` is your club's number for the person, and stays the same every season. Do not send health or emergency details.
+        Answers 403 `MEMBERS_CLOSED` until your State has opened member records.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Membership" } } } } } } }
+      responses: *results
   /status:
     get:
-      summary: What changed on the club's events, and which rows were rejected
+      summary: What changed on the club's events and members, and which rows were rejected
       parameters:
         - { name: since, in: query, description: Only changes after this moment, schema: { type: string, format: date-time } }
       responses:
@@ -50,6 +59,7 @@ paths:
                 properties:
                   as_of: { type: string, format: date-time, description: Send this as `since` next time }
                   events: { type: array, items: { type: object, properties: { ext_id: { type: [string, "null"] }, id: { type: string }, name: { type: string }, tier: { type: string }, status: { type: string }, start_date: { type: string }, end_date: { type: string }, updated_at: { type: string } } } }
+                  memberships: { type: array, description: Only for a key that may send members, items: { type: object, properties: { ext_id: { type: [string, "null"] }, id: { type: string }, season: { type: string }, membership_status: { $ref: "#/components/schemas/MembershipStatus" }, arya_no: { type: [string, "null"] }, note: { type: [string, "null"], description: "When returned, what the State asked you to fix" }, updated_at: { type: string } } } }
                   rejected: { type: array, items: { type: object, properties: { at: { type: string }, area: { type: string }, rows: { type: array, items: { $ref: "#/components/schemas/Result" } } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -99,15 +109,41 @@ components:
         entry_url: { type: string }
         description: { type: string }
         deleted: { type: boolean, description: Cancels the event }
+    MembershipStatus: { type: string, enum: [pending, returned, active, lapsed], description: "pending: waiting for the State. returned: the State asked for a change. active: approved. lapsed: ended" }
+    Membership:
+      type: object
+      required: [ext_id, given_name, family_name]
+      properties:
+        ext_id: { type: string, description: Your club's number for this person }
+        given_name: { type: string }
+        family_name: { type: string }
+        season: { type: string, examples: ["2026-27"], description: Defaults to the season that is running }
+        type: { type: string, enum: [senior, junior, family, social, life, affiliate], default: senior, description: "affiliate: belongs to the State through another club, named in home_club" }
+        home_club: { type: string, description: "For an affiliate, the name of their own club. Used only when the person is new" }
+        paid: { type: boolean, default: false }
+        paid_on: { type: string, format: date }
+        arya_no: { type: string }
+        dob: { type: string, format: date }
+        email: { type: string, format: email }
+        phone: { type: string }
+        address: { type: string }
+        guardian_name: { type: string, description: The State approves a junior only with a parent or guardian's name and email }
+        guardian_email: { type: string, format: email }
+        guardian_phone: { type: string }
+        deleted: { type: boolean, description: Ends the membership for the season }
     Result:
       type: object
       properties:
         ext_id: { type: [string, "null"] }
         id: { type: string }
         status: { type: string, enum: [created, updated, unchanged, rejected] }
-        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED] }
+        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED, UNKNOWN_SEASON, ARYA_NO_MISMATCH, DUPLICATE_MEMBER] }
         reason: { type: string }
         help: { type: string }
+        membership_status: { $ref: "#/components/schemas/MembershipStatus" }
+        arya_no: { type: string }
+        possible_match: { type: boolean, description: Someone with this name is already here. The State checks whether they are the same person }
+        warning: { type: string }
     Results:
       type: object
       properties:
