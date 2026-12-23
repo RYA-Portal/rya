@@ -133,6 +133,23 @@ test("msr-push: creates once, retries safely, then patches", async () => {
   sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'`);
 });
 
+test("msr-push: sends a club day's results once, and looks before it tries again", async () => {
+  sql(`update club_data_config set source = 'portal' where club_id = '${club}' and area = 'events'; update feature_flags set enabled = true where key = 'results' and scope_org_id = (select id from orgs where slug = 'nsw' and type = 'state');
+    do $$ declare e uuid; s uuid; begin insert into events (org_id, name, start_date, end_date, tier, status, class_ids) select '${club}', 'Upload ${tag}', current_date - 1, current_date - 1, 'club', 'completed', array[id] from classes where code = 'DF65' returning id into e;
+      insert into msr_event_links (event_id, class_id, external_event_id, msr_event_id, msr_status, state) select e, id, 'up-${tag}', 70009, 'published', 'synced' from classes where code = 'DF65';
+      s := app.save_results(e, '{"entries":[{"sail_no":"07","helm":"Ann Able"},{"sail_no":"2","helm":"Bob Baker"},{"sail_no":"3","helm":"Cat Cole"},{"sail_no":"4","helm":"Dan Dee"}],"races":[{"no":1,"results":[{"e":0,"place":1},{"e":1,"place":2},{"e":2,"place":3},{"e":3,"code":"DNF"}]}]}', 'typed'); perform app.publish_results(s); end $$`);
+  const state = () => sql(`select concat_ws(' ', results_state, results_url) from msr_event_links where external_event_id = 'up-${tag}'`), again = () => sql(`update msr_event_links set results_next_at = now() where external_event_id = 'up-${tag}'`);
+  calls.length = 0; answer = () => [503, {}]; assert.deepEqual(await (await push()).json(), { "results waiting": 1 });
+  assert.equal(calls[0].url, "/api/scoring/results-upload.php"); assert.equal(calls[0].auth, "Bearer test-msr-key"); assert.equal(calls[0].body.event_id, 70009); assert.deepEqual(calls[0].body.competitors[0].races, { r1: 1 }); assert.deepEqual(calls[0].body.competitors[3].race_codes, { r1: "DNF" });
+  // They did get through: what mySailingResults shows is the same, so nothing is sent twice.
+  const shown = (nett) => ({ ok: true, event: { eventid: 70009 }, results: [["07", 1], ["2", 2], ["3", 3], ["4", nett]].map(([compsailno, n]) => ({ compsailno, compname: "X", results: { r1: n }, racecodes: {}, nettScore: n })) });
+  const posts = () => calls.filter((c) => c.method === "POST").length; again(); answer = () => [200, shown(5)]; assert.deepEqual(await (await push()).json(), { "results sent": 1 }); assert.equal(posts(), 1); assert.equal(state(), "sent"); assert.deepEqual(await (await push()).json(), {});
+  // Older results there do not count as ours.
+  sql(`update msr_event_links set results_state = 'waiting', results_unsure = true, results_next_at = now() where external_event_id = 'up-${tag}'`); answer = (req) => (req.method === "GET" ? [200, shown(4)] : [200, { event_id: 70009, results_url: "/results/70009" }]);
+  assert.deepEqual(await (await push()).json(), { "results sent": 1 }); assert.equal(posts(), 2); assert.equal(state(), "sent https://mysailingresults.com/results/70009");
+  sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'; update feature_flags set enabled = false where key = 'results'; delete from events where name = 'Upload ${tag}'`);
+});
+
 test("msr-read: reads every page, keeps no contact details, and stops on a bad answer", async () => {
   const read = (secret = "test-secret") => fetch(`${url()}/msr-read`, { method: "POST", headers: { "x-cron-secret": secret } });
   assert.equal((await read("wrong")).status, 401);

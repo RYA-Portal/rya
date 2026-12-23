@@ -124,6 +124,8 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 1. Do section 4, then add the Portal's own mySailingResults key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_PORTAL`. It is used for every club.
 2. In the Portal, open **Data and keys** for the club, enter its mySailingResults club number and turn on sending. The queue is sent every 5 minutes.
 
+**Results:** when a club's events are sent, the final results of its club days follow within 5 minutes, and again after a correction. The key needs the **Upload Club Results** permission. Provisional results, State events, high point results and several fleets in one class are not sent. The event's page in the Portal shows what was sent, or why not, and has **Send the results again**.
+
 **Feed clubs:** a club whose events come by Feed, such as SMMC, sends them to mySailingResults from its own system. The Portal does not send them, and will not let sending be switched on.
 
 **Clubs that already send to mySailingResults themselves**, such as SMMC, can have their events read from there. In **Data and keys**, a State admin chooses **Read from mySailingResults** for Club events, and the club number is entered below. The `msr-read` service reads the public list every hour, 10 minutes before the site is built, and needs no key.

@@ -1,11 +1,13 @@
 // The calendar and its events, for clubs, States and ARYA.
 import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, when, date, dates, words, go, refresh, org, isSystem, isNational, has, canCalendar, statusBadge, TIER, classOptions, classCodes, today, AppError } from "../lib.js";
 import { norBadge, writesNor } from "./nor.js";
-import { resultsBadge } from "./results.js";
+import { resultsBadge, runsResults } from "./results.js";
 
 export const clashList = (rows) => h("ul", { class: "clashes" }, rows.map((c) => h("li", null, h("strong", null, c.severity === "clash" ? "Clash: " : c.severity === "warning" ? "Check: " : "Note: "), `${c.event_name}, ${dates(c.start_date, c.end_date)}${c.host ? `, ${c.host}` : ""}${c.state ? ` (${c.state})` : ""}. ${c.rule}.`)));
 const mayWrite = (e) => e.tier === "national" ? isNational("arya_admin", "arya_events") : e.tier === "club" ? canCalendar(org(e.org_id)) : isSystem() || has(e.state_id, "state_admin", "regatta_officer");
 // Where a club's events come from, when that is not the Portal.
+const SENDING = { working: "Being sent", waiting: "Waiting to be sent", needs_review: "Not sent, needs a look", failed: "Not sent" };
+const https = (u) => (/^https:\/\//.test(u ?? "") ? u : null);
 const ELSEWHERE = { feed: "the club's own system", msr: "mySailingResults" };
 const feedClub = async (id) => ELSEWHERE[(await run(db.from("club_data_config").select("source").eq("club_id", id).eq("area", "events")))[0]?.source];
 
@@ -85,6 +87,7 @@ export async function event(o, id) {
       h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/nor/${id}` }, nors.length || e.nor_url ? "Open the Notice of Race" : "Write the Notice of Race"))),
     e.start_date <= today() && e.status !== "withdrawn" && panel("Results", h("p", null, sets.length ? sets.map((s) => [`Version ${s.version} `, resultsBadge(s.status), " "]) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet."), h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/results/${id}` }, "Open the results"))),
     look && panel("Change this event", form([...fields(o, look, e, locked), clash], { ...e, end_date: e.end_date }, { done: "Event saved", change: locked ? null : watch(clash, o, { id: e.id, tier: e.tier, state_id: e.state_id, org_id: e.org_id }), submit: async (v) => { await save(db.from("events").update(tidy(v)).eq("id", id)); refresh(); } })),
-    links.length > 0 && panel("mySailingResults", table([["Class", (l) => classCodes([l.class_id])], ["Status", (l) => words(l.state)], ["Last sent", (l) => when(l.last_synced_at)], ["Problem", (l) => l.last_error ?? ""]], links)),
+    links.length > 0 && panel("mySailingResults", table([["Class", (l) => classCodes([l.class_id])], ["Status", (l) => words(l.state)], ["Last sent", (l) => when(l.last_synced_at)], ["Problem", (l) => l.last_error ?? ""], links.some((l) => l.results_state) && ["Results", (l) => l.results_state && [l.results_state === "sent" ? h("a", { href: https(l.results_url), rel: "noopener" }, `Sent ${when(l.results_synced_at)}`) : SENDING[l.results_state], l.results_error && h("small", null, ` ${l.results_error}`)]]].filter(Boolean), links),
+      links.some((l) => ["sent", "needs_review", "failed"].includes(l.results_state)) && runsResults(o) && h("p", { class: "actions" }, action("Send the results again", async () => { await rpc("msr_results_again", { p_event_id: id }); toast("They go within 5 minutes"); refresh(); }))),
     h("details", null, h("summary", null, "History"), table([["When", (a) => when(a.at)], ["What", (a) => words(a.action)], ["Changed", (a) => Object.keys(a.changed_fields ?? {}).map(words).join(", ")], ["From", (a) => words(a.source)]], log))];
 }
