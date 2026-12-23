@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
-import { norDoc } from "../site/assets/nor.js";
+import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
@@ -68,4 +68,14 @@ test("nor: the answers and the calendar fill the standard template", () => {
 test("nor: an empty draft still makes a document", () => {
   const x = norDoc({ ...FACTS, state: null, host: "State Association", state_host: true, venue: null, address: null, class_names: [] }, {});
   assert.equal(x.sections.length, 19); assert.ok(!/\{\{|undefined|null/.test(JSON.stringify(x))); assert.match(x.sections[0].clauses[0][1], /\(ARYA\), State Association and conducted/);
+});
+test("nor: a club's season says when it races and lists every race day once", () => {
+  const f = { club: "Lake Club", state: "State Association", season: "2026-27", start_date: "2026-07-01", end_date: "2027-06-30", venues: ["Test Lake, 1 Lake Rd"],
+    patterns: [{ weekday: 6, weeks: [1, 3], months: [2, 8, 9], slots: [{ start: "11:00", end: "13:00" }], venue: "Test Lake", series: [{ name: "Scratch", class: "Ten Rater", scoring: "scratch", weeks: [1], months: null, start: "11:00" }] }],
+    days: [{ date: "2026-08-01", time: "11:00", name: "Scratch, Race day 1" }, { date: "2026-08-01", time: "14:00", name: "Club racing" }, { date: "2026-08-15", time: "09:00", name: "Club racing" }] };
+  const x = seasonDoc(f, { contact_name: "Pat Example", eligibility: "Members" }), by = Object.fromEntries(x.sections.map((s) => [s.title, s.clauses[0].slice(1)]));
+  assert.deepEqual(by.Racing, ["The 1st and 3rd Saturday in Aug, Sep and Feb, 11:00 to 13:00."]); assert.deepEqual(by.Series, [["Scratch", "Ten Rater, scratch. The 1st Saturday at 11:00."]]);
+  assert.deepEqual(by["Race days (2)"], [["Sat 1 Aug 2026", "11:00 Scratch, Race day 1\n14:00 Club racing"], ["Sat 15 Aug 2026", "9:00 Club racing"]]);
+  assert.deepEqual(by.Contact, [["name:", "Pat Example"]]); assert.ok(!by["Sailing instructions"], "an empty part is left out"); assert.ok(!/undefined|null/.test(JSON.stringify(x)));
+  assert.match(seasonDoc({ ...f, patterns: [] }, {}).sections.find((s) => s.title === "Racing").clauses[0][1], /^3 race sessions from 1 July 2026/);
 });

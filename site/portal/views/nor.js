@@ -10,11 +10,19 @@ export const writesNor = (e) => above(e) || has(e.org_id, "club_admin", "race_of
 export const decidesNor = (e) => e.tier !== "club" && (above(e) || isNational("arya_admin", "arya_events"));
 const paper = (f, d) => norPaper(f, d, h, `${base}/assets/arya-logo.png`);
 /** Prints the document on its own, without the Portal around it. */
-function printed(f, d) {
-  const copy = h("div", { class: "printing" }, paper(f, d)); document.body.append(copy);
-  addEventListener("afterprint", () => copy.remove(), { once: true }); copy.querySelector("img").decode().catch(() => {}).then(() => print());
+export function printed(node) {
+  const copy = h("div", { class: "printing" }, node); document.body.append(copy);
+  addEventListener("afterprint", () => copy.remove(), { once: true }); (copy.querySelector("img")?.decode() ?? Promise.resolve()).catch(() => {}).then(() => print());
 }
-const printer = (f, d) => h("button", { type: "button", class: "btn", onclick: () => printed(f, d()) }, "Print or save as PDF");
+const printer = (f, d) => h("button", { type: "button", class: "btn", onclick: () => printed(paper(f, d())) }, "Print or save as PDF");
+
+/** The sailing instructions, and a Notice of Race that was made before the Portal had them. */
+function papers(e) {
+  const mine = e.tier === "club" ? writesNor(e) : decidesNor(e);
+  return panel("Papers on the web", form([{ name: "si_url", label: "Sailing instructions", type: "url", max: 500, wide: true, placeholder: "https://", hint: "The address of the page or PDF. It shows on the event's page." },
+    mine && { name: "nor_url", label: "Notice of Race made somewhere else", type: "url", max: 500, wide: true, placeholder: "https://", hint: e.tier === "club" ? "Only if this event's notice was not made here." : "Only if this event's notice was not made here, such as one already on ARYA's website. It confirms the event and stops the reminders." }], e,
+    { done: "Saved", submit: async (v) => { await rpc("set_event_papers", { p_event_id: e.id, p_si_url: v.si_url, p_nor_url: mine ? v.nor_url : e.nor_url }); refresh(); } }));
+}
 
 const TIMES = ["reg_from", "reg_to", "measure_from", "measure_to", "briefing", "first", "last"], YES = [["yes", "Yes"], ["no", "No"]];
 /** The questions of ARYA's Notice of Race form. The event's name, dates, State, club and class come from the calendar. */
@@ -56,6 +64,7 @@ export async function nor(o, id) {
     out && h("p", null, `Version ${out.version} is published. `, h("a", { href: `${base}/events/${id}/nor/` }, "See the public page"), h("small", null, " A new version shows there within an hour or so.")),
     out && forArya && (out.to_arya_at ? h("p", null, `Sent to ARYA ${when(out.to_arya_at)}.`) : h("p", { class: "notice" }, "Not sent to ARYA yet. ", decidesNor(e) && action("Send to ARYA", async () => { await rpc("send_nor_to_arya", { p_nor_id: out.id }); toast("Sent to ARYA"); refresh(); })))];
   if (open?.status === "returned") top.push(h("p", { class: "notice" }, h("strong", null, "Sent back: "), open.comment));
+  if (e.nor_url && !out) top.push(h("p", { class: "notice" }, "This event's Notice of Race was made somewhere else. ", h("a", { href: e.nor_url, rel: "noopener" }, "Open it")));
   if (e.status === "reschedule_pending") top.push(h("p", { class: "notice" }, "A new date is waiting for a decision. The Notice of Race can go on after that."));
 
   let body;
@@ -78,5 +87,5 @@ export async function nor(o, id) {
       paper(f, open.details));
   } else if (out) body = panel(`Version ${out.version}`, h("p", { class: "actions" }, write && h("a", { class: "btn", href: `#${here}?new` }, "Write a new version"), printer(out.facts, () => out.details)), paper(out.facts, out.details));
   else body = h("p", { class: "empty" }, "No Notice of Race yet.");
-  return [...top, body, rows.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (n) => String(n.version)], ["Status", (n) => norBadge(n.status)], ["Published", (n) => when(n.published_at)], ["What changed", (n) => n.changed ?? ""]], rows))];
+  return [...top, body, write && papers(e), rows.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (n) => String(n.version)], ["Status", (n) => norBadge(n.status)], ["Published", (n) => when(n.published_at)], ["What changed", (n) => n.changed ?? ""]], rows))];
 }

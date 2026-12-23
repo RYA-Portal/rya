@@ -1,5 +1,6 @@
 // A club's season pattern, and the yearly State and National schedules.
 import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, badge, date, dates, refresh, org, classOptions, classCodes, csv, readDay, today, TIER, AppError, none, canCalendar } from "../lib.js";
+import { reminders } from "./state.js";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], NTH = ["1st", "2nd", "3rd", "4th", "5th"];
 const months = MON.map((m, i) => [i + 1, m]), weeks = NTH.map((n, i) => [i + 1, n]), hm = (t) => t?.slice(0, 5);
@@ -47,7 +48,7 @@ export async function schedules(o) {
       ["", (p) => [h("button", { type: "button", class: "btn", onclick: () => importCsv(o, p) }, "Add from CSV"), " ", p.status === "draft" && action("Publish", async () => { const n = await rpc("publish_schedule", { p_id: p.id }); toast(`Published with ${n} ${n === 1 ? "event" : "events"}`); refresh(); }, { kind: "primary", confirm: `Publish ${p.name}? Its events become public, and ${o.type === "national" ? "the States are" : "ARYA is"} told.` })]]], plans, "No schedules yet."),
     h("p", { class: "actions" }, seasons.length > 0 && h("button", { type: "button", class: "btn primary", onclick: () => box("Add a schedule", [{ name: "season_id", label: "Season", type: "select", required: true, options: seasons.map((s) => [s.id, s.label]) }, { name: "name", label: "Name", required: true, max: 120, wide: true }], { name: `${o.short_name ?? o.name} schedule` }, (v) => save(db.from("schedules").insert({ ...v, org_id: o.id }))) }, "Add a schedule"),
       h("button", { type: "button", class: "btn", onclick: () => box("Add a season", [{ name: "label", label: "Name", required: true, max: 20, placeholder: "2027-28" }, { name: "start_date", label: "First day", type: "date", required: true }, { name: "end_date", label: "Last day", type: "date", required: true }], null, (v) => save(db.from("seasons").insert({ ...v, org_id: o.id }))) }, "Add a season")),
-    o.type === "state" && await clashReport(o)];
+    o.type === "state" ? await clashReport(o) : await reminders(o)];
 }
 async function clashReport(o) {
   const to = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10), rows = (await rpc("state_clashes", { p_state_id: o.id, p_from: today(), p_to: to })).filter((r) => r.severity !== "info");

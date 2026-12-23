@@ -2,7 +2,7 @@
 import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
 import { look } from "../../site/assets/theme.js";
-import { norPaper } from "../../site/assets/nor.js";
+import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -179,9 +179,15 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
     const offers = (data.join ?? []).filter((j) => j.club_id === c.id), portalJoin = offers.length > 0 && `${u("/portal/")}#/join/${c.id}`;
     const joinUrl = portalJoin || webUrl(site?.join_url), web = webUrl(c.website_url);
     const lapsed = c.status === "lapsed" && html`<p class="notice">This club's affiliation has lapsed. Check with the club before you travel.</p>`;
+    const notices = (data.seasonNors ?? []).filter((n) => n.club_id === c.id).sort((a, b) => b.facts.start_date.localeCompare(a.facts.start_date)), notice = (n) => `${path}season/${n.facts.season}/`;
+    const seasonLinks = notices.length > 0 && html`<p>${notices.map((n) => html`<a href="${u(notice(n))}">Season Notice of Race ${n.facts.season}</a> `)}</p>`;
+    for (const n of notices) add(notice(n), { title: `Season Notice of Race ${n.facts.season}, ${c.name}`, club: full ? c : undefined, nav, body: html`${head("Season Notice of Race", `${c.name}, ${n.facts.season}`)}<div class="wrap event">
+<p class="actions"><button type="button" class="btn primary" data-print hidden>Print or save as PDF</button> <a class="btn" href="${u(full && t.pages.includes("events") ? path + "events/" : path)}">See the calendar</a></p>
+${n.facts.end_date >= cfg.today && html`<p>Race days can change. The calendar has the latest dates.</p>`}${seasonPaper(n.facts, n.details, el)}
+<p class="version"><small>Version ${n.version}, published ${longDate(new Date(n.published_at).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }))}.${n.changed && ` What changed: ${n.changed}`}</small></p></div>` });
     if (!full) {
       add(path, { title: c.name, nav, desc: `${c.name}, ${c.location ?? c.state_code}`, body: html`${head(c.name, c.location, html`<p class="tags">${c.classes.map(classTag)}</p>`)}<div class="wrap cols"><div class="wide">${lapsed}
-${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}${portalJoin && html`<p><a class="btn${web ? "" : " primary"}" href="${portalJoin}">Join ${c.short_name ?? "the club"}</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}</section>${results}</div>
+${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the club's website</a></p>`}${portalJoin && html`<p><a class="btn${web ? "" : " primary"}" href="${portalJoin}">Join ${c.short_name ?? "the club"}</a></p>`}<section><h2>Coming up</h2>${evs.length ? nextUp(evs, 6, true) : empty("The club has not listed any events yet.")}${seasonLinks}</section>${results}</div>
 <div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}<section><h2>Is this your club?</h2><p>Sign in to the Portal to add classes, officials and events.</p><p><a href="${u("/portal/")}">Ask for access</a></p></section></div></div>` });
       continue;
     }
@@ -204,7 +210,7 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
     add(path, { title: c.name, club: c, nav, desc: site.intro, body: html`<section class="clubhero layout-${t.home_layout}">${hero && html`<img class="photo" src="${hero}" alt="">`}<div class="wrap">${logo && html`<img class="mark" src="${logo}" alt="${c.name} logo">`}<div>
 <h1>${site.headline || c.name}</h1>${site.eyebrow && html`<p class="since">${site.eyebrow}</p>`}${site.intro && html`<p>${site.intro}</p>`}<p class="actions">${joinBtn} ${next && html`<a class="btn" href="${next}">What's on next</a>`}</p></div></div></section>
 ${lapsed && html`<div class="wrap">${lapsed}</div>`}${split ? html`<div class="wrap cols"><div>${main}</div><div>${side}</div></div>` : html`<div class="wrap${t.home_layout === "b" && " cols two"}">${put(t.home_sections)}</div>`}` });
-    if (t.pages.includes("events")) add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}${results}</div>` });
+    if (t.pages.includes("events")) add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}${seasonLinks}${results}</div>` });
     if (t.pages.includes("join")) add(path + "join/", { title: `Join ${c.name}`, club: c, nav, body: html`${head(`Join ${c.name}`, site.membership_intro)}<div class="wrap">${tierList}${joinUrl ? html`<p>${joinBtn}</p>` : html`<p>Come along to a race day and talk to one of the officials. Online joining is not open yet.</p>${t.pages.includes("events") && html`<p><a href="${u(path + "events/")}">See when we sail next</a></p>`}`}${constitution}</div>` });
     if (t.pages.includes("about")) add(path + "about/", { title: `About ${c.name}`, club: c, nav, body: html`${head(`About ${c.short_name ?? c.name}`)}<div class="wrap cols"><div class="wide prose">${raw(md(site.about_md ?? ""))}${classes && html`<h2>Classes we sail</h2>${classes}`}</div><div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}</div></div>` });
   }
@@ -221,7 +227,7 @@ ${e.proposed_start && html`<p class="notice">The host has asked to move this eve
 ${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time && ` to ${clock(e.end_time)}`}</dd></div>`}
 ${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
 <div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
-${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] && html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
+${e.nor_late && !off && html`<p class="notice">The Notice of Race is not published yet.</p>`}${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] ? html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>` : webUrl(e.nor_url) && html`<a class="btn" href="${webUrl(e.nor_url)}" rel="noopener">Notice of Race</a>`} ${webUrl(e.si_url) && html`<a class="btn" href="${webUrl(e.si_url)}" rel="noopener">Sailing instructions</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
 ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
     const n = norBy[e.id];
     if (n) add(`/events/${e.id}/nor/`, { title: `Notice of Race, ${e.name}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head("Notice of Race", e.name)}<div class="wrap event">
