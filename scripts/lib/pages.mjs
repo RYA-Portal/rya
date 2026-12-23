@@ -1,7 +1,8 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
-import { html, raw } from "./html.mjs";
+import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
 import { look } from "../../site/assets/theme.js";
+import { norPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -32,6 +33,7 @@ export function pages(data, cfg) {
   const siteBy = Object.fromEntries(data.sites.map((s) => [s.club_id, s.published]));
   const by = (list, key) => list.reduce((m, x) => ((m[x[key]] ??= []).push(x), m), {});
   const officialsBy = by(data.officials, "org_id"), venuesBy = by(data.venues, "org_id");
+  const norBy = Object.fromEntries((data.nors ?? []).map((n) => [n.event_id, n]));
   const clubPath = (c) => `/${c.state_slug}/c/${c.slug}/`;
   const hostPath = (e) => (e.host_type === "club" ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : "/");
   const live = (e) => e.end_date >= cfg.today;
@@ -219,8 +221,15 @@ ${e.proposed_start && html`<p class="notice">The host has asked to move this eve
 ${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time && ` to ${clock(e.end_time)}`}</dd></div>`}
 ${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
 <div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
-${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
+${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] && html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
 ${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
+    const n = norBy[e.id];
+    if (n) add(`/events/${e.id}/nor/`, { title: `Notice of Race, ${e.name}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head("Notice of Race", e.name)}<div class="wrap event">
+${e.status === "withdrawn" && html`<p class="notice">This event is cancelled.</p>`}${e.status === "postponed" && html`<p class="notice">This event is postponed. A new date is not set yet.</p>`}
+${n.outdated && !off && html`<p class="notice">The calendar has changed since this version was published. <a href="${u(`/events/${e.id}/`)}">See the event</a> for its date, venue and classes now.</p>`}
+<p class="actions"><button type="button" class="btn primary" data-print hidden>Print or save as PDF</button> <a class="btn" href="${u(`/events/${e.id}/nor/nor.json`)}">Answers as JSON</a> <a class="btn" href="${u(`/events/${e.id}/`)}">Back to the event</a></p>
+${norPaper(n.facts, n.details, el, u("/assets/arya-logo.png"))}
+<p class="version"><small>Version ${n.version}, published ${longDate(new Date(n.published_at).toLocaleDateString("sv-SE", { timeZone: e.time_zone }))}.${n.changed && ` What changed: ${n.changed}`}</small></p></div>` });
   }
 
   // ------------------------------------------------------------ help, privacy, status

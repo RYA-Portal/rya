@@ -63,3 +63,12 @@ test("a club chooses its theme, its sections and their order, and its pages", as
   for (const [p, h] of Object.entries(out)) if (p.startsWith(path)) { assert.ok(!h.includes(`href="/rya${path}events/"`) && !h.includes(`href="/rya${path}join/"`), p); assert.match(h, /href="\/rya\/privacy\/"/); }
   assert.ok(!out["/index.html"].includes("clubsite"), "national pages keep their own look");
 });
+test("a published Notice of Race has its own page, in the standard form", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), e = data.events.find((x) => x.tier !== "club"), path = `/events/${e.id}/nor/index.html`;
+  const make = (more) => { data.nors = [{ event_id: e.id, version: 2, published_at: "2026-12-20T22:00:00Z", changed: "New <b>fee</b>", outdated: false, facts: { template: "1.4", name: e.name, host: "Lake Club", state: "State Association", start_date: e.start_date, end_date: e.end_date, venue: "Lake", class_names: ["Ten Rater"] }, details: { fee: "25", contact_name: "Pat <script>" }, ...more }]; return pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out; };
+  let out = make({});
+  assert.match(out[`/events/${e.id}/index.html`], new RegExp(`href="/rya/events/${e.id}/nor/"`));
+  assert.match(out[path], /<b>18<\/b>Disclaimer of liability/); assert.match(out[path], /<span>Fee:<\/span><span>\$25<\/span>/); assert.match(out[path], /Pat &lt;script&gt;/);
+  assert.match(out[path], /Version 2, published Mon 21 December 2026\. What changed: New &lt;b&gt;fee/); assert.ok(!out[path].includes("calendar has changed"));
+  assert.match(make({ outdated: true })[path], /calendar has changed since/);
+});

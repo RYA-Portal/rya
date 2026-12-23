@@ -41,6 +41,8 @@ for (const c of data.clubs) {
   out[`${clubPath(c)}events.json`] = JSON.stringify({ club: own.map(slim), state: near.map(slim) });
 }
 for (const e of data.events) cal(`/events/${e.id}/event.ics`, e.name, [e]);
+// The host's answers and the calendar's facts. With the standard template they make the Notice of Race.
+for (const n of data.nors ?? []) if (out[`/events/${n.event_id}/nor/index.html`]) out[`/events/${n.event_id}/nor/nor.json`] = JSON.stringify({ event: url({ id: n.event_id }), version: n.version, published_at: n.published_at, changed: n.changed, facts: n.facts, answers: n.details }, null, 1);
 
 await cp(new URL("site/", root), dist, { recursive: true });
 await cp(new URL("docs/openapi.yaml", root), new URL("help/openapi.yaml", dist));

@@ -133,9 +133,10 @@ function field(f, value) {
     input.value = String(v); if (input.selectedIndex < 0) input.selectedIndex = 0;
   } else if (f.type === "textarea") { input = h("textarea", { ...common, rows: String(f.rows ?? 4), maxlength: f.max && String(f.max) }); input.value = v; }
   else { input = h("input", { ...common, type: f.type ?? "text", maxlength: f.max && String(f.max), min: f.min, max: f.maxValue, step: f.step, autocomplete: f.autocomplete ?? "off", placeholder: f.placeholder }); input.value = f.type === "time" ? String(v).slice(0, 5) : v; }
-  return h("div", { class: `field ${f.wide ? "wide" : ""}` }, h("label", { for: id }, f.label, f.required && h("span", { class: "req" }, " (required)")), input, hint);
+  return h("div", { class: `field ${f.wide ? "wide" : ""}` }, h("label", { for: id }, f.label, (f.required || f.needed) && h("span", { class: "req" }, " (required)")), input, hint);
 }
-/** form([{name,label,type,...}], values, { label, submit }). Empty text comes back as null. */
+/** form([{name,label,type,...}], values, { label, submit }). Empty text comes back as null.
+ * A field that is needed, not required, can be empty in a draft. */
 export function form(fields, values, { label = "Save", submit, change, extra, done } = {}) {
   fields = fields.flat().filter(Boolean);
   const btn = h("button", { class: "btn primary" }, label), foot = h("div", { class: "actions" }, btn, extra), err = h("div");

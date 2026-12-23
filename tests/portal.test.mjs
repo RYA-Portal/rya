@@ -344,6 +344,30 @@ test("a club writes its own email wording over the State's", async () => {
   } finally { sql(`delete from public.email_wording where org_id = '${nsw}'`); }
 });
 
+test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {
+  const name = `Champs ${run}`, email = mail("nor-club"), ev = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) select '${nsw}', '${nsw}', '${name}', '2027-08-07', '2027-08-08', 'state', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
+  await makeUser(email, "smmc", "race_officer"); await makeUser(mail("nor-state"), "nsw", "regatta_officer"); await makeUser(mail("nor-arya"), "arya", "arya_events");
+  const s = await open(mail("nor-state")), dialog = s.locator("dialog").last(); await twoStep(s);
+  await go(s, `/org/${nsw}/event/${ev}`); await s.locator("[name=org_id]").selectOption({ value: club }); await press(s, "Save"); await toast(s, "Event saved");
+
+  const c = await open(email), box = c.locator("dialog").last(), set = (k, v) => c.locator(`[name=${k}]`).fill(v), pick = (k, v) => c.locator(`[name=${k}]`).selectOption(v);
+  await go(c, `/org/${club}/event/${ev}`); await c.getByRole("link", { name: "Write the Notice of Race" }).click(); await at(c, `/org/${club}/nor/${ev}`);
+  await set("fee", "25"); await press(c, "Save draft"); await toast(c, "Draft saved"); await press(c, "Send to New South Wales"); await c.locator(".error", { hasText: "Still needed: the event organiser's name" }).waitFor();
+  for (const [k, v] of Object.entries({ ranking: "yes", entry_method: "online", late_entry: "none", other_fees: "none", scoring: "hms", launching: "wet", arbitration: "yes", catering: "drinks" })) await pick(k, v);
+  for (const [k, v] of Object.entries({ contact_name: "Pat Example", contact_email: "pat@example.test", contact_phone: "0400 000 000", entry_site: "https://enter.example", entry_closes: "2027-08-06", entry_closes_time: "17:00", entry_final: "2027-08-07", entry_final_time: "09:00", payment: "Cash on the day", presentation: "After the last race", prizes: "First three",
+    d0_reg_from: "08:30", d0_reg_to: "09:30", d0_measure_from: "08:30", d0_measure_to: "09:30", d0_briefing: "09:45", d0_first: "10:00", d0_last: "16:00", d1_briefing: "09:45", d1_first: "10:00", d1_last: "15:00" })) await set(k, v);
+  await press(c, "Preview"); await box.getByText("This is an ARYA Ranking Event").waitFor(); await box.getByText("No heat will commence after 1500 hours").waitFor(); await box.getByText("pat@example.test").waitFor();
+  await press(box, "Close"); await press(c, "Send to New South Wales"); await toast(c, "Sent"); await c.getByText("Being checked").first().waitFor();
+
+  await go(s, "/"); await s.getByRole("link", { name: /Notices? of Race to check in New South Wales/ }).click(); await s.getByRole("link", { name }).click(); await at(s, `/org/${nsw}/nor/${ev}`);
+  await press(s, "Send back"); await dialog.locator("[name=note]").fill("Say who may enter"); await press(dialog, "Send back"); await toast(s, "Sent back");
+  await go(c, "/"); await go(c, `/org/${club}/nor/${ev}`); await c.getByText("Say who may enter").waitFor(); assert.equal(await c.locator("[name=d1_last]").inputValue(), "15:00"); await set("notes", "Members only"); await press(c, "Send to New South Wales"); await toast(c, "Sent");
+  await go(s, "/"); await go(s, `/org/${nsw}/nor/${ev}`); await press(s, "Approve and send to ARYA"); await press(dialog, "Approve and send to ARYA"); await toast(s, "Published"); await s.getByText("Sent to ARYA").waitFor();
+  assert.equal(sql(`select status from public.events where id = '${ev}'`), "sanctioned"); assert.equal(sql(`select count(*) from public.nor_public n where event_id = '${ev}' and n::text like '%pat@example.test%'`), "0");
+  assert.equal(sql(`select count(*) from public.email_outbox where code = 'NOR_TO_ARYA' and recipient = '${mail("nor-arya")}' and entity_id = '${ev}'`), "1");
+  await go(c, "/"); await go(c, `/org/${club}/nor/${ev}`); await c.getByRole("link", { name: "Write a new version" }).click(); await c.locator("[name=changed]").waitFor(); assert.equal(await c.locator("[name=fee]").inputValue(), "25");
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");

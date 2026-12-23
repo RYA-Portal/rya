@@ -45,7 +45,7 @@ exception when others then return sqlstate; end $$;
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity), 0, 'every table has RLS on');
 select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon' and privilege_type <> 'SELECT'), 0, 'anonymous visitors can write nothing');
 select is((select array_agg(distinct table_name::text order by table_name::text) from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon'),
-  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','join_public','key_dates_public','officials_public','privacy_public','states_public','venues_public'], 'anonymous visitors read the public views only');
+  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','join_public','key_dates_public','nor_public','officials_public','privacy_public','states_public','venues_public'], 'anonymous visitors read the public views only');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and p.prosecdef and not coalesce(p.proconfig::text like '%search_path=%', false)), 0, 'every definer function fixes its search_path');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and has_function_privilege('anon', p.oid, 'execute')), 0, 'anonymous visitors can call no functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'svc\_%' and has_function_privilege('authenticated', p.oid, 'execute')), 0, 'signed-in users cannot call service functions');
@@ -236,6 +236,39 @@ end $$;
 select x.* from (values ('clubA','01000'), ('secA','00000'), ('race','00000'), ('clubB','00100'), ('clubW','00010'), ('regNsw','00000'), ('wa','00011'), ('nobody','00000')) v(k, w), pg_temp.words_of(v.k, v.w) x;
 set local role anon;
 select is(pg_temp.try('select 1 from public.email_wording'), '42501', 'anon cannot read email_wording');
+reset role;
+
+-- ------------------------------------------------------------ Notices of Race
+insert into events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) select pg_temp.o(h), pg_temp.o(s), n, '2029-02-03', '2029-02-04', t, 'Lake', array[(select id from classes where code = 'IOM')]
+  from (values ('test-a','nsw','NoR 1','state'), ('test-b','nsw','NoR 2','regional'), ('test-w','wa','NoR 3','state'), ('test-a','nsw','NoR 4','club'), ('arya',null,'NoR 5','national')) x(h, s, n, t);
+insert into nors (event_id, version, details, status) select id, 1, '{}', 'submitted' from events where name in ('NoR 1','NoR 2','NoR 3','NoR 4','NoR 5');
+create function pg_temp.nor(n text) returns uuid language sql security definer as $$ select r.id from public.nors r join public.events e on e.id = r.event_id where e.name = n and r.status = 'submitted' $$;
+create function pg_temp.evt(n text) returns uuid language sql security definer as $$ select id from public.events where name = n $$;
+-- For NoR 1 to NoR 5: can they read it, take it back, and send it back.
+create function pg_temp.nors_of(k text, r text, w text, d text) returns setof text language plpgsql as $$
+declare a text := ''; b text := ''; c text := ''; n text; x text;
+begin
+  perform pg_temp.login(k, 'aal2');
+  foreach n in array array['NoR 1','NoR 2','NoR 3','NoR 4','NoR 5'] loop
+    a := a || (select count(*) from nors where event_id = pg_temp.evt(n));
+    x := pg_temp.try(format('select save_nor(%L, ''{}'')', pg_temp.evt(n)));          -- 22023: allowed, but it is being checked
+    b := b || case x when '42501' then '0' when '22023' then '1' else '?' end;
+    x := pg_temp.try(format('select decide_nor(%L, false)', pg_temp.nor(n)));           -- 22023: allowed, but it needs a comment
+    c := c || case x when '42501' then '0' when '22023' then '1' else '?' end;
+  end loop;
+  return next is(a, r, k || ' reads the NoRs: ' || r);
+  return next is(b, w, k || ' writes the NoRs: ' || w);
+  return next is(c, d, k || ' decides the NoRs: ' || d);
+  return next is(pg_temp.try('insert into nors (event_id, version) values (pg_temp.evt(''NoR 1''), 9)') || pg_temp.try('update nors set status = ''draft''') || pg_temp.try('delete from nors'), '425014250142501', k || ' changes no NoR directly');
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('sys','11111','11111','11101'), ('arya','11111','00001','11101'), ('nsw','11010','11010','11000'), ('officer','11010','11010','11000'), ('wa','00100','00100','00100'), ('regNsw','11010','00000','00000'),
+  ('clubA','10010','10010','00000'), ('race','10010','10010','00000'), ('secA','10010','00000','00000'), ('clubB','01000','01000','00000'), ('clubW','00100','00100','00000'), ('nobody','00000','00000','00000')) v(k, r, w, d), pg_temp.nors_of(v.k, v.r, v.w, v.d) x;
+select pg_temp.login('nsw', 'aal1');
+select is(pg_temp.try(format('select decide_nor(%L, true)', pg_temp.nor('NoR 1'))), '42501', 'a State admin without two-step login decides no NoR');
+select pg_temp.logout();
+set local role anon;
+select is(pg_temp.try('select 1 from public.nors') || (select count(*) from nor_public where facts ->> 'name' like 'NoR _'), '425010', 'visitors see no NoR that is not published');
 reset role;
 
 -- ------------------------------------------------------------ suspension
