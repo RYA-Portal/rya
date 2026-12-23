@@ -1,6 +1,7 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
 import { html, raw } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
+import { look } from "../../site/assets/theme.js";
 import { addDays } from "./ics.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -21,14 +22,6 @@ export function dateRange(a, b) {
 export const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "am" : "pm"}`; };
 export const https = (u) => (/^https:\/\//i.test(u ?? "") ? u : null);
 const webUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : null);
-const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c : null);
-
-/** Black or white text, whichever reads better on a club's colour. */
-export function textOn(colour) {
-  const lin = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-  return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? "#06141f" : "#ffffff";
-}
 
 export function pages(data, cfg) {
   const u = (p) => cfg.base + p;
@@ -51,12 +44,11 @@ export function pages(data, cfg) {
 
   function layout({ title, path, nav, body, club, desc, noindex, script }) {
     const c = club && siteBy[club.id];
-    const brand = hex(c?.brand_colour), accent = hex(c?.accent_colour);
-    const style = brand && `--brand:${brand};--on-brand:${textOn(brand)};` + (accent ? `--club-accent:${accent};--on-accent:${textOn(accent)}` : "");
+    const t = c && look(c);
     const link = (href, text, on) => html`<a href="${u(href)}"${on && raw(' aria-current="page"')}>${text}</a>`;
     const st = nav?.state && stateBy[nav.state];
     const menu = club && c?.mode === "full"
-      ? [["", "Home"], ["events/", "Calendar"], ["join/", "Join"], ["about/", "About"]].map(([p, t]) => link(clubPath(club) + p, t, path === clubPath(club) + p))
+      ? [["", "Home"], ["events/", "Calendar"], ["join/", "Join"], ["about/", "About"]].filter(([p]) => !p || t.pages.includes(p.slice(0, -1))).map(([p, t]) => link(clubPath(club) + p, t, path === clubPath(club) + p))
       : st ? [link(`/${st.slug}/clubs/`, "Clubs", nav.on === "clubs"), link(`/${st.slug}/events/`, "Calendar", nav.on === "events"), link("/help/", "Help")]
       : [link("/clubs/", "Clubs", nav?.on === "clubs"), link("/events/", "Calendar", nav?.on === "events"), link("/help/", "Help", nav?.on === "help")];
     const logo = asset(c?.logo_url);
@@ -65,11 +57,11 @@ export function pages(data, cfg) {
 <title>${title}</title>${desc && html`<meta name="description" content="${desc}">`}
 ${(noindex || cfg.preview) && html`<meta name="robots" content="noindex">`}
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'${cfg.api && " " + new URL(cfg.api).origin}; base-uri 'self'; form-action 'self'">
-${cfg.api && html`<meta name="rya-api" content="${cfg.api}">`}<meta name="referrer" content="same-origin"><meta name="theme-color" content="#071b2c">
+${cfg.api && html`<meta name="rya-api" content="${cfg.api}">`}<meta name="referrer" content="same-origin"><meta name="theme-color" content="${t ? t.vars.deep : "#071b2c"}">
 <link rel="icon" href="${u("/assets/icon.svg")}" type="image/svg+xml">
-<link rel="preload" href="${u("/assets/fonts/saira.woff2")}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${u(`/assets/fonts/${{ atkinson: "atkinson", serif: "source-serif" }[t?.font] ?? "saira"}.woff2`)}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>${script && html`<script type="module" src="${u(script)}?v=${cfg.version}"></script>`}
-</head><body${style && html` class="clubsite" style="${style}"`}>
+</head><body${t && html` class="clubsite" data-theme="${t.theme}" data-appearance="${t.appearance}" data-font="${t.font}" style="${t.style}"`}>
 <a class="skip" href="#main">Skip to content</a>
 ${cfg.preview && html`<p class="preview">Preview site. The club list and events were copied from radiosailing.org.au on ${longDate(cfg.copied).slice(4)}. Check dates with the host club.</p>`}
 <header class="top"><div class="wrap">
@@ -179,7 +171,7 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
   }
 
   for (const c of data.clubs) {
-    const site = siteBy[c.id], full = site?.mode === "full", path = clubPath(c), nav = { state: c.state_slug };
+    const site = siteBy[c.id], full = site?.mode === "full", t = site && look(site), path = clubPath(c), nav = { state: c.state_slug };
     const evs = upcoming.filter((e) => e.host_type === "club" && e.host_slug === c.slug && e.state_slug === c.state_slug), results = latestResults(data.events.filter((e) => e.host_id === c.id), 6);
     // A club that takes applications in the Portal shows its prices from there, so they are kept in one place.
     const offers = (data.join ?? []).filter((j) => j.club_id === c.id), portalJoin = offers.length > 0 && `${u("/portal/")}#/join/${c.id}`;
@@ -193,17 +185,26 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
     }
     const seasons = new Set(offers.map((j) => j.season)), tiers = offers.length ? offers.map((j) => ({ name: seasons.size > 1 ? `${j.name}, ${j.season}` : j.name, description: j.description, from: j.type === "family", fees: [["Joining fee", j.joining_fee], ["Club fee", j.club_fee], [j.type === "family" ? "State fee for each person" : "State fee", j.state_fee]].filter(([, n]) => Number(n) > 0).map(([label, amount]) => ({ label, amount })) })) : site.tiers ?? [], money = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, "")}`;
     const tierList = tiers.length > 0 && html`<ul class="tiers">${tiers.map((t) => { const total = (t.fees ?? []).reduce((a, l) => a + Number(l.amount), 0); return html`<li><h3>${t.name}</h3>${(t.fees ?? []).length > 0 && html`<p class="price">${t.from && "From "}${money(total)}</p>`}<p>${t.description}</p>${(t.includes ?? []).length > 0 && html`<ul>${t.includes.map((i) => html`<li>${i}</li>`)}</ul>`}${(t.fees ?? []).length > 1 && html`<dl>${t.fees.map((l) => html`<div><dt>${l.label}</dt><dd>${money(l.amount)}</dd></div>`)}</dl>`}</li>`; })}</ul>`;
-    const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
+    const joinBtn = joinUrl ? html`<a class="btn primary" href="${joinUrl}" rel="noopener">Join ${c.short_name ?? "the club"}</a>` : t.pages.includes("join") && html`<a class="btn primary" href="${u(path + "join/")}">How to join</a>`;
     const constitution = webUrl(site.constitution_url) && html`<p><a href="${webUrl(site.constitution_url)}" rel="noopener">Read the club constitution</a></p>`;
     const hero = asset(site.hero_url), logo = asset(site.logo_url);
-    const weekend = html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}<p><a href="${u(path + "events/")}">See the full calendar</a></p></section>${results}`;
-    const member = html`<section><h2>Membership</h2>${site.membership_intro && html`<p>${site.membership_intro}</p>`}${tierList}<p>${joinBtn}</p>${constitution}</section>`;
-    add(path, { title: c.name, club: c, nav, desc: site.intro, body: html`<section class="clubhero layout-${site.home_layout ?? "a"}">${hero && html`<img class="photo" src="${hero}" alt="">`}<div class="wrap">${logo && html`<img class="mark" src="${logo}" alt="${c.name} logo">`}<div>
-<h1>${site.headline || c.name}</h1>${site.eyebrow && html`<p class="since">${site.eyebrow}</p>`}<p>${site.intro}</p><p class="actions">${joinBtn} <a class="btn" href="#next">What's on next</a></p></div></div></section>
-<div class="wrap${site.home_layout === "b" && " cols two"}">${lapsed}${weekend}${member}</div>` });
-    add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}${results}</div>` });
-    add(path + "join/", { title: `Join ${c.name}`, club: c, nav, body: html`${head(`Join ${c.name}`, site.membership_intro)}<div class="wrap">${tierList}${joinUrl ? html`<p>${joinBtn}</p>` : html`<p>Come along to a race day and talk to one of the officials. Online joining is not open yet.</p><p><a href="${u(path + "events/")}">See when we sail next</a></p>`}${constitution}</div>` });
-    add(path + "about/", { title: `About ${c.name}`, club: c, nav, body: html`${head(`About ${c.short_name ?? c.name}`)}<div class="wrap cols"><div class="wide prose">${raw(md(site.about_md ?? ""))}${c.classes.length > 0 && html`<h2>Classes we sail</h2><p class="tags">${c.classes.map((k) => html`${classTag(k)} <span class="cname">${classBy[k]?.name}</span>`)}</p>`}</div><div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}</div></div>` });
+    const about = site.about_md?.trim(), classes = c.classes.length > 0 && html`<p class="tags">${c.classes.map((k) => html`${classTag(k)} <span class="cname">${classBy[k]?.name}</span>`)}</p>`;
+    const section = {
+      events: html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}${t.pages.includes("events") && html`<p><a href="${u(path + "events/")}">See the full calendar</a></p>`}</section>`,
+      results, membership: html`<section><h2>Membership</h2>${site.membership_intro && html`<p>${site.membership_intro}</p>`}${tierList}${joinBtn && html`<p>${joinBtn}</p>`}${constitution}</section>`,
+      about: about && html`<section class="prose"><h2>About the club</h2>${raw(md(about, 3))}</section>`, classes: classes && html`<section><h2>Classes we sail</h2>${classes}</section>`, venue: venueList(venuesBy[c.id]), officials: people(officialsBy[c.id]),
+    };
+    // The club chooses the sections and their order. In layout c the short ones go in the narrow column.
+    const narrow = ["membership", "classes", "venue", "officials"], put = (keys) => keys.map((k) => section[k]).filter(Boolean);
+    const main = put(t.home_sections.filter((k) => !narrow.includes(k))), side = put(t.home_sections.filter((k) => narrow.includes(k)));
+    const split = t.home_layout === "c" && main.length > 0 && side.length > 0;
+    const next = t.home_sections.includes("events") ? "#next" : t.pages.includes("events") && u(path + "events/");
+    add(path, { title: c.name, club: c, nav, desc: site.intro, body: html`<section class="clubhero layout-${t.home_layout}">${hero && html`<img class="photo" src="${hero}" alt="">`}<div class="wrap">${logo && html`<img class="mark" src="${logo}" alt="${c.name} logo">`}<div>
+<h1>${site.headline || c.name}</h1>${site.eyebrow && html`<p class="since">${site.eyebrow}</p>`}${site.intro && html`<p>${site.intro}</p>`}<p class="actions">${joinBtn} ${next && html`<a class="btn" href="${next}">What's on next</a>`}</p></div></div></section>
+${lapsed && html`<div class="wrap">${lapsed}</div>`}${split ? html`<div class="wrap cols"><div>${main}</div><div>${side}</div></div>` : html`<div class="wrap${t.home_layout === "b" && " cols two"}">${put(t.home_sections)}</div>`}` });
+    if (t.pages.includes("events")) add(path + "events/", { title: `${c.name} calendar`, club: c, nav, body: html`${head("Calendar", null, subscribe(path + "events.ics", "club events"))}<div class="wrap">${evs.length ? html`<form class="filters" data-filters><div class="row"><label class="view">View <select name="view"><option value="">List</option><option value="grid">Month</option></select></label></div></form><p class="count" role="status" data-count></p><div data-list>${byMonth(evs, { ownPage: true })}</div><div data-grid hidden></div><p class="empty" data-none hidden>No events match.</p>` : empty("No events are listed yet.")}${results}</div>` });
+    if (t.pages.includes("join")) add(path + "join/", { title: `Join ${c.name}`, club: c, nav, body: html`${head(`Join ${c.name}`, site.membership_intro)}<div class="wrap">${tierList}${joinUrl ? html`<p>${joinBtn}</p>` : html`<p>Come along to a race day and talk to one of the officials. Online joining is not open yet.</p>${t.pages.includes("events") && html`<p><a href="${u(path + "events/")}">See when we sail next</a></p>`}`}${constitution}</div>` });
+    if (t.pages.includes("about")) add(path + "about/", { title: `About ${c.name}`, club: c, nav, body: html`${head(`About ${c.short_name ?? c.name}`)}<div class="wrap cols"><div class="wide prose">${raw(md(site.about_md ?? ""))}${classes && html`<h2>Classes we sail</h2>${classes}`}</div><div>${venueList(venuesBy[c.id])}${people(officialsBy[c.id])}</div></div>` });
   }
 
   for (const e of data.events) {

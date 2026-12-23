@@ -12,6 +12,7 @@ import { record } from "./views/record.js";
 import { join } from "./views/join.js";
 import { applications } from "./views/applications.js";
 import { fees } from "./views/fees.js";
+import { loadLook, wear, logoAddress } from "./views/look.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -55,7 +56,7 @@ function tooOld() {
   return age > (state.roles.some((r) => r.mfa_required || r.role === "club_admin") ? 12 : 720) * 36e5;
 }
 
-function menu(current, screen) {
+function menu(current, screen, look) {
   const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
   const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
   nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join a club", screen === "join")] : []), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
@@ -63,7 +64,8 @@ function menu(current, screen) {
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));
   pick.value = current?.id ?? "";
-  side.replaceChildren(h("label", { class: "pick" }, h("span", null, "Working in"), pick), ...(current ? [h("ul", null, Object.entries(SCREENS).filter(([, s]) => s[2](current)).map(([k, s]) => h("li", null, link(`#/org/${current.id}/${k}`, s[0], k === screen))))] : []));
+  const logo = current && logoAddress(look?.logo_url);
+  side.replaceChildren(...(logo ? [h("img", { class: "clublogo", src: logo, alt: "" })] : []), h("label", { class: "pick" }, h("span", null, "Working in"), pick), ...(current ? [h("ul", null, Object.entries(SCREENS).filter(([, s]) => s[2](current)).map(([k, s]) => h("li", null, link(`#/org/${current.id}/${k}`, s[0], k === screen))))] : []));
 }
 
 async function route() {
@@ -71,6 +73,10 @@ async function route() {
   const show = (el, title) => { if (me !== turn) return; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${title ?? main.querySelector("h1")?.textContent ?? "Portal"} | RYA Portal`; if (started) { main.focus({ preventScroll: true }); scrollTo(0, 0); } started = true; };
   for (const d of document.querySelectorAll("dialog")) d.close();
   try {
+    // A club's screens, and its form to join, take the look the club has published.
+    const clubId = bits[0] === "join" ? bits[1] : bits[0] === "org" && org(bits[1])?.type === "club" && bits[1], look = await loadLook(clubId);
+    if (me !== turn) return;
+    wear(look);
     // Someone who comes from a club's page to join signs in first, perhaps through an email, and then carries on.
     if (bits[0] === "join" && !state.user) localStorage.setItem("rya-next", path);
     if (!state.user) { nav.replaceChildren(); side.replaceChildren(); return show(signIn(bits[0] === "join" ? "To join a club, first create an account, or sign in if you have one. The club writes to this email address." : null)); }
@@ -79,7 +85,7 @@ async function route() {
     const next = localStorage.getItem("rya-next"); localStorage.removeItem("rya-next");
     if (next && !bits.length) return go(next);
     const o = bits[0] === "org" ? org(bits[1]) : null, screen = bits[0] === "org" ? bits[2] ?? "calendar" : bits[0];
-    menu(o, screen === "event" ? "calendar" : screen);
+    menu(o, screen === "event" ? "calendar" : screen, look);
     if (!bits.length) return show(await home());
     if (bits[0] === "account") return show(await account());
     if (bits[0] === "record") return show(await record());
