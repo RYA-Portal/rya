@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
-import { fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { fromJurySheet, fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
@@ -122,4 +122,11 @@ test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
   assert.deepEqual(x.races[1].results.map((r) => r.place), [2, 2, 1, 4], "2.5 twice is a tie for 2nd"); assert.deepEqual(x.races[2].results.slice(2), [{ e: 2, code: "DNF" }, { e: 3, code: "RDG", points: 3.5 }]);
   assert.throws(() => fromTable([["Sail no", "Skipper", "R1"], ["1", "Ann", "first"]]), /Ann, race 1: "first" is not a place or a code/); assert.throws(() => fromTable([["A", "B"]]), /headings/); assert.throws(() => fromTable([["Sail no", "Skipper"], ["1", "Ann"]]), /column for each race/);
   assert.deepEqual(["", "-", "(3)", "dnf", "12 DNF", "RAF", "[4.5]", "OOD", "3x", "abc"].map(readCell), [null, null, { points: 3 }, { code: "DNF" }, { points: 12, code: "DNF" }, { code: "RET" }, { points: 4.5 }, { code: "DUTY" }, undefined, undefined]);
+});
+
+test("a jury sheet finds the boats, and says which line is wrong", () => {
+  const boats = [{ sail_no: "12", helm: "Ann Able", fleet: "" }, { sail_no: "28", helm: "Bob Baker", fleet: "" }, { sail_no: "28", helm: "Cat Cole", fleet: "B" }], head = ["Sail no", "Helm", "Race", "Kind", "Taken", "Judge", "Note"], read = (...rows) => fromJurySheet([["Jury"], head, ...rows], boats);
+  assert.deepEqual(read(["12", "", "R3", "P 42", "Yes", "J Judge", "Rocking"], ["28", "cat cole", "4", "Umpire", "no", "", ""]), [{ fleet: "", helm: "Ann Able", race: 3, kind: "rule42", taken: true, judge: "J Judge", note: "Rocking" }, { fleet: "B", helm: "Cat Cole", race: 4, kind: "umpire", taken: false, judge: null, note: null }]);
+  assert.equal(read(["12", "", "1", "", "", "", ""])[0].taken, null);
+  assert.throws(() => read(["28", "", "1"]), /two boats have it/); assert.throws(() => read(["9", "", "1"]), /no boat in the results/); assert.throws(() => read(["12", "", "x"]), /is not a race/); assert.throws(() => read(["12", "", "1", "", "maybe"]), /write Yes or No/); assert.throws(() => fromJurySheet([["a"]], boats), /line of headings/);
 });

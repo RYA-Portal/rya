@@ -1,6 +1,7 @@
 // Race day: record races at the water's edge. Built for a phone in the sun, with a signal that comes and goes.
 // Every race goes on a list on this phone first, then to the database, which has the final say and works out the scores.
 import { db, h, run, toast, modal, form, action, problem, confirmBox, dates, badge, AppError, base } from "../lib.js";
+import { cardForm, cardTable } from "../views/cards.js";
 import { clock, overlay, specOf, starts } from "../../assets/race-day.js";
 
 const main = document.getElementById("main"), sync = document.getElementById("sync");
@@ -11,7 +12,7 @@ const call = (name, args) => run(db.rpc(name, args).abortSignal(AbortSignal.time
 /** The database never saw it, or was not able to look: try again later. A refusal has a code of its own. */
 const lost = (e) => !/^(22|23|42|P0)/.test(e.cause?.code ?? "") && !(e instanceof TypeError);
 
-let id = null, day = null, queue = [], tab = "race", fleet = "", work = null, code = null, helms = null, formats = [], format = "", picked = null, sending = false, practice = false;
+let id = null, day = null, queue = [], cardQueue = [], tab = "race", fleet = "", work = null, code = null, helms = null, formats = [], format = "", picked = null, sending = false, practice = false;
 const races = () => overlay(day, queue), boat = (x) => day.entries.find((e) => e.id === x), boats = () => day.entries.filter((e) => e.fleet === fleet);
 const nextNo = () => Math.max(0, ...races().filter((r) => r.fleet === fleet).map((r) => r.no)) + 1;
 const btn = (label, onclick, props = {}) => h("button", { type: "button", class: "btn", onclick, ...props }, label);
@@ -62,7 +63,22 @@ function options() {
     queue.length > 0 && day.officer && h("p", null, h("small", null, "Races can be added in between or deleted once everything is sent."))));
 }
 
+// ------------------------------------------------------------ cards
+/** On this phone first, like a race. The id is made here, so a card that is sent twice is there once. */
+function giveCard(card) {
+  const box = modal(card.id ? "Change the card" : "Give a card", cardForm(day.entries, card, (v, b) => {
+    cardQueue.push({ ...v, ...(card.id ? { id: card.id } : { id: crypto.randomUUID(), new: true, given_at: new Date().toISOString() }), sail_no: b.sail_no }); store.set(`cards:${id}`, cardQueue);
+    box.close(); toast("Card saved"); draw(); send();
+  }));
+}
+function cards() {
+  const waiting = cardQueue.map((c) => ({ ...c, waiting: true, status: "issued" })), list = [...(day.cards ?? []).filter((c) => !cardQueue.some((q) => q.id === c.id)), ...waiting];
+  if (!day.set) return h("p", { class: "empty" }, "The boats are not chosen yet, or the results are posted. Then cards are in the Portal, under Results.");
+  return [h("p", { class: "actions" }, btn("Give a card", () => giveCard({ race: work?.no ?? nextNo() }), { class: "btn primary" })), cardTable(list, (c) => ["issued", "contested"].includes(c.status) && btn("Change", () => giveCard(c))), h("p", null, h("small", null, "The scores follow the cards. To contest a card or take it back, open the event in the Portal, under Results."))];
+}
+
 // ------------------------------------------------------------ sending
+const toSend = () => queue.length + cardQueue.length;
 function take(x) { const { stale, ...d } = x; day = d; store.set(`day:${id}`, { at: Date.now(), day }); }
 async function send() {
   if (practice || sending) return; sending = true; const from = id;
@@ -77,6 +93,15 @@ async function send() {
       done(q); take(x); if (x.stale) clash(q);
       if (work && !store.get(workKey(work.no))) open(work.no, work.insert);
     }
+    let sent = false;
+    while (!queue.length && cardQueue.length && id === from) {
+      const c = cardQueue[0]; status("Sending");
+      try { await call("save_card", { p_event_id: id, p: c }); sent = true; }
+      catch (e) { if (lost(e)) break; modal(`The card for ${c.helm} was not saved`, problem(e)); }
+      if (id !== from) return;
+      cardQueue = cardQueue.filter((x) => x !== c); store.set(`cards:${id}`, cardQueue.length ? cardQueue : null);
+    }
+    if (sent && !queue.length) try { const x = await call("race_day", { p_event_id: id }); if (id === from && !queue.length) take(x); } catch (e) { if (!lost(e)) throw e; }   // the new scores
   } finally { sending = false; }
   draw();
 }
@@ -89,13 +114,13 @@ function clash(q) {
 }
 async function pull() {
   if (!id || practice || document.hidden || sending) return;
-  if (queue.length) return send();
+  if (toSend()) return send();
   const from = id;
   try { const x = await call("race_day", { p_event_id: id, p_race: tab === "race" && work ? work.no : null }); if (id !== from || sending || queue.length) return; const same = JSON.stringify(x) === JSON.stringify(day); offline = false; take(x); if (!same) { if (work && !store.get(workKey(work.no)) && !work.order.length && !Object.keys(work.codes).length) { const max = nextNo(); open(work.no > max || (work.version === 0 && races().some((r) => r.fleet === fleet && r.no === work.no)) ? max : work.no, work.insert); } draw(); } else status(); }
   catch (e) { if (!lost(e)) { id = null; return main.replaceChildren(h("h1", null, "This race day is closed"), problem(e), h("p", null, h("a", { class: "btn", href: "#/" }, "All race days"))); } offline = true; status(); }
 }
 let offline = false;
-function status(text) { sync.textContent = practice ? "Nothing is saved" : queue.length ? (text ?? `${queue.length === 1 ? "1 race" : `${queue.length} races`} to send. No signal`) : !id ? "" : offline ? "No signal. Go on, it is kept here" : "All sent"; sync.className = queue.length || offline ? "wait" : ""; }
+function status(text) { sync.textContent = practice ? "Nothing is saved" : toSend() ? (text ?? `${[[queue.length, "race"], [cardQueue.length, "card"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n === 1 ? "" : "s"}`).join(" and ")} to send. No signal`) : !id ? "" : offline ? "No signal. Go on, it is kept here" : "All sent"; sync.className = toSend() || offline ? "wait" : ""; }
 
 // ------------------------------------------------------------ the screen
 function draw() {
@@ -103,10 +128,11 @@ function draw() {
   const focus = document.activeElement?.dataset?.k, at = main.querySelector(".tiles")?.scrollTop, fleets = [...new Set(day.entries.map((e) => e.fleet))].sort();
   if (!fleets.includes(fleet)) fleet = fleets[0] ?? "";
   if (!day.set && day.officer && !practice) tab = "entries";
-  const tabs = [day.officer && !practice && ["entries", "Entries"], day.set && ["race", "Race"], day.set && ["results", "Results"]].filter(Boolean);
+  const records = day.officer || day.sails !== false; if (!records && !["cards", "results"].includes(tab)) tab = "cards";
+  const tabs = [day.officer && !practice && ["entries", "Entries"], day.set && records && ["race", "Race"], day.set && day.give && ["cards", "Cards"], day.set && ["results", "Results"]].filter(Boolean);
   main.replaceChildren(...[h("div", { class: "dayhead" }, h("h1", null, day.event.name), h("a", { href: "#/" }, "All race days")), tabs.length > 1 && h("nav", { class: "tabs", "aria-label": "Race day" }, tabs.map(([k, t]) => h("button", { type: "button", "data-k": k, "aria-current": tab === k && "page", onclick: () => { tab = k; code = null; picked = null; draw(); } }, t))),
     tab !== "entries" && fleets.length > 1 && h("p", { class: "actions" }, fleets.map((f) => btn(f || "Main fleet", () => { fleet = f; open(nextNo()); draw(); }, { "aria-pressed": String(f === fleet) }))),
-    !day.set && !day.officer ? h("p", { class: "empty" }, "The race officer has not chosen the boats yet, or these results are posted.") : { entries, race, results }[tab]()].flat(9).filter(Boolean));
+    !day.set && !day.officer ? h("p", { class: "empty" }, "The race officer has not chosen the boats yet, or these results are posted.") : { entries, race, cards, results }[tab]()].flat(9).filter(Boolean));
   if (focus) main.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
   if (at) { const t = main.querySelector(".tiles"); if (t) t.scrollTop = at; }
   status();
@@ -133,7 +159,7 @@ function capture() {
     let timer, held = false; const stop = () => clearTimeout(timer);
     return h("button", { type: "button", class: "tile", "data-k": `t${e.id}`, oncontextmenu: (ev) => ev.preventDefault(), onpointerdown: () => { held = false; timer = setTimeout(() => { held = true; navigator.vibrate?.(40); menu(e); }, 550); }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onclick: () => { if (!held) place(e); } }, h("strong", null, e.sail_no), h("span", null, e.helm), e.class && day.event.classes.length !== 1 && h("small", null, e.class));
   };
-  const menu = (e) => { const box = modal(`${e.sail_no} ${e.helm}`, h("p", { class: "actions" }, CODES.map(([c, t]) => btn(t, () => { if (c === "DUTY") clearDuty(); work.codes[e.id] = c; code = null; box.close(); keepWork(); })))); };
+  const menu = (e) => { const box = modal(`${e.sail_no} ${e.helm}`, h("p", { class: "actions" }, CODES.map(([c, t]) => btn(t, () => { if (c === "DUTY") clearDuty(); work.codes[e.id] = c; code = null; box.close(); keepWork(); })), day.give && btn("Yellow card", () => { box.close(); giveCard({ fleet: e.fleet, helm: e.helm, race: work.no }); }))); };
   return [work.type === "handicap" && h("p", null, btn("See the start times", () => { work.started = false; keepWork(); }, { class: "linkish" })), h("div", { class: "capture" },
     h("section", { "aria-label": "Finished" }, h("h3", null, "Finished"), h("ol", { class: "slots" }, work.order.map((x, i) => h("li", null, h("button", { type: "button", class: "slot", "data-k": `s${x}`, "aria-label": `${i + 1}: ${boat(x)?.sail_no} ${boat(x)?.helm}. Tap to undo`, onclick: () => undo(x) }, h("b", null, String(i + 1)), h("strong", null, boat(x)?.sail_no), h("span", null, boat(x)?.helm)), i > 0 && h("button", { type: "button", class: "up", "data-k": `u${x}`, "aria-label": `Move ${boat(x)?.sail_no} up to ${i}`, onclick: () => up(i) }, "↑")))),
       Object.keys(work.codes).length > 0 && h("ul", { class: "slots" }, Object.entries(work.codes).map(([x, c]) => h("li", null, h("button", { type: "button", class: "slot", "data-k": `s${x}`, "aria-label": `${boat(x)?.sail_no} ${boat(x)?.helm}: ${c}. Tap to undo`, onclick: () => undo(x) }, h("b", null, c === "DUTY" ? "RO" : c), h("strong", null, boat(x)?.sail_no), h("span", null, boat(x)?.helm))))), !work.order.length && !Object.keys(work.codes).length && h("p", { class: "empty" }, "Tap each boat as it crosses the line.")),
@@ -146,10 +172,10 @@ function results() {
   const list = races().filter((r) => r.fleet === fleet && r.status !== "abandoned"), rows = [...boats()].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
   if (practice) return h("p", { class: "empty" }, "Practice has no scores. On a real race day they show here after each race.");
   if (!list.length) return h("p", { class: "empty" }, "No races yet.");
-  const cell = (r, e) => { const x = r.results.find((y) => y.entry === e.id), t = !x ? (r.waiting ? "" : "DNC") : r.waiting || x.points == null ? [x.place, x.code].filter(Boolean).join(" ") : [pts(x.points), x.code].filter(Boolean).join(" "); return x?.dropped ? h("s", null, t) : t; };
+  const cell = (r, e) => { const x = r.results.find((y) => y.entry === e.id), m = !r.waiting && day.marks?.find((y) => y.entry === e.id && y.race === r.no), k = m?.code ?? x?.code, p = x?.points ?? m?.points, t = !x && !m?.code ? (r.waiting ? "" : "DNC") : [r.waiting || p == null ? x?.place : pts(p), k].filter(Boolean).join(" "); return [x?.dropped ? h("s", null, t) : t, m?.cards > 0 && h("abbr", { title: "Has a card in this race" }, " Y")]; };
   return [queue.length > 0 && h("p", { class: "notice" }, "Some races are not sent yet. The scores are right once they are."), h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": "Scores today" }, h("table", null, h("thead", null, h("tr", null, ["Place", "Boat", ...list.map((r) => `R${r.no}`), "Nett"].map((t) => h("th", { scope: "col" }, t)))), h("tbody", null, rows.map((e) => h("tr", null, h("td", null, e.rank ? String(e.rank) : ""), h("th", { scope: "row" }, h("strong", null, e.sail_no), ` ${e.helm}`), list.map((r) => h("td", null, cell(r, e))), h("td", null, h("strong", null, pts(e.nett))))))),
     ), list.some((r) => !r.waiting && !r.counted) && h("p", { class: "notice" }, `Races with fewer than ${day.set.format.min_boats} boats do not count.`), h("p", null, h("small", null, `${day.set.format.name}. A score that is crossed out is dropped.`)),
-    day.officer && !day.final && h("section", { class: "panel" }, h("h2", null, "Racing over?"), form([{ name: "report", label: "Race report", type: "textarea", rows: 4, max: 4000, wide: true, hint: "Public. You can leave it out." }], { report: day.set.report }, { label: "Show as provisional", submit: async (v) => { if (queue.length) throw new AppError("Wait until every race is sent."); document.activeElement?.blur(); take(await call("race_day_post", { p_event_id: id, p_report: v.report })); picked = null; posted(); } })),
+    day.officer && !day.final && h("section", { class: "panel" }, h("h2", null, "Racing over?"), form([{ name: "report", label: "Race report", type: "textarea", rows: 4, max: 4000, wide: true, hint: "Public. You can leave it out." }], { report: day.set.report }, { label: "Show as provisional", submit: async (v) => { if (toSend()) throw new AppError("Wait until everything is sent."); document.activeElement?.blur(); take(await call("race_day_post", { p_event_id: id, p_report: v.report })); picked = null; posted(); } })),
     day.officer && day.final && h("p", { class: "notice" }, "This event has final results already. ", h("a", { href: `../#/org/${day.event.org_id}/results/${id}` }, "Finish this correction in the Portal"), ".")];
 }
 function posted() {
@@ -176,7 +202,7 @@ function entries() {
 const SAMPLE = [["12", "Ash Boom"], ["28", "Kit Keel"], ["34", "Sal Mast"], ["45", "Jo Rudder"], ["67", "Max Jib"], ["88", "Lee Bow"]];
 async function days() {
   document.title = "Race day"; day = null; status(); main.replaceChildren(h("h1", null, "Race days"), h("p", null, "Loading."));
-  const kept = Object.keys(localStorage).filter((k) => k.startsWith("raceday:day:")).map((k) => [k.slice(12), store.get(k.slice(8))]).filter(([k, v]) => { if (v && Date.now() - v.at < 7 * 864e5) return true; if (!store.get(`queue:${k}`)) store.set(`day:${k}`, null); return false; });
+  const kept = Object.keys(localStorage).filter((k) => k.startsWith("raceday:day:")).map((k) => [k.slice(12), store.get(k.slice(8))]).filter(([k, v]) => { if (v && Date.now() - v.at < 7 * 864e5) return true; if (!store.get(`queue:${k}`) && !store.get(`cards:${k}`)) store.set(`day:${k}`, null); return false; });
   const card = (e, note) => h("li", null, h("a", { href: `#/${e.id}` }, h("strong", null, e.name), h("span", null, [dates(e.start_date, e.end_date), e.start_time?.slice(0, 5), e.venue].filter(Boolean).join(", ")), h("small", null, note)));
   const end = h("p", { class: "actions" }, h("a", { class: "btn", href: "#/practice" }, "Practice"));
   try {
@@ -184,7 +210,7 @@ async function days() {
     main.replaceChildren(h("h1", null, "Race days"), list.length ? h("ul", { class: "days" }, list.map((e) => card(e, note(e)))) : h("p", { class: "empty" }, "No race days this week that you can record. Race officers and results officers see their club's days here, once the State has opened results."), end);
   } catch (e) {
     const signedIn = lost(e) || (await db.auth.getSession()).data.session;
-    main.replaceChildren(h("h1", null, "Race days"), signedIn ? (lost(e) ? h("p", { class: "notice" }, "No signal. These are the days kept on this phone.") : problem(e)) : h("p", null, h("a", { class: "btn primary", href: "../" }, "Sign in to the Portal"), " Then open Race day again."), kept.length > 0 && h("ul", { class: "days" }, kept.map(([, v]) => card(v.day.event, store.get(`queue:${v.day.event.id}`) ? "Has races to send" : "On this phone"))), end);
+    main.replaceChildren(h("h1", null, "Race days"), signedIn ? (lost(e) ? h("p", { class: "notice" }, "No signal. These are the days kept on this phone.") : problem(e)) : h("p", null, h("a", { class: "btn primary", href: "../" }, "Sign in to the Portal"), " Then open Race day again."), kept.length > 0 && h("ul", { class: "days" }, kept.map(([, v]) => card(v.day.event, store.get(`queue:${v.day.event.id}`) || store.get(`cards:${v.day.event.id}`) ? "Has something to send" : "On this phone"))), end);
   }
 }
 function sample() {
@@ -193,10 +219,10 @@ function sample() {
 }
 async function route() {
   for (const d of document.querySelectorAll("dialog")) d.close();
-  const to = location.hash.replace(/^#\/?/, ""); practice = to === "practice"; id = /^[0-9a-f-]{36}$/.test(to) ? to : null; work = helms = picked = code = null; format = ""; fleet = ""; tab = "race"; queue = []; offline = false;
+  const to = location.hash.replace(/^#\/?/, ""); practice = to === "practice"; id = /^[0-9a-f-]{36}$/.test(to) ? to : null; work = helms = picked = code = null; format = ""; fleet = ""; tab = "race"; queue = []; cardQueue = []; offline = false;
   if (practice) { day = sample(); open(1); return draw(); }
   if (!id) return days();
-  queue = store.get(`queue:${id}`) ?? []; day = store.get(`day:${id}`)?.day ?? null;
+  queue = store.get(`queue:${id}`) ?? []; cardQueue = store.get(`cards:${id}`) ?? []; day = store.get(`day:${id}`)?.day ?? null;
   if (day?.set) { open(nextNo()); draw(); } else main.replaceChildren(h("p", null, "Loading."));
   const from = id;
   try { const x = await call("race_day", { p_event_id: id }); if (id !== from) return; take(x); if (!day.set && day.live) return posted(); open(nextNo()); draw(); send(); }

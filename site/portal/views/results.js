@@ -1,6 +1,7 @@
 // Results: enter them or read them from a file, show them as provisional, finish them, and check them for a State or ARYA. Series and formats are in series.js.
 import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, words, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError } from "../lib.js";
-import { readResults, code } from "../../assets/results-file.js";
+import { fromJurySheet, readResults, code } from "../../assets/results-file.js";
+import { KIND, cardBadge, cardForm, cardTable } from "./cards.js";
 import { seriesPanels } from "./series.js";
 import { rankingPanel } from "./rankings.js";
 
@@ -9,7 +10,7 @@ export const resultsBadge = (s) => badge(STATUS[s], s === "withdrawn" ? "b-withd
 const REASONS = [["scoring_error", "A scoring mistake"], ["protest_decision", "A protest decision"], ["redress", "Redress"], ["appeal_decision", "An appeal decision"], ["data_fix", "Another correction"]];
 /** These mirror app.can_run_series, app.can_write_results and app.can_decide_results. The database has the final say. */
 export const runsResults = (o) => isSystem() || (o.type === "national" ? isNational("arya_admin", "arya_events") : has(o.id, "club_admin", "race_officer", "results_officer", "class_registrar", "state_admin", "state_results_officer") || (o.type === "club" && has(o.state_id, "state_admin")));
-export const seesResults = (o) => runsResults(o) || (o.type === "state" && has(o.id, "results_approver"));
+export const seesResults = (o) => runsResults(o) || has(o.id, "judge") || (o.type === "state" && has(o.id, "results_approver"));
 export const decidesResults = (e) => e.tier !== "club" && (isSystem() || (e.tier === "national" ? isNational("arya_admin", "arya_events") : has(e.state_id, "state_admin", "results_approver")));
 const btn = (label, onclick, kind = "") => h("button", { type: "button", class: `btn ${kind}`, onclick }, label);
 const daysFrom = (d) => (Date.parse(d) - Date.parse(today())) / 864e5;
@@ -22,10 +23,10 @@ export async function results(o, id) {
   let q = db.from("events").select("id,name,start_date,end_date,tier,results_url,result_sets(version,status)").lte("start_date", today()).neq("status", "withdrawn").order("start_date", { ascending: false }).order("start_time", { ascending: false }).limit(more ? 500 : 60);
   if (!more) q = q.gte("end_date", since);
   q = o.type === "national" ? q.eq("tier", "national") : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("org_id", o.id);
-  const [rows, panels, ranks] = await Promise.all([run(q), runsResults(o) || o.type !== "state" ? seriesPanels(o) : [], runsResults(o) ? rankingPanel(o) : []]);
+  const [rows, cards, panels, ranks] = await Promise.all([run(q), rpc("card_register", { p_org_id: o.id }), runsResults(o) || o.type !== "state" ? seriesPanels(o) : [], runsResults(o) ? rankingPanel(o) : []]);
   const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet"; };
   return [h("h1", null, "Results", h("small", null, o.name)), panel("Race days", table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days."),
-    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), ranks, panels];
+    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), cards.length > 0 && h("details", null, h("summary", null, `Cards in the last 12 months (${cards.length})`), table([["Date", (c) => dates(c.date, c.date)], ["Event", (c) => h("a", { href: `#/org/${o.id}/results/${c.event_id}` }, c.event)], ["Race", (c) => `R${c.race}`], ["Boat", (c) => `${c.sail_no} ${c.helm}`], ["Card", (c) => KIND[c.kind]], ["Status", cardBadge]], cards)), ranks, panels];
 }
 
 // ------------------------------------------------------------ one event
@@ -35,15 +36,16 @@ async function sheet(o, id) {
   const sets = all.sets, draft = sets.find((s) => s.status === "draft"), wait = sets.find((s) => ["provisional", "submitted"].includes(s.status)), out = sets.find((s) => s.status === "published"), down = sets.find((s) => s.status === "withdrawn");
   const params = new URLSearchParams(location.hash.split("?")[1]), here = `/org/${o.id}/results/${id}`, write = all.write && all.open && all.source === "portal" && e.status !== "withdrawn";
   const asked = sets.find((s) => String(s.version) === params.get("v")), show = asked ?? draft ?? wait ?? out ?? down, editing = write && wait?.status !== "submitted" && (params.has("edit") || !show);
-  const lines = show && (await rpc("result_lines", { p_set_id: show.id })), host = state.orgs.find((x) => x.id === e.org_id)?.name ?? "";
+  const [lines, jury] = await Promise.all([show && rpc("result_lines", { p_set_id: show.id }), rpc("event_cards", { p_event_id: id, p_set_id: show?.id ?? null })]), host = state.orgs.find((x) => x.id === e.org_id)?.name ?? "";
   const top = [h("h1", null, "Results", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
     !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
     all.source !== "portal" && h("p", { class: "notice" }, all.source === "msr" ? "This club's results are read from mySailingResults. Change them there. A change can take an hour to reach us." : "This club's results come from its own system. Change them there."),
     write && daysFrom(e.end_date) >= -3 && daysFrom(e.start_date) <= 8 && h("p", { class: "actions" }, h("a", { class: "btn", href: `raceday/#/${id}` }, "Race day"), h("small", null, "Record races at the lake, on a phone.")),
     (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so."))];
-  if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here)];
+  if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here, jury.cards)];
   if (!show) return [...top, h("p", { class: "empty" }, "No results yet.")];
 
+  for (const m of jury.marks ?? []) { const n = lines.entries.find((x) => x.id === m.entry); (n.marks ??= {})[m.race] = m; }
   const stops = (show.problems ?? []).filter((p) => p.stop), notes = (show.problems ?? []).filter((p) => !p.stop), current = !["replaced", "withdrawn"].includes(show.status);
   const act = (label, name, done, opt) => action(label, async () => { await rpc(name, { p_set_id: show.id }); toast(done); go(here); }, opt);
   const ask = (label, title, name, args, hint) => btn(label, () => { const b = modal(title, form([{ name: "note", label: "Why", type: "textarea", rows: 3, max: 500, wide: true, required: true, hint }], null, { label, submit: async (v) => { await rpc(name, { p_set_id: show.id, ...args(v.note) }); b.close(); toast("Done"); go(here); } })); });
@@ -63,7 +65,7 @@ async function sheet(o, id) {
     draft && out && show === draft && h("p", null, `Version ${out.version} stays public until this one is published.`), show.reason && h("p", null, h("strong", null, show.status === "withdrawn" ? "Why: " : "What changed: "), show.reason),
     current && (stops.length + notes.length > 0) && h("div", { class: "notice" }, stops.length > 0 && [h("p", null, h("strong", null, "To do before they are final")), h("ul", null, stops.map((p) => h("li", null, p.text)))], notes.length > 0 && [h("p", null, h("strong", null, "Have a look at")), h("ul", null, notes.map((p) => h("li", null, p.text)))]),
     h("p", { class: "actions" }, buttons), h("p", null, `${show.format_name}, ${show.system === "low" ? "low" : "high"} point.`, show.posted_at && ` Public since ${when(show.posted_at)}.`),
-    scores(lines, show, all, o), starts(lines), show.report && panel("Race report", show.report.split("\n").map((t) => h("p", null, t))),
+    scores(lines, show, all, o), cards(e, all, jury, lines, show, here), starts(lines), show.report && panel("Race report", show.report.split("\n").map((t) => h("p", null, t))),
     sets.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (s) => h("a", { href: `#${here}?v=${s.version}` }, String(s.version))], ["Status", (s) => resultsBadge(s.status)], ["Published", (s) => when(s.published_at)], ["What changed", (s) => s.reason ?? ""]], sets))];
 }
 
@@ -74,10 +76,23 @@ function scores(lines, set, all, o) {
   return groups(lines.entries).map((fleet) => {
     const races = lines.races.filter((r) => r.fleet === fleet), rows = lines.entries.filter((n) => n.fleet === fleet).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
     const who = (n) => [n.helm, !n.person_id && [" ", (all.write || all.decide) && ["draft", "provisional", "submitted", "published"].includes(set.status) ? h("button", { type: "button", class: "linkish", onclick: () => pick(n) }, n.is_guest ? "Guest" : "Not matched") : badge(n.is_guest ? "Guest" : "Not matched")]];
-    const cell = (n, r) => { const s = n.scores[r.no], t = s ? (r.counted && s.points != null ? [num(s.points), s.code].filter(Boolean).join(" ") : [s.place, s.code].filter(Boolean).join(" ")) : r.status === "abandoned" ? "" : "DNC"; return s?.dropped ? h("s", null, t) : t; };
+    const cell = (n, r) => { const s = n.scores[r.no], m = n.marks?.[r.no], c = m?.code ?? s?.code, t = s || m?.code ? (r.counted && (s?.points ?? m?.points) != null ? [num(s?.points ?? m.points), c].filter(Boolean).join(" ") : [s?.place, c].filter(Boolean).join(" ")) : r.status === "abandoned" ? "" : "DNC"; return [s?.dropped ? h("s", null, t) : t, m?.cards > 0 && h("abbr", { title: "Has a card in this race" }, " Y")]; };
     return [fleet && h("h3", null, fleet), h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": `Results ${fleet}` }, h("table", null, h("thead", null, h("tr", null, ["Place", "Sail", "Helm", many && "Class", clubs && "Club"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)), races.map((r) => h("th", { scope: "col", title: `Race ${r.no}, ${r.type}` }, `R${r.no}`, r.type === "handicap" && h("small", null, " H"), r.status === "abandoned" ? h("small", null, " abandoned") : !r.counted && h("small", null, " no result"))), h("th", { scope: "col" }, "Total"), h("th", { scope: "col" }, "Nett"))),
       h("tbody", null, rows.map((n) => h("tr", null, h("td", null, n.rank ? String(n.rank) : ""), h("td", null, n.sail_no), h("th", { scope: "row" }, who(n)), many && h("td", null, n.class ?? ""), clubs && h("td", null, n.club ?? ""), races.map((r) => h("td", null, cell(n, r))), h("td", null, num(n.gross)), h("td", null, h("strong", null, num(n.nett))))))))];
   });
+}
+/** Yellow cards and umpire penalties. The scores follow them. */
+function cards(e, all, jury, lines, show, here) {
+  const give = jury.give && all.open && all.source === "portal" && e.status !== "withdrawn" && !["submitted", "replaced"].includes(show.status); if (!give && !jury.cards.length) return null;
+  const save = async (p) => rpc("save_card", { p_event_id: e.id, p }), decide = async (c, status, reason) => { await rpc("decide_card", { p_card_id: c.id, p_status: status, p_reason: reason }); refresh(); };
+  const open = (c) => { const b = modal(c ? "Change the card" : "Give a card", cardForm(lines.entries, c, async (v) => { await save({ ...v, id: c?.id }); b.close(); toast("Card saved"); go(here); })); };
+  const why = (label, c, status, required) => btn(label, () => { const b = modal(`${label}: ${c.helm}, race ${c.race}`, form([{ name: "reason", label: "Why", required, max: 500, wide: true, hint: "The sailor sees it too." }], null, { label, submit: async (v) => { await decide(c, status, v.reason); b.close(); } })); });
+  const buttons = (c) => !give && !jury.decide ? null : [give && ["issued", "contested"].includes(c.status) && btn("Change", () => open(c)), jury.decide && c.status !== "contested" && action(c.status === "issued" ? "Contested" : "Open again", () => decide(c, "contested")), jury.decide && c.status === "contested" && why("It stands", c, "upheld", false), (c.status === "contested" ? jury.decide : c.status === "issued" && (jury.decide || c.mine)) && why(c.status === "contested" ? "Overturn" : "Take back", c, "overturned", true)];
+  const read = async (ev) => { const f = ev.target.files[0], at = ev.target.closest(".actions"); ev.target.value = ""; at.querySelector(".error")?.remove(); if (!f) return;
+    try { let list; try { list = fromJurySheet(csv(await f.text()), lines.entries); } catch (x) { throw new AppError(x.message); } const fresh = list.filter((v) => !jury.cards.some((c) => c.helm === v.helm && c.fleet === v.fleet && c.race === v.race && c.kind === v.kind)); for (const v of fresh) await save(v); toast(`${fresh.length} added${fresh.length < list.length ? `, ${list.length - fresh.length} were there already` : ""}`); go(here); }
+    catch (x) { at.append(h("p", { class: "notice error", role: "alert" }, x.message)); } };
+  return panel("Cards", jury.changed && h("p", { class: "notice" }, "A card has changed since these results were published. Choose Correct these results, and the new version uses it."), cardTable(jury.cards, buttons),
+    give && h("p", { class: "actions" }, btn("Give a card", () => open()), h("label", { class: "btn" }, "Read a jury sheet", h("input", { type: "file", class: "sr", accept: ".csv,text/csv", onchange: read })), h("small", null, "A CSV with Sail no and Race, and if you have them Kind, Taken, Judge and Note.")));
 }
 /** Seconds each boat waits at the next start, from the lowest. */
 function starts(lines) {
@@ -102,7 +117,7 @@ export function typed(text) {
 }
 const shown = (s) => (s ? [s.place, s.code, s.given == null ? null : num(s.given)].filter((x) => x != null).join(" ") : "");
 
-async function editor(o, e, all, from, lines, out, here) {
+async function editor(o, e, all, from, lines, out, here, cards) {
   const [formats, helms, series] = await Promise.all([run(db.from("racing_formats").select("id,name,org_id,active,specs").or(`org_id.is.null,org_id.eq.${e.org_id}`).order("name")), rpc("results_helms", { p_event_id: e.id }), all.series]);
   const one = e.class_ids.length === 1, codes = state.classes.filter((c) => !e.class_ids.length || e.class_ids.includes(c.id)).map((c) => c.code);
   const blank = () => ({ sail_no: "", helm: "", class: "", club: "", fleet: "", cells: {} }), spec = (n) => { const f = formats.find((x) => x.id === el.read().format_id); let k = n; for (const s of f?.specs ?? []) { if (k <= s.count) return s; k -= s.count; } return f?.specs.at(-1); };
@@ -116,7 +131,7 @@ async function editor(o, e, all, from, lines, out, here) {
   const grid = h("div", { class: "sheet edit" }), names = h("datalist", { id: "helms" }, helms.map((x) => h("option", { value: x.helm }, [x.sail_no, x.class, x.club].filter(Boolean).join(", "))));
   const input = (r, k, label, w, extra) => h("input", { value: r[k] ?? "", "aria-label": label, style: `width:${w}rem`, maxlength: "120", oninput: (ev) => { r[k] = ev.target.value; dirty = true; }, ...extra });
   const about = (r) => { const b = modal(`Race ${r.no}`, form([{ name: "type", label: "Kind", type: "select", blank: "As the format says", options: [["scratch", "Scratch"], ["handicap", "Handicap"]] }, { name: "weight", label: "Counts", type: "number", min: "0.1", maxValue: "10", step: "0.1", hint: "2 counts double. Empty: as the format says." }, { name: "off", label: "Abandoned", type: "checkbox", hint: "It keeps its number and has no scores." }], { type: r.type, weight: r.weight, off: r.status === "abandoned" },
-    { label: "Done", submit: (v) => { Object.assign(r, { type: v.type, weight: v.weight, status: v.off ? "abandoned" : "sailed" }); dirty = true; b.close(); draw(); }, extra: action("Delete race", async () => { races = races.filter((x) => x !== r); for (const x of races) if (x.no > r.no) { for (const row of rows) { row.cells[x.no - 1] = row.cells[x.no]; delete row.cells[x.no]; } x.no--; } if (!races.some((x) => x.no === r.no)) for (const row of rows) delete row.cells[r.no]; dirty = true; b.close(); draw(); }) })); };
+    { label: "Done", submit: (v) => { Object.assign(r, { type: v.type, weight: v.weight, status: v.off ? "abandoned" : "sailed" }); dirty = true; b.close(); draw(); }, extra: action("Delete race", async () => { if (cards.some((c) => c.status !== "overturned" && c.race >= r.no)) throw new AppError("A boat has a card in this race or a later one. Delete the race on Race day, or take the card back first."); races = races.filter((x) => x !== r); for (const x of races) if (x.no > r.no) { for (const row of rows) { row.cells[x.no - 1] = row.cells[x.no]; delete row.cells[x.no]; } x.no--; } if (!races.some((x) => x.no === r.no)) for (const row of rows) delete row.cells[r.no]; dirty = true; b.close(); draw(); }) })); };
   const draw = () => {
     grid.replaceChildren(h("table", null, h("thead", null, h("tr", null, h("th", { scope: "col" }, "Helm"), h("th", { scope: "col" }, "Sail no"), !one && h("th", { scope: "col" }, "Class"), clubs && h("th", { scope: "col" }, "Club"), fleets && h("th", { scope: "col" }, "Fleet"),
       races.map((r) => h("th", { scope: "col" }, h("button", { type: "button", class: "linkish", title: "Kind, abandon or delete", onclick: () => about(r) }, `R${r.no}`), (r.type ?? spec(r.no)?.type) === "handicap" && h("small", null, " H"), r.status === "abandoned" && h("small", null, " abandoned"))), h("th", null, h("span", { class: "sr" }, "Remove")))),

@@ -1,6 +1,7 @@
 // My sailing record: a member's own details, boats and privacy choices, and the same for a parent. See 1000_my_record.sql.
 import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, today, words, refresh, none, base } from "../lib.js";
 import { REG, HRN, FACTS } from "./boats.js";
+import { KIND, cardBadge } from "./cards.js";
 
 const LABEL = { given_name: "Given name", family_name: "Family name", dob: "Date of birth", email: "Email", phone: "Phone", address: "Address", arya_no: "ARYA number", guardian_name: "Parent or guardian", guardian_email: "Parent or guardian's email", guardian_phone: "Parent or guardian's phone",
   class: "Class", hrn: "Hull number", sail_no: "Sail number", name: "Boat name", model: "Design or model", colour: "Hull colour" };
@@ -63,10 +64,10 @@ function findMine(r) {
 }
 
 export async function record() {
-  const r = await rpc("my_record"), heading = h("h1", null, "My sailing record");
+  const [r, cards] = await Promise.all([rpc("my_record"), rpc("my_cards")]), heading = h("h1", null, "My sailing record");
   if (!r.clubs.length) return [heading, none("Member records are not open in your State yet.")];
   return [heading, !r.has_own && findMine(r), ...r.records.map((m) => panel(`${m.details.given_name} ${m.details.family_name}`,
     h("p", null, m.speaks === "guardian" && "You are the parent or guardian. ", [m.club, m.state, m.arya_no && `ARYA number ${m.arya_no}`].filter(Boolean).join(", "), "."),
     requests(m), details(m), boats(m), h("h3", null, "Memberships"),
-    table([["Club", (x) => x.club], ["Season", (x) => x.season], ["Membership", (x) => words(x.type)], ["Paid", (x) => (x.paid ? "Yes" : "No")], ["Status", (x) => badge(...MEMBER[x.status])]], m.memberships, "No memberships."), privacy(m)))];
+    table([["Club", (x) => x.club], ["Season", (x) => x.season], ["Membership", (x) => words(x.type)], ["Paid", (x) => (x.paid ? "Yes" : "No")], ["Status", (x) => badge(...MEMBER[x.status])]], m.memberships, "No memberships."), ((mine) => mine.length > 0 && [h("h3", null, "Cards"), table([["Date", (c) => date(c.date)], ["Event", (c) => c.event], ["Race", (c) => `R${c.race}`], ["Card", (c) => KIND[c.kind]], ["Penalty", (c) => (c.taken == null ? "Not known yet" : c.taken ? "Taken" : "Not taken")], ["Status", (c) => [cardBadge(c), c.reason && h("small", null, h("br"), c.reason)]]], mine)])(cards.filter((c) => c.person_id === m.person_id)), privacy(m)))];
 }

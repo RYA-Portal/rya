@@ -1,6 +1,6 @@
 // Keeps the race day page on the phone, so it opens with no signal. The network comes first, so a new version is used as soon as there is one.
 // Only our own files are kept. Results go through the page's own list of things to send.
-const KEEP = "race-day-1", FILES = ["./", "raceday.js", "raceday.css", "../portal.css", "../lib.js", "../config.js", "../vendor/supabase.js", "../../assets/site.css", "../../assets/race-day.js", "../../assets/md.js", "../../assets/report.js", "../../assets/icon.svg", "../../assets/fonts/saira.woff2"];
+const KEEP = "race-day-2", FILES = ["./", "raceday.js", "raceday.css", "../portal.css", "../lib.js", "../views/cards.js", "../config.js", "../vendor/supabase.js", "../../assets/site.css", "../../assets/race-day.js", "../../assets/md.js", "../../assets/report.js", "../../assets/icon.svg", "../../assets/fonts/saira.woff2"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(KEEP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((all) => Promise.all(all.filter((k) => k.startsWith("race-day-") && k !== KEEP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

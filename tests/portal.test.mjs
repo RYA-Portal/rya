@@ -412,6 +412,29 @@ test("race day: boats, races with no signal, two scorers at once and the first r
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
+test("cards: a judge gives one with no signal, the scores follow, and the race officer overturns it", async () => {
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), entries = JSON.stringify([1, 2, 3, 4].map((n) => ({ sail_no: `7${n}`, helm: `Card Helm${n}${run}` }))), races = JSON.stringify([1, 2].map((no) => ({ no, results: [0, 1, 2, 3].map((e) => ({ e, place: e + 1 })) })));
+  const own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) select '${club}', '${nsw}', 'Card day ${run}', '${day}', '${day}', 'club', 'sanctioned', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
+  sql(`select app.save_results('${own}', '{"entries":${entries},"races":${races}}', 'typed')`);
+  await makeUser(mail("judge"), "smmc", "judge"); await makeUser(mail("card-ro"), "smmc", "race_officer");
+  const j = await open(mail("judge")), box = j.locator("dialog").last(), sent = () => j.locator("#sync", { hasText: "All sent" }).waitFor(), row = (n) => j.locator(".sheet tbody tr", { hasText: `7${n}` }).innerText();
+  await j.setViewportSize({ width: 390, height: 800 }); await go(j, "/"); await j.getByRole("link", { name: `Race day: Card day ${run}` }).click(); await j.getByRole("button", { name: "Give a card" }).waitFor();
+  assert.deepEqual(await j.locator(".tabs button").allInnerTexts(), ["Cards", "Results"], "a judge records no races");
+  await j.context().setOffline(true); await press(j, "Give a card"); await box.locator("[name=boat]").selectOption({ label: `71 Card Helm1${run}` }); await box.locator("[name=race]").fill("2"); await box.locator("[name=taken]").selectOption("false"); await press(box, "Give card");
+  await j.locator("#sync.wait", { hasText: "1 card to send" }).waitFor(); await j.getByText("To send", { exact: true }).waitFor(); assert.equal(await j.evaluate(() => document.documentElement.scrollWidth), 390); await j.context().setOffline(false); await sent();
+  await j.getByText("DSQ").waitFor(); await press(j, "Results"); assert.match(await row(1), /5 DSQ Y/); assert.match(await row(2), /\t2\t1\t3/);
+
+  const p = await open(mail("card-ro")), top = p.locator("dialog").last(), panel = p.locator(".panel", { has: p.getByRole("heading", { name: "Cards" }) }), here = `/org/${club}/results/${own}`;
+  await go(p, here); await p.locator(".sheet").getByText("5 DSQ").waitFor(); await p.locator("input[accept='.csv,text/csv']").setInputFiles({ name: "jury.csv", mimeType: "text/csv", buffer: Buffer.from("Sail no,Race,Taken\n71,2,No\n72,1,\n") });
+  await toast(p, "1 added, 1 were there already"); await p.getByText("say if the boat took its penalty").waitFor();
+  await panel.getByRole("row", { name: /72/ }).getByRole("button", { name: "Change" }).click(); await top.locator("[name=taken]").selectOption("true"); await press(top, "Save card"); await toast(p, "Card saved");
+  await panel.getByRole("row", { name: /71/ }).getByRole("button", { name: "Contested" }).click(); await p.getByText("it is contested. Say if it stands").waitFor(); await press(panel, "Overturn"); await top.locator("[name=reason]").fill("The judge saw another boat"); await press(top, "Overturn");
+  await panel.getByText("The judge saw another boat").waitFor(); assert.equal(await p.locator(".sheet").getByText("DSQ").count(), 0);
+  await go(p, `/org/${club}/results`); await p.getByText(/Cards in the last 12 months/).click(); await p.getByRole("cell", { name: "Overturned" }).first().waitFor();
+  sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
+
 test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
   const day = new Date(Date.now() - 2 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), helms = ["Ann Able", "Bob Baker", "Cat Cole", "Dan Dee"].map((n) => `${n}${run}`);
   const event = (name, tier) => sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, venue_text, class_ids) select '${club}', '${nsw}', '${name}', '${day}', '${day}', '${tier}', 'sanctioned', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];

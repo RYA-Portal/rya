@@ -55,6 +55,7 @@ select is((select count(*)::int from information_schema.columns where table_sche
 select set_config('role', 'anon', true);
 select is(pg_temp.try('select 1 from public.orgs'), '42501', 'anon cannot read orgs');
 select is(pg_temp.try('select 1 from public.officials'), '42501', 'anon cannot read officials');
+select is(pg_temp.try('select 1 from public.cards'), '42501', 'anon cannot read cards');
 select isnt((select count(*)::int from clubs_public where slug = 'test-a'), 0, 'anon sees the club register');
 select is((select person_name from officials_public where org_id = pg_temp.o('test-a')), 'Alex Able', 'anon sees the public name and title of an official');
 select pg_temp.logout();

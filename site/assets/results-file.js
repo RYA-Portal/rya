@@ -77,3 +77,16 @@ export function readResults(text, csv) {
   if (/^\s*</.test(text)) fail("This is a web page. Save the results as CSV and choose that file.");
   return fromTable(csv(text));
 }
+
+/** A jury sheet: a line for each card, with Sail no and Race, and if they are there Kind, Taken, Judge and Note. boats: [{sail_no, helm, fleet}] of the event. */
+export function fromJurySheet(rows, boats) {
+  const names = { sail_no: HEAD.sail_no, race: ["race", "race no", "race number"], helm: HEAD.helm, kind: ["kind", "card", "type", "rule"], taken: ["taken", "penalty taken", "took penalty", "done"], judge: ["judge", "umpire", "observer"], note: ["note", "notes", "comment", "description"] };
+  const at = rows.findIndex((r) => { const k = r.map(plain); return k.some((c) => names.sail_no.includes(c)) && k.some((c) => names.race.includes(c)); }); if (at < 0) fail("The file needs a line of headings with Sail no and Race.");
+  const head = rows[at].map(plain), cell = (r, k) => (r[head.findIndex((c) => names[k].includes(c))] ?? "").trim(), lines = rows.slice(at + 1).filter((r) => cell(r, "sail_no")); if (!lines.length) fail("There are no cards under the headings.");
+  return lines.map((r) => {
+    const sail = cell(r, "sail_no"), race = raceNo(cell(r, "race")), helm = plain(cell(r, "helm")), fit = boats.filter((b) => plain(b.sail_no) === plain(sail) && (!helm || plain(b.helm) === helm)), t = plain(cell(r, "taken"));
+    if (fit.length !== 1) fail(`Sail number ${sail}: ${fit.length ? "two boats have it. Add a Helm column" : "no boat in the results has it"}.`); if (!race) fail(`Sail number ${sail}: "${cell(r, "race")}" is not a race.`);
+    if (t && !/^(y|yes|true|1|n|no|false|0)$/.test(t)) fail(`Sail number ${sail}, race ${race}: write Yes or No for Taken.`);
+    return { fleet: fit[0].fleet ?? "", helm: fit[0].helm, race, kind: /umpire/i.test(cell(r, "kind")) ? "umpire" : "rule42", taken: t ? /^(y|yes|true|1)$/.test(t) : null, judge: cell(r, "judge") || null, note: cell(r, "note") || null };
+  });
+}
