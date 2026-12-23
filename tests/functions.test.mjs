@@ -94,6 +94,10 @@ test("msr-push: needs its secret", async () => assert.equal((await push("wrong")
 test("msr-push: creates once, retries safely, then patches", async () => {
   sql(`insert into club_msr_config (club_id, enabled, msr_club_id, api_key_ref) values ('${club}', true, 999999, 'MSR_API_KEY_TEST');
        insert into events (org_id, name, start_date, end_date, tier, class_ids) select '${club}', 'Push ${tag}', current_date + 40, current_date + 40, 'club', array[id] from classes where code = 'DF65';`);
+  // A Feed club's own system sends to mySailingResults, so the Portal queues nothing until the club keeps its events here.
+  assert.equal(sql(`select count(*) from msr_sync_queue where club_id = '${club}'`), "0");
+  sql(`update club_data_config set source = 'portal' where club_id = '${club}' and area = 'events'; delete from events where name = 'Push ${tag}';
+       insert into events (org_id, name, start_date, end_date, tier, class_ids) select '${club}', 'Push ${tag}', current_date + 40, current_date + 40, 'club', array[id] from classes where code = 'DF65';`);
   answer = () => [500, {}];
   assert.deepEqual(await (await push()).json(), { pending: 1 });
   sql(`update msr_sync_queue set next_attempt_at = now() where club_id = '${club}'`);
@@ -106,6 +110,7 @@ test("msr-push: creates once, retries safely, then patches", async () => {
   await push();
   assert.equal(calls[2].method, "PATCH"); assert.equal(calls[2].url, "/api/v1/events/70001"); assert.deepEqual(calls[2].body, { status: "cancelled_hidden" });
   assert.deepEqual(await (await push()).json(), {});
+  sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area = 'events'`);
 });
 
 const mail = (n) => `${n}-${tag}@mail.example`, pub = (path, body) => fetch(`${url()}/public/v1/${path}`, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
