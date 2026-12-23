@@ -295,7 +295,28 @@ test("someone joins a club online: fees, application, approval, payment and the 
     assert.equal(sql(`select count(*) from public.join_public where club_id = '${one}'`), "2"); await go(c, `/org/${one}/fees`); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/club-fees.png`, fullPage: true });
     for (const [p, path] of [[a, "/join"], [f, `/join/${one}`], [c, `/org/${one}/fees`], [c, `/org/${one}/applications`], [s, `/org/${nsw}/fees`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
     if (process.env.SHOTS) await f.screenshot({ path: `${process.env.SHOTS}/join-phone.png`, fullPage: true });
-  } finally { sql(`update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
+
+    // Next season opens for renewals, earlier than a State may choose, so that the test does not depend on the day it runs.
+    for (const p of [a, c, f, s]) await p.setViewportSize({ width: 1280, height: 900 });
+    const year = Number(sql(`select extract(year from end_date) from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`)), next = `${year}-${(year + 1) % 100}`, isNext = `label = '${next}' and org_id = '${nsw}'`;
+    sql(`insert into public.seasons (org_id, label, start_date, end_date) select org_id, to_char(end_date + 1, 'YYYY-') || to_char(end_date + 366, 'YY'), end_date + 1, (end_date + interval '1 year')::date from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date on conflict (org_id, label) do nothing;
+      insert into public.membership_tiers (club_id, season_id, name, type, club_fee, joining_fee, sort) select t.club_id, n.id, t.name, t.type, t.club_fee, t.joining_fee, t.sort from public.membership_tiers t, public.seasons n where t.club_id = '${one}' and n.label = '${next}' and n.org_id = '${nsw}';
+      insert into public.state_fees (org_id, season_id, type, amount) select '${nsw}', id, x.type, x.amount from public.seasons, (values ('senior', 60), ('family', 50)) x(type, amount) where ${isNext};
+      begin; set local session_replication_role = replica; insert into public.membership_dates (season_id, org_id, opens_on, lapses_on, pay_days) select id, org_id, current_date - 1, start_date + 30, 30 from public.seasons where ${isNext}; commit`);
+    await a.goto(`${PORTAL}#/`); await a.getByRole("link", { name: `Renew at joinone ${run}` }).click(); await a.getByRole("heading", { name: `Renew at joinone ${run} for ${next}` }).waitFor(); await press(a, "Renew");
+    await box(a).getByText("Total $145.50").waitFor(); assert.equal(await box(a).locator("[name=people]").count(), 1); assert.equal(await box(a).locator("[name=people]").isVisible(), false, "one person needs no list");
+    for (const n of ["policy", "club_rules", "member_protection"]) await box(a).locator(`[name=${n}]`).check(); if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/renew.png` });
+    await press(box(a), "Renew"); await a.getByText("Please pay to renew").waitFor(); await a.getByText("123-456").waitFor(); if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/renew-pay.png`, fullPage: true });
+    await go(t, "/"); await t.getByRole("link", { name: `1 payment to check at joinone ${run}` }).click(); await press(row(t, "Join"), "Mark as paid"); await press(box(t), "Mark as paid"); await toast(t, "Payment marked");
+    await a.reload(); await a.getByText("Renewed", { exact: true }).waitFor();
+    // The family paid the club without signing in.
+    await go(f, "/join"); await f.getByRole("heading", { name: "Join or renew" }).waitFor(); await press(f, "Renew"); await box(f).getByText("Total $220").waitFor(); assert.equal(await box(f).locator("[name=people]:checked").count(), 2); await press(box(f), "Close");
+    await c.reload(); await c.getByText("1 renewed, 2 still to renew.").waitFor(); await c.getByText("Still to renew (2)").click(); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/renewals-club.png`, fullPage: true });
+    await press(row(c, "Fi Fam"), "Renew"); await box(c).getByText("Total $170").waitFor(); await box(c).getByLabel(`Lil Fam${run}`).check(); await box(c).getByText("Total $220").waitFor(); await box(c).locator("[name=paid_on]").fill(new Date(Date.now() - 864e5).toISOString().slice(0, 10)); await press(box(c), "Renew"); await toast(c, "Renewed");
+    await c.getByText("3 renewed, 0 still to renew.").waitFor(); await f.reload(); assert.equal(await f.getByRole("button", { name: "Renew" }).count(), 0);
+    assert.equal(sql(`select string_agg(m.status, ' ') from public.memberships m join public.seasons s on s.id = m.season_id where m.club_id = '${one}' and s.label = '${next}'`), "active active active");
+    for (const [p, path] of [[a, "/join"], [c, `/org/${one}/applications`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
+  } finally { sql(`delete from public.membership_dates where org_id = '${nsw}'; update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
 });
 
 test("a ticket goes to the State and back", async () => {
