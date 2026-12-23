@@ -28,10 +28,12 @@ create function pg_temp.mails(p_code text) returns text language sql as $$ selec
 grant execute on all functions in schema pg_temp to authenticated;
 
 -- ------------------------------------------------------------ reminders
+select is(app.setting('event_reminders'), 'false', 'reminders start switched off');
 update events set status = 'withdrawn' where tier <> 'club';
 delete from email_outbox;
 create function pg_temp.day() returns date language sql as $$ select (now() at time zone 'Australia/Sydney')::date $$;
 insert into events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) values (pg_temp.t('club'), pg_temp.t('nsw'), 'Rem Cup', pg_temp.day() + 57, pg_temp.day() + 57, 'state', 'Lake', array[pg_temp.t('IOM')]);
+update app_settings set value = 'true' where key = 'event_reminders';
 select is(app.send_reminders(), 0, 'nothing is sent before 8 weeks');
 create function pg_temp.at(d int) returns text language plpgsql as $$
 begin
@@ -58,6 +60,15 @@ insert into nors (event_id, version, status) values (pg_temp.e('Rem Cup'), 1, 's
 delete from event_reminders;
 select is(pg_temp.at(42), '1:nswu', 'while the State checks it, only the State is reminded');
 delete from nors where event_id = pg_temp.e('Rem Cup');
+
+-- The switch
+select is((select note is not null from app_settings where key = 'event_reminders'), true, 'there is a switch');
+select pg_temp.login('nswU'); update app_settings set value = 'false' where key = 'event_reminders'; select pg_temp.logout();
+select is(app.setting('event_reminders'), 'true', 'that a State cannot change');
+update app_settings set value = 'false' where key = 'event_reminders'; delete from event_reminders;
+select is(pg_temp.at(28) || (select count(*) from event_reminders), '0:0', 'off: nothing goes, and nothing is marked as sent');
+update app_settings set value = 'true' where key = 'event_reminders';
+select is(pg_temp.at(28), '1:clubu,nswu', 'on again: the latest one goes');
 
 -- A State's own days
 select pg_temp.login('nswU');
