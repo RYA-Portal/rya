@@ -7,6 +7,7 @@ import { calendar, event, eventNew } from "./views/calendar.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
+import { boats } from "./views/boats.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -16,6 +17,7 @@ const SCREENS = {
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
+  boats: ["Boats", boats, (o) => (o.type === "class" ? has(o.id, "class_registrar") || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
   clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   website: ["Website", website, (o) => o.type === "club" && canEdit(o)],

@@ -142,6 +142,34 @@ test("a club adds members, and the State approves, sends back and merges them", 
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 
+test("a club adds boats, the class registrar checks them, and a new owner waits", async () => {
+  const was = sql("select coalesce(org_id::text, '') from public.classes where code = 'IOM'"), hull = `Z9${run.slice(-5)}`.toUpperCase();
+  sql(`insert into public.orgs (type, name, slug, state_id, status) select 'club', x || ' ${run}', x || '-${run}', '${nsw}', 'active' from unnest(array['boatone','boattwo']) x; insert into public.orgs (type, name, slug, status) values ('class', 'IOM class ${run}', 'iomc-${run}', 'active');
+    update public.classes set org_id = (select id from public.orgs where slug = 'iomc-${run}') where code = 'IOM'; update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const one = id(`boatone-${run}`), two = id(`boattwo-${run}`), cls = id(`iomc-${run}`), season = sql(`select id from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`);
+  for (const [n, c] of [["Ann", one], ["Bob", two]]) sql(`with p as (insert into public.people (given_name, family_name) values ('${n}', 'Boat${run}') returning id), s as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${c}' from p returning id) insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select id, '${nsw}', '${c}', '${season}', 'active' from s`);
+  await makeUser(mail("bsec"), `boatone-${run}`, "membership_secretary"); await makeUser(mail("bsec2"), `boattwo-${run}`, "membership_secretary"); await makeUser(mail("bcls"), `iomc-${run}`, "class_registrar"); await makeUser(mail("breg"), "nsw", "registrar");
+  try {
+    const row = (p) => p.locator("tr", { hasText: hull }).first(), box = (p) => p.locator("dialog").last();
+    const add = async (p, org, owner, more) => { await go(p, `/org/${org}/boats`); await press(p, "Add a boat"); await box(p).locator("[name=class]").selectOption("IOM"); await box(p).locator("[name=owner]").selectOption({ label: owner }); for (const [k, v] of Object.entries(more)) await box(p).locator(`[name=${k}]`).fill(v); await press(box(p), "Add boat"); await toast(p, "Boat added"); };
+    const a = await open(mail("bsec")); await add(a, one, `Ann Boat${run}`, { hrn: hull, sail_no: "07", model: "Britpop" }); await row(a).getByText("Registered", { exact: true }).waitFor(); await row(a).getByText("07").waitFor();
+
+    const c = await open(mail("bcls")); await twoStep(c); await go(c, `/org/${cls}/boats`); await row(c).getByText(`Ann Boat${run}`).waitFor();
+    await press(row(c), "Check"); await box(c).locator("[name=note]").fill("Send the certificate"); await press(box(c), "Send back"); await toast(c, "Sent back"); await row(c).getByText("Send the certificate").waitFor();
+    await press(row(c), "Check"); await press(box(c), "Mark as checked"); await toast(c, "Checked"); await row(c).getByText("Checked", { exact: true }).waitFor();
+    await a.reload(); await press(row(a), "Change"); assert.equal(await box(a).locator("[name=hrn]").isDisabled(), true); await box(a).locator("[name=colour]").fill("Red"); await press(box(a), "Save"); await toast(a, "Saved"); await row(a).getByText("Britpop, Red").waitFor();
+
+    const b = await open(mail("bsec2")); await add(b, two, `Bob Boat${run}`, { hrn: hull }); await row(b).getByText("Waiting for the current owner").waitFor(); assert.equal(await b.getByText(`Ann Boat${run}`).count(), 0, "the other club's owner is not named");
+    await press(row(b), "Change"); await b.getByText("only that club changes its details").waitFor(); assert.equal(await box(b).locator("[name=model]").isDisabled(), true); await press(box(b), "Close");
+    await go(a, "/"); await a.getByRole("link", { name: /with a new owner to agree/ }).click(); await press(a, "Agree"); await press(box(a), "Agree"); await toast(a, "The boat has its new owner"); await row(a).getByText("Someone in another club").waitFor();
+    await b.reload(); await row(b).getByText(`Bob Boat${run}`).waitFor();
+
+    const s = await open(mail("breg")); await twoStep(s); await go(s, `/org/${nsw}/boats`); await row(s).getByText(`Bob Boat${run}`).waitFor(); await s.getByLabel("Find a boat").fill(hull); assert.equal(await s.locator("#main table").last().locator("tbody tr").count(), 1);
+    await press(row(b), "Change"); await press(box(b), "Retire"); await press(box(b), "Retire"); await toast(b, "Saved"); await row(b).getByText("Retired").waitFor();
+    for (const p of [a, c, s]) { await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone"); }
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'IOM'`); }
+});
+
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");
