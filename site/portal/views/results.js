@@ -2,6 +2,7 @@
 import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, words, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError } from "../lib.js";
 import { readResults, code } from "../../assets/results-file.js";
 import { seriesPanels } from "./series.js";
+import { rankingPanel } from "./rankings.js";
 
 const STATUS = { draft: "Draft", provisional: "Provisional", submitted: "Being checked", published: "Published", replaced: "Replaced", withdrawn: "Taken down" };
 export const resultsBadge = (s) => badge(STATUS[s], s === "withdrawn" ? "b-withdrawn" : ["provisional", "submitted"].includes(s) ? "b-provisional" : "plain");
@@ -21,10 +22,10 @@ export async function results(o, id) {
   let q = db.from("events").select("id,name,start_date,end_date,tier,results_url,result_sets(version,status)").lte("start_date", today()).neq("status", "withdrawn").order("start_date", { ascending: false }).order("start_time", { ascending: false }).limit(more ? 500 : 60);
   if (!more) q = q.gte("end_date", since);
   q = o.type === "national" ? q.eq("tier", "national") : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("org_id", o.id);
-  const [rows, panels] = await Promise.all([run(q), runsResults(o) || o.type !== "state" ? seriesPanels(o) : []]);
+  const [rows, panels, ranks] = await Promise.all([run(q), runsResults(o) || o.type !== "state" ? seriesPanels(o) : [], runsResults(o) ? rankingPanel(o) : []]);
   const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet"; };
   return [h("h1", null, "Results", h("small", null, o.name)), panel("Race days", table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days."),
-    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), panels];
+    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), ranks, panels];
 }
 
 // ------------------------------------------------------------ one event

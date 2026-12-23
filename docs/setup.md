@@ -264,5 +264,6 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 - The public pages change with the next hourly site build.
 - A club that keeps results in its own system has them sent or read. A State admin opens the club's **Data and keys** and switches **Results of club events** to Feed, or to **Read from mySailingResults** when its events are read from there too. With Feed, the club creates a key with **Results** ticked and sends to `POST /results`.
 - From mySailingResults, results are provisional for three days after the event and then final. Recent events are read every hour and older ones once a week, for a year.
+- **Rankings** start by themselves for the State: the State championship and the best 4 other events. A club has one once it, or its State, says how many races count, in **Results > Class rankings**. They follow new results every hour, and memberships every night. For the first year to be right, enter or read in last season's State championship results.
 - Every night the Portal looks for members among the helms it did not know, so results that came first get their people later.
 - Reminders about missing or waiting results follow the switch in **Portal > System > Event reminders**.

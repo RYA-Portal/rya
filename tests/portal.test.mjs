@@ -440,6 +440,20 @@ test("a race officer enters results, posts them, reads a file and runs a series,
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
+test("a club says how many races its rankings count, and sees who is left out", async () => {
+  sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
+  const iom = sql("select id from public.classes where code = 'IOM'"), helms = ["Ida", "Jon", "Kay", "Lou"].map((n) => `${n} Rank${run}`), rule = () => sql(`select string_agg(coalesce(k.code, 'all') || ' ' || r.best_n, ', ' order by k.code nulls first) from public.ranking_rules r left join public.classes k on k.id = r.class_id where r.org_id = '${club}'`);
+  sql(`delete from public.ranking_rules where org_id = '${club}'`);
+  sql(`do $$ declare e uuid; s uuid; begin insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) values ('${club}', '${nsw}', 'Rank day ${run}', current_date - 1, current_date - 1, 'club', 'completed', array['${iom}'::uuid]) returning id into e;
+    s := app.save_results(e, '${JSON.stringify({ entries: helms.map((helm, i) => ({ helm, sail_no: String(i + 60) })), races: [{ no: 1, results: helms.map((_, i) => ({ e: i, place: i + 1 })) }] })}', 'typed');
+    insert into public.people (given_name, family_name, dob) values ('Ida', 'Rank${run}', '1970-01-01'); insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${club}' from public.people where family_name = 'Rank${run}';
+    insert into public.memberships (state_member_id, club_id, season_id, state_id, status) select m.id, '${club}', n.id, '${nsw}', 'active' from public.state_members m join public.people p on p.id = m.person_id and p.family_name = 'Rank${run}', public.seasons n where n.org_id = '${nsw}' and current_date between n.start_date and n.end_date;
+    update public.result_entries set person_id = (select id from public.people where family_name = 'Rank${run}') where set_id = s and helm like 'Ida%'; perform app.publish_results(s); end $$`);
+  await makeUser(mail("ranker"), "smmc", "race_officer"); const p = await open(mail("ranker")), rank = p.locator(".panel", { has: p.getByRole("heading", { name: "Class rankings" }) });
+  await go(p, `/org/${club}/results`); await rank.getByLabel("Best races of the season").fill("12"); await rank.getByText("A different number for one class").click(); await rank.getByLabel("Dragonflite 65").fill("0"); await press(rank, "Save"); await toast(p, "Saved"); assert.equal(rule(), "all 12, DF65 0");
+  await rank.getByRole("link", { name: "IOM" }).click(); await at(p, `/org/${club}/ranking/${iom}`); await p.getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); await p.locator("tr", { hasText: `Jon Rank${run}` }).getByText(/Not (matched to|on|a member)/).waitFor();
+  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390); sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");
   const a = await open(mail("asker")); await go(a, "/support");
