@@ -102,6 +102,10 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 1. Do section 4, then add the club's key in Supabase under **Edge Functions > Secrets** as `MSR_API_KEY_SMMC`.
 2. In the Portal, open **Data and keys** for the club, turn on sending and enter the key name, such as `MSR_API_KEY_SMMC`. The queue is sent every 5 minutes.
 
+**Events already in mySailingResults:** the Portal adds every coming event it has no link for, so turn sending on only after linking the ones they already list. Their public list is `https://mysailingresults.com/api/events.php?club_id=<number>&period=upcoming&limit=200`. For each one, add a row to `msr_event_links` with their event number, `msr_status` `published` and `state` `synced`. The Portal then updates that event instead of adding another.
+
+**General (GEN)** has no mySailingResults class number yet, so its events are not sent. When they give one, add it to `msr_class_map` in a new migration, then choose to send the season again in **Data and keys**.
+
 ## 7. Backups
 
 Free has no restorable backups. Until Pro, save a copy each week to a private place:

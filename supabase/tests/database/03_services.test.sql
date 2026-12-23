@@ -89,6 +89,9 @@ update msr_sync_queue set next_attempt_at = now() where club_id = pg_temp.t('svc
 insert into kv values ('j2', svc_msr_claim());
 select is(pg_temp.v('j2') #> '{0,payload}', pg_temp.v('j1') #> '{0,payload}', 'with exactly the same id and payload');
 select is(svc_msr_result((pg_temp.v('j2') #>> '{0,job}')::bigint, 201, pg_temp.v('j2') #>> '{0,hash}', 'published', '{"event_id":5551,"status":"published"}'), 'done', 'success is stored');
+insert into events (org_id, name, start_date, end_date, tier, class_ids) values (pg_temp.t('svc-b'), 'Mixed fleet', current_date + 31, current_date + 31, 'club', array[(select id from classes where code = 'GEN')]);
+select is(jsonb_array_length(svc_msr_claim()), 0, 'a class with no mySailingResults number is not sent');
+select is((select classes from calendar_public where name = 'Mixed fleet'), array['GEN'], 'but it is on the calendar');
 update events set name = 'Push me again' where name = 'Push me';
 insert into kv values ('j3', svc_msr_claim());
 select is(pg_temp.v('j3') #>> '{0,method}' || (pg_temp.v('j3') #>> '{0,msr_event_id}'), 'PATCH5551', 'a change is a PATCH to the same event');

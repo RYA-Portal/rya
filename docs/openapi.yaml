@@ -93,7 +93,7 @@ components:
         start_time: { type: string, examples: ["13:00"] }
         end_time: { type: string, examples: ["16:30"] }
         venue: { type: string, description: Matched to the club's venues by name }
-        classes: { type: array, items: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL] } }
+        classes: { type: array, items: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN] } }
         status: { type: string, enum: [scheduled, postponed, cancelled], default: scheduled }
         show_on_state: { type: boolean, default: false, description: Also list it on the State calendar }
         entry_url: { type: string }

@@ -51,7 +51,7 @@ nav a:hover { border-color: var(--line); } nav a[aria-current] { border-color: v
   .sea { animation: sail-in 1.1s cubic-bezier(.2, .8, .2, 1); }
   @keyframes sail-in { from { transform: translateX(-5rem); opacity: 0; } }
 }
-.c0 { --sail: #7cc6ff; } .c1 { --sail: #ffd166; } .c2 { --sail: #ff9f80; } .c3 { --sail: #c3a6ff; } .c4 { --sail: #7ee08a; } .c5 { --sail: #5eead4; } .c6 { --sail: #ff9ecf; } .c7 { --sail: #dfe8ea; }
+.c0 { --sail: #7cc6ff; } .c1 { --sail: #ffd166; } .c2 { --sail: #ff9f80; } .c3 { --sail: #c3a6ff; } .c4 { --sail: #7ee08a; } .c5 { --sail: #5eead4; } .c6 { --sail: #ff9ecf; } .c7 { --sail: #dfe8ea; } .c8 { --sail: #b8c4ff; }
 
 .head { padding: clamp(2rem, 5vw, 3.5rem) 0 1.5rem; background: var(--mid); margin-bottom: 2rem; }
 .head h1 { font-size: clamp(2.2rem, 5.5vw, 3.5rem); } .head p:last-child { margin-bottom: 0; }
