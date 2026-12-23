@@ -380,6 +380,7 @@ test("a club publishes its season notice, and the State chooses the reminder day
   const s = await open(mail("season-state")); await twoStep(s); await go(s, `/org/${nsw}/keydates`); const f = s.locator("section", { hasText: "Notice of Race reminders" });
   assert.equal(await f.locator("[name=NOR_REQUEST]").inputValue(), "42"); await f.locator("[name=NOR_REQUEST]").fill("45"); await f.locator("[name=NOR_EARLY]").fill(""); await press(f, "Save"); await toast(s, "Saved");
   await f.getByRole("button", { name: "Use ARYA's days" }).waitFor(); assert.equal(await f.locator("[name=NOR_EARLY]").inputValue(), ""); await press(f, "Use ARYA's days"); await f.getByText("These are ARYA's days").waitFor();
+  await f.getByText("Reminders are switched off for the whole Portal").waitFor();
   assert.ok(season); sql(`delete from public.season_nors where club_id = '${club}'`);
 });
 
@@ -413,6 +414,9 @@ test("a visitor asks for help with no sign-in, and a system admin runs email", a
   try {
     assert.equal(sql("select value #>> '{}' from public.app_settings where key = 'site_url'"), SITE);
     await press(s, "Send me a test"); await toast(s, "Test on its way");
+    const sw = s.locator("section", { hasText: "Send event reminders" }); assert.equal(await sw.locator("[name=on]").isChecked(), false, "event reminders start switched off");
+    await sw.locator("[name=on]").check(); await press(sw, "Save"); await s.getByText("Hosts, States and ARYA get emails").waitFor(); assert.equal(sql("select value from public.app_settings where key = 'event_reminders'"), "true");
+    await sw.locator("[name=on]").uncheck(); await press(sw, "Save"); await s.getByText("No reminders are sent").waitFor(); assert.equal(sql("select value from public.app_settings where key = 'event_reminders'"), "false");
     sql("delete from public.rate_limits where bucket like 'help-%'");
     await v.goto(`${SITE}help/?for=${club}`); await v.getByLabel("Your email address").fill(mail("visitor")); await v.getByLabel("Subject").fill(`Boats <b>${run}</b>`); await v.getByLabel("Your question").fill("Can I borrow one?");
     assert.equal(await v.getByLabel("Your club or State").inputValue(), club); assert.ok(await v.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
