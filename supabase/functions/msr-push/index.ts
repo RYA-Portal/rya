@@ -28,7 +28,7 @@ Deno.serve(async (req) => {
           body = await res.json().catch(() => ({}));
         } catch { http = 0; body = { error: "No answer from mySailingResults" }; }
       }
-      if (http === 401 || http === 403) stopped.add(j.key_ref);
+      if (http === 401) stopped.add(j.key_ref);
       const outcome = await rpc<string>("svc_msr_result", { p_job: j.job, p_http: http, p_hash: j.hash, p_want: j.want, p_body: body });
       tally[outcome] = (tally[outcome] ?? 0) + 1;
     }

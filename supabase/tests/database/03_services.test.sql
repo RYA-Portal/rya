@@ -102,6 +102,24 @@ select is(pg_temp.v('j4') #> '{0,payload}', '{"status":"cancelled_hidden"}'::jso
 select is(svc_msr_result((pg_temp.v('j4') #>> '{0,job}')::bigint, 401, 'h', 'cancelled_hidden', '{}'), 'pending', 'a rejected key keeps the job');
 select is((select key_status from club_msr_config where club_id = pg_temp.t('svc-b')), 'rejected', 'and stops the club');
 select is(jsonb_array_length(svc_msr_claim()), 0, 'nothing more is sent until the key is replaced');
+-- The Portal's own key, shared by every club that has none of its own.
+select pg_temp.login('adminA');
+select set_msr_config(pg_temp.t('svc-a'), true, 778, null, false);
+select pg_temp.logout();
+select is((select api_key_ref from club_msr_config where club_id = pg_temp.t('svc-a')), 'MSR_API_KEY_PORTAL', 'a club uses the Portal key unless it has its own');
+insert into orgs (type, name, slug, state_id, status) select 'club', 'Shared Key Club', 'svc-shared', id, 'active' from orgs where type = 'state' and slug = 'nsw';
+insert into club_msr_config (club_id, enabled, msr_club_id, api_key_ref) select id, true, 779, 'MSR_API_KEY_PORTAL' from orgs where slug = 'svc-shared';
+insert into events (org_id, name, start_date, end_date, tier, class_ids) select pg_temp.t('svc-a'), 'Shared ' || d, current_date + d, current_date + d, 'club', array[(select id from classes where code = 'IOM')] from unnest(array[41, 42]) d;
+insert into kv values ('k1', svc_msr_claim());
+select is(svc_msr_result((pg_temp.v('k1') #>> '{0,job}')::bigint, 403, 'h', 'published', '{}'), 'pending', 'a key that may not act for one club keeps the job');
+select is((select array_agg(key_status order by msr_club_id) from club_msr_config where msr_club_id in (777, 778, 779)), array['rejected','rejected','missing'], 'and stops only that club');
+update club_msr_config set key_status = 'ok' where msr_club_id = 778;
+select is(svc_msr_result((pg_temp.v('k1') #>> '{1,job}')::bigint, 401, 'h', 'published', '{}'), 'pending', 'a refused Portal key keeps the job');
+select is((select array_agg(key_status order by msr_club_id) from club_msr_config where msr_club_id in (778, 779)), array['rejected','rejected'], 'and stops every club that uses it');
+select pg_temp.login('adminA');
+select set_msr_config(pg_temp.t('svc-a'), true, null, null, false);
+select pg_temp.logout();
+select is((select array_agg(key_status order by msr_club_id) from club_msr_config where msr_club_id in (777, 778, 779)), array['rejected','missing','missing'], 'saving again restarts them, but not a club with its own key');
 
 -- ------------------------------------------------------------ invitations and new clubs
 select pg_temp.login('adminA');
