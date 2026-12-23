@@ -44,6 +44,16 @@ paths:
         Answers 403 `MEMBERS_CLOSED` until your State has opened member records.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Membership" } } } } } } }
       responses: *results
+  /boats:
+    post:
+      summary: Add or change the club's boats, up to 500 at a time
+      description: |
+        A hull registration number finds the boat if another club already has it. A boat without one is kept as unregistered.
+        Name the owner by the `ext_id` you sent for them in `/memberships`. If someone in another club is the owner on record, the
+        new owner waits until that club or the class association agrees.
+        Answers 403 `MEMBERS_CLOSED` until your State has opened member records.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Boat" } } } } } } }
+      responses: *results
   /status:
     get:
       summary: What changed on the club's events and members, and which rows were rejected
@@ -110,6 +120,23 @@ components:
         description: { type: string }
         deleted: { type: boolean, description: Cancels the event }
     MembershipStatus: { type: string, enum: [pending, returned, active, lapsed], description: "pending: waiting for the State. returned: the State asked for a change. active: approved. lapsed: ended" }
+    BoatRegistration: { type: string, enum: [registered, owner_not_approved, no_hull_number, no_owner, sent_back, retired], description: "registered: it has a hull number and its owner is an approved member of the State. sent_back: the class association asked for a change" }
+    OwnerStatus: { type: string, enum: [ours, waiting, refused, other, none], description: "ours: your member. waiting or refused: the owner on record is in another club. other: someone else's" }
+    Boat:
+      type: object
+      required: [ext_id, class]
+      properties:
+        ext_id: { type: string, description: Your club's number for this boat }
+        class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN] }
+        hrn: { type: string, description: Hull registration number from the class association }
+        sail_no: { type: string }
+        sail_no_type: { type: string, enum: [personal, class, club], description: "Left out: class for a boat with a hull number, or club without one" }
+        owner_ext_id: { type: [string, "null"], description: The owner's ext_id in /memberships. null means your member no longer owns it }
+        name: { type: string }
+        model: { type: string }
+        colour: { type: string }
+        active: { type: boolean, default: true }
+        deleted: { type: boolean, description: Takes the boat off your club's list }
     Membership:
       type: object
       required: [ext_id, given_name, family_name]
@@ -137,13 +164,16 @@ components:
         ext_id: { type: [string, "null"] }
         id: { type: string }
         status: { type: string, enum: [created, updated, unchanged, rejected] }
-        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED, UNKNOWN_SEASON, ARYA_NO_MISMATCH, DUPLICATE_MEMBER] }
+        code: { type: string, enum: [EXT_ID_MISSING, MISSING_FIELD, INVALID_FORMAT, INVALID_FIELD, UNKNOWN_CLASS, TIER_NOT_ALLOWED, UNKNOWN_SEASON, ARYA_NO_MISMATCH, DUPLICATE_MEMBER, BOAT_REFUSED, DUPLICATE_BOAT] }
         reason: { type: string }
         help: { type: string }
         membership_status: { $ref: "#/components/schemas/MembershipStatus" }
         arya_no: { type: string }
         possible_match: { type: boolean, description: Someone with this name is already here. The State checks whether they are the same person }
         warning: { type: string }
+        registration: { $ref: "#/components/schemas/BoatRegistration" }
+        sail_no: { type: string, description: "The number in use: personal, then class, then club" }
+        owner_status: { $ref: "#/components/schemas/OwnerStatus" }
     Results:
       type: object
       properties:

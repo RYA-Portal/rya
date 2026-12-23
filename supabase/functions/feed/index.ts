@@ -16,8 +16,8 @@ const fail = (status: number, code: string, reason: string, headers = {}) =>
   json(status, { error: code, reason, help: `/help/api/#${code.toLowerCase().replaceAll("_", "-")}` }, headers);
 
 Deno.serve(async (req) => {
-  const area = new URL(req.url).pathname.match(/\/v1\/(club|officials|events|memberships|status)\/?$/)?.[1];
-  if (!area) return fail(404, "NOT_FOUND", "Use /feed/v1/club, /officials, /events, /memberships or /status");
+  const area = new URL(req.url).pathname.match(/\/v1\/(club|officials|events|memberships|boats|status)\/?$/)?.[1];
+  if (!area) return fail(404, "NOT_FOUND", "Use /feed/v1/club, /officials, /events, /memberships, /boats or /status");
   if (req.method !== (area === "status" ? "GET" : "POST")) return fail(405, "METHOD_NOT_ALLOWED", `Use ${area === "status" ? "GET" : "POST"}`);
   try {
     const key = req.headers.get("x-club-key");
@@ -28,7 +28,7 @@ Deno.serve(async (req) => {
     if (area === "status") {
       const since = new Date(new URL(req.url).searchParams.get("since") ?? 0);
       if (isNaN(since.getTime())) return fail(422, "INVALID_FORMAT", "since must be a date and time, such as 2027-01-31T00:00:00Z");
-      return json(200, await rpc("svc_feed_status", { p_club: who.club_id, p_since: since.toISOString(), p_members: who.scopes?.includes("memberships") ?? false }));
+      return json(200, await rpc("svc_feed_status", { p_club: who.club_id, p_since: since.toISOString(), p_members: who.scopes?.includes("memberships") ?? false, p_boats: who.scopes?.includes("boats") ?? false }));
     }
 
     const body = await readJson(req, MAX_BYTES);

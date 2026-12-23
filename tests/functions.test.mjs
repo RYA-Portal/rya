@@ -42,7 +42,7 @@ after(() => {
        delete from email_suppressions where email like '%-${tag}@mail.example'; delete from email_outbox where recipient like '%-${tag}@mail.example';delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
        delete from events where org_id = '${club}'; delete from inbound_tokens where token_hash = '${sha(token)}';
        delete from email_outbox where entity_id in (select id from orgs where slug like '%${tag}');
-       delete from memberships where club_id = '${club}'; delete from state_members where parent_club_id = '${club}'; delete from people where family_name = 'Person${tag}'; delete from club_data_config where club_id = '${club}';
+       delete from club_boats where club_id = '${club}'; delete from boats where hrn like '%${tag.toUpperCase()}1'; delete from memberships where club_id = '${club}'; delete from state_members where parent_club_id = '${club}'; delete from people where family_name = 'Person${tag}'; delete from club_data_config where club_id = '${club}';
        delete from orgs where slug like '%${tag}';`);
 });
 
@@ -62,7 +62,7 @@ test("feed: refuses bad requests with a clear code", async () => {
   assert.equal((await feed("events", { method: "POST", body: '{"a":1}' })).status, 422);
   assert.equal((await feed("events", { method: "POST", body: JSON.stringify(Array(501).fill({})) })).status, 413);
   assert.equal((await feed("events")).status, 405);
-  assert.equal((await feed("boats", { method: "POST", body: "[]" })).status, 404);
+  assert.equal((await feed("entries", { method: "POST", body: "[]" })).status, 404);
   assert.equal((await feed("status?since=yesterday")).status, 422);
 });
 test("feed: events go in, come back in status, and reach the public calendar", async () => {
@@ -90,7 +90,11 @@ test("feed: members go in once the State is open, and only with a key that may s
     const r = await (await post(rows)).json(); assert.deepEqual(r.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(r.results[0].membership_status, "pending");
     assert.deepEqual((await (await post(rows)).json()).summary, { created: 0, updated: 0, unchanged: 1, rejected: 1 });
     const s = await (await feed("status?since=2020-01-01")).json(); assert.deepEqual(s.memberships.map((m) => [m.ext_id, m.membership_status]), [["7", "pending"]]);
-    assert.ok(!JSON.stringify(s).includes(tag + "@"), "status gives back no contact details");
+    assert.ok(!JSON.stringify(s).includes(tag + "@"), "status gives back no contact details"); assert.equal(s.boats, undefined);
+    sql(`update sync_keys set scopes = scopes || array['boats'] where club_id = '${club}'; insert into club_data_config (club_id, area, source) values ('${club}', 'boats', 'feed')`);
+    const boats = await (await feed("boats", { method: "POST", body: JSON.stringify([{ ext_id: "1", class: "DF65", hrn: `T${tag}1`, sail_no: "7", owner_ext_id: "7" }, { ext_id: "2" }]) })).json();
+    assert.deepEqual(boats.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(boats.results[0].registration, "owner_not_approved"); assert.equal(boats.results[0].owner_status, "ours");
+    assert.deepEqual((await (await feed("status?since=2020-01-01")).json()).boats.map((b) => [b.ext_id, b.sail_no]), [["1", "7"]]);
   } finally { open(false); }
 });
 

@@ -148,6 +148,8 @@ where key = 'members' and scope_org_id = (select id from public.orgs where type 
 
 A club keeps its members in the Portal unless its own system sends them. To switch a club, once its State is open:
 
-1. A State admin opens the club's **Data and keys** and switches **Members** to Feed. The Portal stops accepting changes from the club.
-2. A club admin creates a key there with **Members** ticked, and **Read status** so the system hears the State's answer.
-3. The club's system sends to `POST /memberships` (see `docs/openapi.yaml`). The State approves in **Members**.
+1. A State admin opens the club's **Data and keys** and switches **Members**, and **Boats** if it sends them, to Feed. The Portal stops accepting changes from the club.
+2. A club admin creates a key there with **Members** and **Boats** ticked, and **Read status** so the system hears the State's answer.
+3. The club's system sends to `POST /memberships`, then `POST /boats`, so that each boat finds its owner (see `docs/openapi.yaml`). The State approves in **Members**. Boats need no approval: one is registered when it has a hull number and its owner is approved.
+
+A class registrar checks hull numbers in **Boats**, once the class association is set up as an organisation and linked to its class (`classes.org_id`). Until then, a State registrar can settle a disputed owner.
