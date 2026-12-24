@@ -11,7 +11,8 @@ export async function rpc<T>(name: string, args: Record<string, unknown>): Promi
     body: JSON.stringify(args),
   });
   if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-  return await res.json() as T;
+  const text = await res.text();   // empty from a function that returns nothing
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>

@@ -193,6 +193,11 @@ test("msr-read: a State's events are read once a day, and matched to its calenda
     assert.deepEqual((await read())[1].regions, [], "not again the same day");
     sql(`update msr_calendars set last_read_at = null where org_id = '${nsw}'`); answer = () => [500, {}]; assert.equal((await read())[0], 502);
     assert.equal(sql(`select last_read_at is null from msr_calendars where org_id = '${nsw}'`), "t", "a failed read is tried again");
+    // ARYA's calendar takes all eight regions, and marking them read answers with nothing.
+    sql(`update msr_calendars set mode = 'off'; update msr_calendars set mode = 'match', last_read_at = null where org_id = (select id from orgs where type = 'national')`);
+    answer = () => [200, { ok: true, events: [], hasMore: false }];
+    const all = await read(); assert.equal(all[0], 200); assert.equal(all[1].regions.length, 8);
+    assert.deepEqual((await read())[1].regions, [], "ARYA's not again the same day");
   } finally { answer = old; sql(`delete from msr_found where msr_event_id > 8000000; delete from events where name = 'State Day ${tag}'; update msr_calendars set mode = 'off'`); }
 });
 test("feed: results go in for a key that may send them, and status says what became of them", async () => {
