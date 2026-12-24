@@ -3,6 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
+update orgs set on_site = true where type = 'state';   -- these cases are about access, not about which States are on the site (test 27)
 
 -- ------------------------------------------------------------ fixtures
 create temp table u (k text primary key, id uuid default gen_random_uuid());

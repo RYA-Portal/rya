@@ -108,7 +108,17 @@ The **Send from** address in the Portal decides how email goes out. A Gmail addr
 
 Gmail allows about 500 emails a day. Everyone sees the address, replies go to it unless the club has its own contact address, and it keeps a copy of each Portal email. Bounces arrive in its inbox: the Portal does not learn about them, so **Sent** in the Email log does not mean delivered. To cut the Portal off, delete the app password in the Google account.
 
-### Resend, once there is a domain
+### On or off for each State
+
+Each State has its own switch in **ARYA > System > Email sending**, and it starts off. Both switches have to be on for an email about a State, its clubs or its class branches to go out. While it is off:
+
+- Emails are still written to the Email log, and people read them in their **Inbox** in the Portal.
+- Nothing that was held back is sent when you switch it on.
+- The public help form takes no questions for that State.
+
+Sign-in emails do not follow the switches. ARYA and the national class associations follow only **Send emails**.
+
+### Resend, only if there is ever a domain
 
 1. In [Resend](https://resend.com), add a domain or subdomain, such as `mail.example.org`, and add the DNS records it shows. Wait until it says **Verified**.
 2. Create an API key with **Sending access** only, then add it in Supabase under **Edge Functions > Secrets** as `RESEND_API_KEY`.
@@ -131,10 +141,12 @@ Emails written before you turn it on stay in the log and are not sent. To stop a
 **Clubs that already send to mySailingResults themselves**, such as SMMC, can have their events read from there. In **Data and keys**, a State admin chooses **Read from mySailingResults** for Club events, and the club number is entered below. The `msr-read` service reads the public list every hour, 10 minutes before the site is built, and needs no key.
 
 - It adds, moves, cancels and postpones events to match, and links finished events to their results. Results are copied too, once the State has opened results and the club's results are switched to mySailingResults (section 10).
-- Regional, State and National events are left out, because the State keeps those.
+- Regional, State and National events are left out here. The State compares those (below).
 - Events the list never had, such as social sailing, stay as they are.
 - An event that disappears from the list is cancelled here. An empty or failed list changes nothing.
 - Contact names, phones and emails in the list are not kept.
+
+**State, Regional and National events** are read once a day for each State. Under **mySailingResults**, the State or ARYA chooses: do not read, compare and offer what is missing, or add what is missing. Events are matched by name, class and dates, and a person can correct that. If the State also asks for results, they wait in **Approvals** until someone checks them.
 
 **Events already in mySailingResults:** the Portal adds every coming event it has no link for, so turn sending on only after linking the ones they already list. Their public list is `https://mysailingresults.com/api/events.php?club_id=<number>&period=upcoming&limit=200`. For each one, add a row to `msr_event_links` with their event number, `msr_status` `published` and `state` `synced`. The Portal then updates that event instead of adding another.
 
@@ -270,3 +282,14 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 - **Rankings** start by themselves for the State: the State championship and the best 4 other events. A club has one once it, or its State, says how many races count, in **Results > Class rankings**. They follow new results every hour, and memberships every night. For the first year to be right, enter or read in last season's State championship results.
 - Every night the Portal looks for members among the helms it did not know, so results that came first get their people later.
 - Reminders about missing or waiting results follow the switch in **Portal > System > Event reminders**.
+
+## 11. Putting another State on the site
+
+Queensland, South Australia, Tasmania, Victoria and Western Australia are set up with their clubs, and visitors do not see them. When a State agrees:
+
+1. In the Portal, open **ARYA > States** and give the State an admin, who turns on two-step login.
+2. The State admin checks the clubs, the calendar and the officials, and publishes a privacy policy under **Help and privacy**.
+3. An ARYA admin chooses **Put on the site**. The State shows with the next hourly build. **Take off the site** undoes it, and deletes nothing.
+4. A system admin switches on the State's email (section 5).
+
+To set up a State that is not in the list, add a migration that calls `app.set_up_state` and `app.load_club`, like `20270115000100_more_states.sql`.

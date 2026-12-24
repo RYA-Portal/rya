@@ -2,6 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
+update orgs set on_site = true where type = 'state';   -- these cases are about access, not about which States are on the site (test 27)
 create temp table t (k text primary key, id uuid default gen_random_uuid());
 create function pg_temp.t(text) returns uuid language sql as 'select id from pg_temp.t where k = $1';
 grant select on t to authenticated;
