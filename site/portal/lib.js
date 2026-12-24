@@ -159,8 +159,10 @@ export function confirmBox(question, label) {
 let seq = 0;
 function field(f, value) {
   const id = `f${++seq}`, v = value ?? f.value ?? (f.type === "checks" ? [] : "");
-  const mark = forField(f), sign = mark && icon(mark), hint = f.hint && h("small", { id: id + "h" }, f.hint), common = { id, name: f.name, required: f.required, disabled: f.disabled, "aria-describedby": f.hint && id + "h" };
-  if (f.type === "checkbox") return h("div", { class: "field check" }, h("label", null, h("input", { ...common, type: "checkbox", checked: !!v }), f.label), hint);
+  const mark = forField(f), sign = mark && icon(mark), hint = f.hint && h("small", { id: id + "h" }, f.hint), common = { id, name: f.name, required: f.required, "aria-required": f.needed && "true", disabled: f.disabled, "aria-describedby": f.hint && id + "h" };
+  // The browser says "required" aloud, so the star is only for the eye. portal.css adds "* Required" at the end of the page or dialog.
+  const star = (f.required || f.needed) && h("span", { class: "req", "aria-hidden": "true" }, "\u00a0*");
+  if (f.type === "checkbox") return h("div", { class: "field check" }, h("label", null, h("input", { ...common, type: "checkbox", checked: !!v }), h("span", null, f.label, star)), hint);
   if (f.type === "checks") return h("fieldset", { class: "field", disabled: f.disabled }, h("legend", null, sign, f.label), h("div", { class: "checks" }, f.options.map(([val, text]) => h("label", { class: "chip" }, h("input", { type: "checkbox", name: f.name, value: String(val), checked: v.map(String).includes(String(val)) }), CLASS_HUES.includes(text) && sail(text), text))), hint);
   // One choice from a few, each with a line that explains it.
   if (f.type === "choice") return h("fieldset", { class: "field wide", disabled: f.disabled }, h("legend", null, f.label), h("div", { class: "choices" }, f.options.map(([val, text, more]) => h("label", { class: "choice" }, h("input", { type: "radio", name: f.name, value: val, checked: val === v }), h("span", null, h("strong", null, text), more && h("small", null, more))))), hint);
@@ -171,8 +173,8 @@ function field(f, value) {
   } else if (f.type === "textarea") { input = h("textarea", { ...common, rows: String(f.rows ?? 4), maxlength: f.max && String(f.max) }); input.value = v; }
   else { input = h("input", { ...common, type: f.type ?? "text", maxlength: f.max && String(f.max), min: f.min, max: f.maxValue, step: f.step, autocomplete: f.autocomplete ?? "off", placeholder: f.placeholder }); input.value = f.type === "time" ? String(v).slice(0, 5) : v; }
   // Dates, times and numbers are short, so they share a line. A long hint needs more room.
-  const short = ["date", "time", "number", "color"].includes(f.type) && !(f.hint?.length > 40);
-  return h("div", { class: `field ${f.wide ? "wide" : short ? "short" : ""}` }, h("label", { for: id }, sign, f.label, (f.required || f.needed) && h("span", { class: "req" }, " (required)")), input, hint);
+  const short = ["date", "time", "number", "color"].includes(f.type) && !(f.hint?.length > 50);
+  return h("div", { class: `field ${f.wide ? "wide" : short ? "short" : ""}` }, h("label", { for: id }, sign, f.label, star), input, hint);
 }
 /** form([{name,label,type,...}], values, { label, submit }). Empty text comes back as null.
  * A field that is needed, not required, can be empty in a draft. */
