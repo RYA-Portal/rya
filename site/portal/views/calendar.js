@@ -14,6 +14,8 @@ const feedClub = async (id) => ELSEWHERE[(await run(db.from("club_data_config").
 /** A club or a class association runs its own events. Those of a State or ARYA need the level's approval. */
 const atClub = (o) => ["club", "class"].includes(o.type);
 
+const offSite = (o) => { const s = o.type === "state" ? o : org(o.state_id); return s?.on_site === false && h("p", { class: "notice" }, `${s.name} is not on the public site yet, so only people with access see this. ARYA switches it on when the State agrees.`); };
+
 export async function calendar(o) {
   const q = new URLSearchParams(location.hash.split("?")[1]), past = q.has("past"), clubToo = q.has("clubs");
   const rows = await all(() => {
@@ -24,7 +26,7 @@ export async function calendar(o) {
     return clubToo ? b.eq("state_id", o.id) : b.eq("state_id", o.id).neq("tier", "club");
   });
   const feed = o.type === "club" && (await feedClub(o.id)), href = (p, c) => { const s = new URLSearchParams({ ...(p && { past: 1 }), ...(c && { clubs: 1 }) }); return `#/org/${o.id}/calendar${s.size ? "?" + s : ""}`; };
-  return [h("h1", null, "Calendar", h("small", null, o.name)), feed && h("p", { class: "notice" }, `Your club's events come from ${feed}. Change them there.`),
+  return [h("h1", null, "Calendar", h("small", null, o.name)), offSite(o), feed && h("p", { class: "notice" }, `Your club's events come from ${feed}. Change them there.`),
     h("p", { class: "actions" }, canCalendar(o) && !feed && h("a", { class: "btn primary", href: `#/org/${o.id}/event/new` }, "Add an event"), h("a", { class: "btn", href: href(!past, clubToo) }, past ? "Show coming events" : "Show past events"), o.type === "state" && h("a", { class: "btn", href: href(past, !clubToo) }, clubToo ? "Hide club events" : "Include club events")),
     table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/event/${e.id}` }, e.name)], ["Class", (e) => classCodes(e.class_ids)], ...(atClub(o) ? [["Time", (e) => e.start_time?.slice(0, 5) ?? ""]] : [["Host", (e) => org(e.org_id)?.short_name ?? org(e.org_id)?.name ?? ""]]), ["Status", (e) => [statusBadge(e.status), e.schedules?.status === "draft" && h("span", { class: "badge plain" }, "Not published")]]], rows, past ? "No past events." : "No coming events.")];
 }

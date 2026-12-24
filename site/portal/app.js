@@ -12,6 +12,7 @@ import { ranking } from "./views/rankings.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
+import { states } from "./views/states.js";
 import { msrCalendar } from "./views/msr.js";
 import { classes } from "./views/classes.js";
 import { boats } from "./views/boats.js";
@@ -40,6 +41,7 @@ const SCREENS = {
   fees: ["Fees and joining", fees, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
   boats: ["Boats", boats, (o) => (o.type === "class" ? runsClass(o) || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
   clubs: ["Clubs", clubs, (o) => ["state", "national"].includes(o.type) && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
+  states: ["States", states, (o) => o.type === "national" && isNational("arya_admin")],
   classes: ["Class associations", classes, (o) => o.type === "national" && isNational("arya_admin")],
   branches: ["State branches", classes, (o) => o.type === "class" && !o.state_id && canEdit(o)],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
@@ -66,7 +68,7 @@ async function loadAccount() {
   // The sign-in saved in this browser may name a device that has since been reset, so check with the server before asking for a code.
   state.aal = aal && aal.nextLevel !== aal.currentLevel ? (await db.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token)).data ?? aal : aal;
   await rpc("accept_my_invites");
-  const [roles, orgs, classes, open, approves] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null))]);
+  const [roles, orgs, classes, open, approves] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone,on_site").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null))]);
   Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0, approves: new Set(approves.map((r) => r.org_id)) });
 }
 

@@ -36,7 +36,7 @@ export function pages(data, cfg) {
   const norBy = Object.fromEntries((data.nors ?? []).map((n) => [n.event_id, n]));
   const resultBy = Object.fromEntries((data.results ?? []).map((r) => [r.event_id, r])), linesBy = by(data.resultLines ?? [], "set_id"), standingsBy = by(data.seriesLines ?? [], "series_id");
   const clubPath = (c) => `/${c.state_slug}/c/${c.slug}/`;
-  const hostPath = (e) => (e.host_type === "club" ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : e.state_slug ? `/${e.state_slug}/` : "/");
+  const hostPath = (e) => (e.host_type === "club" && e.state_slug ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : e.state_slug ? `/${e.state_slug}/` : "/");
   const live = (e) => e.end_date >= cfg.today;
 
   const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;

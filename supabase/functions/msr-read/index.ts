@@ -53,25 +53,10 @@ const STATE_TYPES = [2, 3, 4, 13];
 Deno.serve(async (req) => {
   const secret = Deno.env.get("CRON_SECRET");
   if (!secret || req.headers.get("x-cron-secret") !== secret) return json(401, { error: "unauthorised" });
-  const out: Row[] = [];
+  const out: Row[] = [], started = Date.now(), late = (seconds: number) => Date.now() - started > seconds * 1000;   // what is left waits for the next hour
   let failed = false;
   try {
     const since = day(new Date(Date.now() - 365 * 86_400_000).toISOString());   // older results stay on mySailingResults only
-    for (const c of await rpc<{ club: string; msr_club_id: number }[]>("svc_msr_read_clubs", {})) {
-      try {
-        const rows = new Map<unknown, Row>();
-        for (const period of PERIODS) {
-          for (const e of await read({ club_id: String(c.msr_club_id) }, period)) {
-            const row = keep(e, period === "results");
-            if (Number(e.clubId) === c.msr_club_id && row.start_date >= since) rows.set(e.id, row);
-          }
-        }
-        out.push({ msr_club_id: c.msr_club_id, ...await rpc<Row>("svc_msr_read", { p_club: c.club, p_rows: [...rows.values()], p_complete: true }) });
-      } catch (err) {
-        failed = true;
-        await logFault("integration", "MSR_READ", err);
-      }
-    }
     const due = await rpc<string[]>("svc_msr_regions", {}), regions: Row[] = [];
     for (const region of due) {
       try {
@@ -89,8 +74,25 @@ Deno.serve(async (req) => {
       }
     }
     if (due.length === 8 && regions.length === 8) await rpc("svc_msr_regions_done", {});
+    for (const c of await rpc<{ club: string; msr_club_id: number }[]>("svc_msr_read_clubs", {})) {
+      if (late(70)) break;
+      try {
+        const rows = new Map<unknown, Row>();
+        for (const period of PERIODS) {
+          for (const e of await read({ club_id: String(c.msr_club_id) }, period, period === "results" ? since : undefined)) {
+            const row = keep(e, period === "results");
+            if (Number(e.clubId) === c.msr_club_id && row.start_date >= since) rows.set(e.id, row);
+          }
+        }
+        out.push({ msr_club_id: c.msr_club_id, ...await rpc<Row>("svc_msr_read", { p_club: c.club, p_rows: [...rows.values()], p_complete: true }) });
+      } catch (err) {
+        failed = true;
+        await logFault("integration", "MSR_READ", err);
+      }
+    }
     let results = 0;
     for (const d of await rpc<{ event: string; msr_event_id: number }[]>("svc_msr_results_due", { p_limit: 25 })) {
+      if (late(100)) break;
       try {
         const p = await readResults(d.msr_event_id);
         if ((await rpc<Row>("svc_msr_results", { p_event: d.event, p })).status !== "unchanged") results++;

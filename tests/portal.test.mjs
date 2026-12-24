@@ -403,6 +403,19 @@ test("ARYA adds a class association, which opens a State branch with its own eve
   } finally { sql(`update public.events set status = 'withdrawn' where name = 'Soling day ${run}'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'SOL'`); }
 });
 
+test("ARYA gives a State its admin, who works in it, and puts it on the public site when it agrees", async () => {
+  const tas = sql("select id from public.orgs where type = 'state' and region_code = 'TAS'"), seen = () => sql("select count(*) from public.clubs_public where state_slug = 'tas'");
+  sql(`update public.orgs set on_site = false where id = '${tas}'`); await makeUser(mail("sarya"), "arya", "arya_admin"); await makeUser(mail("stas"), "tas", "state_admin");
+  try {
+    const s = await open(mail("stas")); await twoStep(s); await go(s, `/org/${tas}/calendar`); await s.getByText("Tasmania is not on the public site yet").waitFor();
+    const a = await open(mail("sarya")); await twoStep(a); await go(a, `/org/${id("arya")}/states`); const row = a.locator("tr", { hasText: "Tasmania" }); await row.getByText("Not yet").waitFor();
+    if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/states.png`, fullPage: true });
+    assert.equal(seen(), "0"); await press(row, "Put on the site"); await a.locator("dialog").last().getByText("Has Tasmania agreed?").waitFor(); await press(a.locator("dialog").last(), "Put on the site");
+    await row.getByRole("button", { name: "Take off the site" }).waitFor(); assert.equal(seen(), "5");
+    await a.setViewportSize({ width: 390, height: 844 }); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.orgs set on_site = false where id = '${tas}'`); }
+});
+
 test("a State compares its calendar with mySailingResults, adds what is missing and says which are the same", async () => {
   const cls = sql("select id from public.classes where code = 'IOM'"), n = 7e6 + Number(sql("select (random() * 900000)::int")), was = sql(`select mode from public.msr_calendars where org_id = '${nsw}'`);
   sql(`update public.msr_calendars set mode = 'match', last_read_at = now() where org_id = '${nsw}'; insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) values ('${nsw}', '${nsw}', 'Lake Cup ${run}', '2027-11-03', '2027-11-03', 'regional', 'sanctioned', array['${cls}'::uuid]);
