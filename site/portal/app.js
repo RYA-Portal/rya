@@ -99,7 +99,7 @@ function menu(current, screen, look) {
   const logo = current && logoAddress(look?.logo_url);
   picker.replaceChildren(h("div", { class: "club" }, logo ? h("img", { class: "clublogo", src: logo, alt: "" }) : icon(current ? "flag" : "house"), pick));
   if (!current) return side.replaceChildren();
-  const open = Object.entries(SCREENS).filter(([, s]) => s[2](current)), item = ([k, [text]]) => h("li", null, h("a", { href: `#/org/${current.id}/${k}`, "aria-current": k === screen && "page" }, icon(forTitle(text)), text));
+  const open = Object.entries(SCREENS).filter(([, s]) => s[2](current)), item = ([k, [text]]) => h("li", null, h("a", { href: `#/org/${current.id}/${k}`, "aria-current": k === screen && "page" }, icon(forTitle(text)), h("span", null, text)));
   side.replaceChildren(...[...GROUPS.map(([name, keys]) => [name, open.filter(([k]) => keys.includes(k))]), [ITSELF[current.type], open.filter(([k]) => !GROUPED.has(k))]].filter(([, l]) => l.length).flatMap(([name, l]) => [h("h2", null, name), h("ul", null, l.map(item))]));
 }
 

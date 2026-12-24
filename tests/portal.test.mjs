@@ -609,6 +609,13 @@ test("a club says how many races its rankings count, and sees who is left out", 
   await rank.getByRole("link", { name: "IOM" }).click(); await at(p, `/org/${club}/ranking/${iom}`); await p.locator(".chosen").getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); await p.locator(".chosen tr", { hasText: `Jon Rank${run}` }).getByText(/Not (matched to|on|a member)/).waitFor();
   await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390); sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
+test("the left menu is a strip of icons that opens under the mouse and with the Tab key", async () => {
+  await makeUser(mail("strip"), "smmc", "club_admin"); const p = await open(mail("strip")), side = p.locator("#side"), work = p.locator("#main"), wide = (n) => p.waitForFunction((w) => document.getElementById("side").getBoundingClientRect().width === w, n);
+  await go(p, `/org/${club}/calendar`); await p.mouse.move(700, 400); await wide(48); const x = (await work.boundingBox()).x;
+  await side.hover({ position: { x: 20, y: 200 } }); await wide(184); assert.equal((await work.boundingBox()).x, x, "the work stays where it is"); await side.getByRole("link", { name: "Boats" }).click(); await at(p, `/org/${club}/boats`);
+  await p.mouse.move(700, 400); await wide(48); await side.getByRole("link", { name: "Calendar" }).focus(); await p.keyboard.press("Tab"); await wide(184);
+  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await side.isVisible(), false); await p.getByRole("button", { name: "Menu" }).click(); await side.getByRole("link", { name: "Boats" }).waitFor(); await p.context().close();
+});
 test("the Results page: lists on the left, and the race, series or class that is open on the right", async () => {
   const names = Array.from({ length: 40 }, (_, i) => `Long list ${i} ${run}`), iom = sql("select id from public.classes where code = 'IOM'");
   sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status) values ${names.map((n) => `('${club}', '${nsw}', '${n}', current_date - 20, current_date - 20, 'club', 'completed')`).join(",")}`);

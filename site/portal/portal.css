@@ -31,6 +31,13 @@
 .shell { width: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; align-content: stretch; } #side:empty { display: none; } .shell:has(#side:not(:empty)) { grid-template-columns: 11.5rem minmax(0, 1fr); }
 #side { display: block; margin: 0; padding: .35rem 0 .75rem .5rem; border-right: 1px solid var(--line); } #side h2 { font: 500 .8rem/1 var(--font), sans-serif; color: var(--dim); padding: .55rem .5rem .25rem; } #side ul { list-style: none; padding: 0; margin: 0; }
 #side a { display: flex; align-items: center; gap: .5rem; min-height: 1.75rem; padding: 0 .5rem; border: 0; color: var(--foam); border-radius: var(--radius) 0 0 var(--radius); } #side a:hover { background: var(--hover); } #side a[aria-current] { background: var(--panel); font-weight: 650; box-shadow: inset 3px 0 var(--tint); } #side .i { color: var(--dim); } #side [aria-current] .i { color: var(--tint); }
+/* With a mouse the menu is a strip of icons. It opens over the work, which stays where it is, under the mouse or when someone gets to it with the Tab key. A touch screen has no pointer to open it with, so there it stays open. */
+@media (min-width: 761px) and (hover: hover) {
+  .shell:has(#side:not(:empty)) { grid-template-columns: 3rem minmax(0, 1fr); }
+  @media (prefers-reduced-motion: no-preference) { #side { transition: width .12s ease-out; } #side:hover { transition-delay: .08s; } }
+  #side { position: relative; z-index: 5; width: 3rem; overflow: hidden; white-space: nowrap; background: var(--deep); } #side a { min-width: 2.5rem; } #side h2 { position: relative; color: transparent; } #side h2::before { content: ""; position: absolute; left: .5rem; width: 1.1rem; top: 50%; border-top: 1px solid var(--line); } #side h2:first-child::before { display: none; } #side a span { opacity: 0; }
+  #side:is(:hover, :has(:focus-visible)) { width: 11.5rem; box-shadow: .5rem 0 1rem #0006; } #side:is(:hover, :has(:focus-visible)) h2 { color: var(--dim); } #side:is(:hover, :has(:focus-visible)) h2::before { display: none; } #side:is(:hover, :has(:focus-visible)) a span { opacity: 1; }
+}
 .portal.clubsite .top { background: var(--brand); color: var(--on-brand); } .portal:is(.clubsite, [data-theme=regatta]) .top :is(.brand, a, .btn) { color: inherit; } .portal.clubsite .top .btn { border-color: currentColor; } .portal.clubsite .top .sail { fill: currentColor; } .portal.clubsite .top :focus-visible { outline-color: currentColor; } .portal[data-theme=regatta] .top { border-bottom-width: 4px; }
 .portal[data-theme=clubhouse] .top { background: var(--deep); color: var(--foam); border-bottom: 3px double var(--brand-mark); }
 
