@@ -65,10 +65,13 @@ export function canEdit(o) {
   if (isSystem()) return true;
   if (o.type === "club") return has(o.id, "club_admin") || has(o.state_id, "state_admin");
   if (o.type === "state") return has(o.id, "state_admin") || isNational("arya_admin");
-  return isNational("arya_admin") || has(o.id, "class_registrar");
+  return isNational("arya_admin") || (o.type === "class" && runsClass(o));
 }
+/** The registrar of a class association also acts for its branches. Mirrors app.class_admin. */
+export const runsClass = (o) => o.type === "class" && (has(o.id, "class_registrar") || (!!o.state_id && has(o.parent_id, "class_registrar")));
 export function canCalendar(o) {
   if (!o) return false;
+  if (o.type === "class") return runsClass(o) || isSystem();
   if (o.type === "club") return has(o.id, "club_admin", "race_officer") || has(o.state_id, "state_admin", "regatta_officer") || isSystem();
   if (o.type === "state") return has(o.id, "state_admin", "regatta_officer") || isSystem();
   return isNational("arya_admin", "arya_events");
@@ -86,6 +89,8 @@ export const when = (t) => (t ? new Date(t).toLocaleString("en-AU", { dateStyle:
 export const words = (s) => { const t = String(s ?? "").replaceAll("_", " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 export const STATUS = { provisional: "Provisional", sanctioned: "Confirmed", reschedule_pending: "Date under review", postponed: "Postponed", withdrawn: "Cancelled", completed: "Completed" };
 export const TIER = { national: "National", state: "State", regional: "Regional", club: "Club" };
+/** An event that a club or class runs for itself is kept at club level. */
+export const level = (e) => (e.tier === "club" && org(e.org_id)?.type === "class" ? "Class" : TIER[e.tier]);
 export const classCodes = (ids) => (ids ?? []).map((id) => state.classes.find((c) => c.id === id)?.code).filter(Boolean).join(", ");
 export const badge = (text, tone = "plain") => h("span", { class: `badge ${tone}` }, text);
 export const statusBadge = (s) => badge(STATUS[s] ?? words(s), s === "sanctioned" || s === "completed" ? "plain" : `b-${s}`);

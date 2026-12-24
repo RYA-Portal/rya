@@ -1,5 +1,5 @@
 // The first screen: what needs a decision, then where the person can go.
-import { db, state, h, run, rpc, all, live, org, panel, none, isSystem, canEdit, has, keepsMembers, today } from "../lib.js";
+import { db, state, h, run, rpc, all, live, org, panel, none, isSystem, canEdit, has, keepsMembers, runsClass, today } from "../lib.js";
 
 export async function home() {
   const renew = state.membersOpen ? (await rpc("my_renewals")).map((r) => h("li", null, h("a", { href: "#/join" }, `Renew at ${r.club} for ${r.season}`))) : [];
@@ -13,7 +13,7 @@ export async function home() {
     run(db.from("approvals").select("id,to_org_id").eq("decision", "submitted")), run(db.from("event_reschedules").select("id,events(name,state_id,tier)").eq("status", "pending")),
     run(db.from("access_requests").select("id,club_id,status").in("status", ["pending", "cooling_off", "blocked", "fallback"])), run(db.from("tickets").select("id,assigned_org_id").in("status", ["new", "open", "escalated"])),
     mine.some(keepsMembers) ? all(() => db.from("memberships").select("state_id,club_id,status").in("status", ["pending", "returned"]).order("id")) : [],
-    Promise.all(mine.filter((o) => keepsMembers(o) || (o.type === "class" && has(o.id, "class_registrar"))).slice(0, 10).map(async (o) => ({ o, n: (await rpc("boat_claims", { p_org_id: o.id })).length }))),
+    Promise.all(mine.filter((o) => keepsMembers(o) || runsClass(o)).slice(0, 10).map(async (o) => ({ o, n: (await rpc("boat_claims", { p_org_id: o.id })).length }))),
     mine.some(keepsMembers) ? Promise.all([run(db.from("change_requests").select("org_id").eq("status", "waiting")), run(db.from("record_requests").select("club_id").eq("status", "waiting"))]) : [[], []],
     Promise.all(mine.filter((o) => o.type === "club" && canEdit(o)).slice(0, 10).map(async (o) => ({ o, n: (await run(db.from("user_roles").select("id").eq("org_id", o.id).eq("role", "club_admin").is("ends_at", null))).length }))),
     mine.some((o) => o.type === "club") ? rpc("application_counts") : [], run(db.from("nors").select("status,events(state_id,org_id,tier)").in("status", ["submitted", "returned"])), run(db.from("result_sets").select("status,comment,events(state_id,org_id,tier)").or("status.eq.submitted,comment.not.is.null").in("status", ["submitted", "provisional", "draft"]))]);
@@ -42,6 +42,7 @@ export async function home() {
     add(asks[1].filter((r) => r.club_id === o.id).length, `person asking to see their record in ${o.name}`, `people asking to see their records in ${o.name}`, `#/org/${o.id}/members`);
   }
   for (const j of joins) { add(j.to_answer, `application to join ${org(j.org_id)?.name}`, `applications to join ${org(j.org_id)?.name}`, `#/org/${j.org_id}/applications`); add(j.to_pay, `payment to check at ${org(j.org_id)?.name}`, `payments to check at ${org(j.org_id)?.name}`, `#/org/${j.org_id}/applications`); }
+  for (const { org_id } of await rpc("notices_to_decide")) todo.push(h("li", null, h("a", { href: `#/org/${org_id}/notices` }, `A notice of ${org(org_id)?.name} waits for you to agree`)));
   for (const { o, n } of claims) add(n, `boat with a new owner to agree in ${o.name}`, `boats with new owners to agree in ${o.name}`, `#/org/${o.id}/boats`);
   add(tickets.filter((t) => mine.some((o) => o.id === t.assigned_org_id && canEdit(o))).length, "open support ticket for you", "open support tickets for you", "#/support");
   for (const { o, n } of admins) if (n < 2) todo.push(h("li", null, h("a", { href: `#/org/${o.id}/access` }, `${o.name} has ${n === 0 ? "no admin" : "one admin"}. Add another, so the club is never locked out.`)));

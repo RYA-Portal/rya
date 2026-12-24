@@ -1,5 +1,5 @@
 // The few things a visitor can do without a sign-in: ask for help, stop notices, report a page error.
-//   GET  /public/v1/help            is the form open
+//   GET  /public/v1/help            is the form open, and which States have email off
 //   POST /public/v1/help            ask a question; an email with a link confirms it
 //   POST /public/v1/ticket          {token, action: view | confirm | reply | close, body}
 //   POST /public/v1/unsubscribe     {token, choice: org | all | none}; with the token in the address, one-click (RFC 8058)
@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   const [what, token] = new URL(req.url).pathname.replace(/^.*\/public\/v1\//, "").split("/");
   try {
-    if (what === "help" && req.method === "GET") return reply(200, { open: ready && await rpc<boolean>("svc_help_open", {}) });
+    if (what === "help" && req.method === "GET") return reply(200, { open: ready && await rpc<boolean>("svc_help_open", {}), off: await rpc<string[]>("svc_help_off", {}) });
     if (req.method !== "POST") return reply(405, { error: "METHOD" });
     if (what === "unsubscribe" && token) {
       const id = await open("unsubscribe", token);

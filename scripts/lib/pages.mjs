@@ -36,7 +36,7 @@ export function pages(data, cfg) {
   const norBy = Object.fromEntries((data.nors ?? []).map((n) => [n.event_id, n]));
   const resultBy = Object.fromEntries((data.results ?? []).map((r) => [r.event_id, r])), linesBy = by(data.resultLines ?? [], "set_id"), standingsBy = by(data.seriesLines ?? [], "series_id");
   const clubPath = (c) => `/${c.state_slug}/c/${c.slug}/`;
-  const hostPath = (e) => (e.host_type === "club" ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : "/");
+  const hostPath = (e) => (e.host_type === "club" && e.state_slug ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : e.state_slug ? `/${e.state_slug}/` : "/");
   const live = (e) => e.end_date >= cfg.today;
 
   const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
@@ -114,7 +114,7 @@ ${club && c?.mode === "full"
     const off = e.status === "postponed" || e.status === "withdrawn";
     return html`<li class="ev${off && " off"}" data-start="${e.start_date}" data-end="${e.end_date}" data-tier="${e.tier}" data-classes="${e.classes.join(" ")}" data-host="${e.host_slug}" data-state="${e.state_slug ?? "national"}">
 <a href="${u(`/events/${e.id}/`)}"><span class="when"><b>${p.d}${multi && html`<i>–${q.d}</i>`}</b><span>${month ? `${DAYS[p.w]}, ${MONTHS[p.m]}` : multi ? `${DAYS[p.w]}–${DAYS[q.w]}` : DAYS[p.w]}</span></span>
-<span class="what"><strong>${e.name}</strong><span class="where">${e.venue_label}${e.start_time && html`<span>${clock(e.start_time)}</span>`}${!ownPage && html`<span>${e.host_type === "club" ? e.host_name : TIERS[e.tier] + " event"}</span>`}</span>
+<span class="what"><strong>${e.name}</strong><span class="where">${e.venue_label}${e.start_time && html`<span>${clock(e.start_time)}</span>`}${!ownPage && html`<span>${["club", "class"].includes(e.host_type) ? e.host_name : TIERS[e.tier] + " event"}</span>`}</span>
 ${e.moved_from_start && html`<span class="moved">Moved from <s>${dateRange(e.moved_from_start, e.moved_from_end)}</s></span>`}</span>
 <span class="tags">${badge(e)}${e.classes.map(classTag)}</span></a></li>`;
   }
@@ -262,7 +262,7 @@ ${lapsed && html`<div class="wrap">${lapsed}</div>`}${split ? html`<div class="w
     const place = [e.venue_label, e.venue_address].filter(Boolean).join(", ");
     const entry = webUrl(e.entry_url), source = webUrl(e.source_url), off = ["postponed", "withdrawn"].includes(e.status);
     const club = e.host_type === "club" ? data.clubs.find((c) => c.id === e.host_id) : null;
-    add(`/events/${e.id}/`, { title: `${e.name}, ${dateRange(e.start_date, e.end_date)}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head(e.name, null, html`<p class="tags">${badge(e)}<span class="badge plain">${TIERS[e.tier]}</span>${e.classes.map(classTag)}</p>`)}<div class="wrap event">
+    add(`/events/${e.id}/`, { title: `${e.name}, ${dateRange(e.start_date, e.end_date)}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head(e.name, null, html`<p class="tags">${badge(e)}<span class="badge plain">${e.host_type === "class" && e.tier === "club" ? "Class" : TIERS[e.tier]}</span>${e.classes.map(classTag)}</p>`)}<div class="wrap event">
 ${e.status === "withdrawn" && html`<p class="notice">This event is cancelled.</p>`}${e.status === "postponed" && html`<p class="notice">This event is postponed. A new date is not set yet.</p>`}
 ${e.proposed_start && html`<p class="notice">The host has asked to move this event to ${dateRange(e.proposed_start, e.proposed_end)}. The date below stands until that is decided.</p>`}
 <dl class="facts"><div><dt>Date</dt><dd>${off ? html`<s>${dateRange(e.start_date, e.end_date)}</s>` : dateRange(e.start_date, e.end_date)}${e.moved_from_start && html`<br><small>Moved from <s>${dateRange(e.moved_from_start, e.moved_from_end)}</s></small>`}</dd></div>
@@ -270,7 +270,7 @@ ${e.start_time && html`<div><dt>Time</dt><dd>${clock(e.start_time)}${e.end_time 
 ${place && html`<div><dt>Venue</dt><dd>${place}<br><a href="${mapLink({ lat: e.venue_lat, lng: e.venue_lng, name: e.venue_label, address: e.venue_address })}" rel="noopener">Find it on the map</a></dd></div>`}
 <div><dt>Host</dt><dd>${host}</dd></div>${e.classes.length > 0 && html`<div><dt>Class</dt><dd>${e.classes.map((k) => classBy[k]?.name).join(", ")}</dd></div>`}</dl>
 ${e.nor_late && !off && html`<p class="notice">The Notice of Race is not published yet.</p>`}${e.description && html`<p>${e.description}</p>`}<p class="actions">${entry && !off && live(e) && html`<a class="btn primary" href="${entry}" rel="noopener">Enter this event</a>`}${resultBy[e.id] ? html`<a class="btn primary" href="${u(`/events/${e.id}/results/`)}">See the results</a>` : https(e.results_url) && html`<a class="btn primary" href="${https(e.results_url)}" rel="noopener">See the results</a>`}${norBy[e.id] ? html`<a class="btn" href="${u(`/events/${e.id}/nor/`)}">Notice of Race</a>` : webUrl(e.nor_url) && html`<a class="btn" href="${webUrl(e.nor_url)}" rel="noopener">Notice of Race</a>`} ${webUrl(e.si_url) && html`<a class="btn" href="${webUrl(e.si_url)}" rel="noopener">Sailing instructions</a>`} <a class="btn" href="${u(`/events/${e.id}/event.ics`)}">Add to my calendar</a></p>
-${source && html`<p><a href="${source}" rel="noopener">See this event on radiosailing.org.au</a></p>`}</div>` });
+${source && html`<p><a href="${source}" rel="noopener">See this event on ${new URL(source).hostname.replace(/^www\./, "")}</a></p>`}</div>` });
     const r = resultBy[e.id];
     if (r) {
       const lines = linesBy[r.id] ?? [], races = r.races ?? [], gone = r.status === "withdrawn", final = r.status === "published";

@@ -1,5 +1,5 @@
 // Boats for a club, a State and a class association. The database decides who sees and changes what: see 0900_boats.sql.
-import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers } from "../lib.js";
+import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers, runsClass } from "../lib.js";
 import { downloadButton, uploadList, recentUploads } from "./lists.js";
 
 export const REG = { registered: ["Registered", "plain"], owner_not_approved: ["Owner not approved by the State", "b-provisional"], no_hull_number: ["No hull number", "b-provisional"], no_owner: ["No owner", "b-provisional"], sent_back: ["Sent back by the class", "b-postponed"], retired: ["Retired", "b-withdrawn"] };
@@ -17,7 +17,7 @@ const retire = (b, box) => act(b.registration === "retired" ? "Bring back" : "Re
   { confirm: b.registration === "retired" ? "Bring this boat back?" : "Retire this boat for every club? Its hull number stays taken, so nobody can use it again." });
 
 export async function boats(o) {
-  const mayAct = keepsMembers(o) || (o.type === "class" && has(o.id, "class_registrar")), stateId = o.type === "club" ? o.state_id : o.type === "state" ? o.id : null;
+  const mayAct = keepsMembers(o) || runsClass(o), stateId = o.type === "club" ? o.state_id : o.type === "state" ? o.id : null;
   const [list, claims, flags, [config], seasons] = await Promise.all([all(() => db.rpc("boat_list", { p_org_id: o.id })), mayAct ? all(() => db.rpc("boat_claims", { p_org_id: o.id })) : [],
     stateId ? run(db.from("feature_flags").select("enabled").eq("key", "members").eq("scope_org_id", stateId)) : [{ enabled: true }],
     o.type === "club" ? run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", "boats")) : [], o.type === "club" ? run(db.from("seasons").select("id,start_date,end_date").eq("org_id", o.state_id).lte("start_date", today()).gte("end_date", today())) : []]);

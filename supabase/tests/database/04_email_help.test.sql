@@ -44,6 +44,7 @@ select pg_temp.logout();
 select pg_temp.login('sys');
 select throws_ok('select set_email_sending(true, ''A <n@mail.example>'', ''https://site.example/'')', '22023', null, 'the address is checked');
 select set_email_sending(true, 'Notify@mail.example', 'https://site.example/');
+update feature_flags set enabled = true where key = 'email';
 select is(send_test_email(), 'sys@mail.example', 'a test goes to the person who asked');
 select pg_temp.logout();
 

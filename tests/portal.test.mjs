@@ -297,7 +297,7 @@ test("someone joins a club online: fees, application, approval, payment and the 
     await go(s, `/org/${nsw}/members`); for (const n of ["Ann Join", "Fi Fam", "Lil Fam"]) await s.locator("tr", { hasText: `${n}${run}` }).first().getByRole("checkbox").check(); await press(s, "Approve chosen"); await toast(s, "3 approved");
     await a.reload(); await a.getByText("You are a member").waitFor(); await a.getByRole("link", { name: "Open My sailing record" }).click(); await a.getByRole("heading", { name: `Ann Join${run}` }).waitFor();
     await f.goto(`${PORTAL}#/record`); await f.getByRole("heading", { name: `Lil Fam${run}` }).waitFor();
-    await go(s, `/org/${nsw}/fees`); await s.locator("tr", { hasText: `joinone ${run}` }).getByText("$160").waitFor(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-fees.png`, fullPage: true });
+    await go(s, `/org/${nsw}/fees`); await s.locator("tr", { hasText: `joinone ${run}` }).getByText("$160").first().waitFor(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-fees.png`, fullPage: true });
     assert.equal(sql(`select count(*) from public.join_public where club_id = '${one}'`), "2"); await go(c, `/org/${one}/fees`); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/club-fees.png`, fullPage: true });
     for (const [p, path] of [[a, "/join"], [f, `/join/${one}`], [c, `/org/${one}/fees`], [c, `/org/${one}/applications`], [s, `/org/${nsw}/fees`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
     if (process.env.SHOTS) await f.screenshot({ path: `${process.env.SHOTS}/join-phone.png`, fullPage: true });
@@ -343,6 +343,93 @@ test("a club writes its own email wording over the State's", async () => {
     assert.equal(sql(`select recipient || ' ' || subject from public.email_outbox where org_id = '${one}'`), `${mail("wadm")} Test: Hello from the State`);
     await c.setViewportSize({ width: 390, height: 844 }); await go(c, `/org/${one}/wording`); await press(row(c), "Change"); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth), "fits a phone");
   } finally { sql(`delete from public.email_wording where org_id = '${nsw}'`); }
+});
+
+test("a club sends a notice, and a member reads it in the inbox", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'noteone ${run}', 'noteone-${run}', '${nsw}', 'active');
+    update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const one = id(`noteone-${run}`); await makeUser(mail("nadm"), `noteone-${run}`, "club_admin"); await makeUser(mail("nmem"));
+  try {
+    const c = await open(mail("nadm")), send = c.locator("form").first(); await go(c, `/org/${one}/notices`); await c.getByText("Nobody would get this.").waitFor();
+    sql(`with p as (insert into public.people (given_name, family_name, email) values ('Nota', '${run}', '${mail("nmem")}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${one}' from p returning id)
+      insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select m.id, '${nsw}', '${one}', s.id, 'active' from m, public.seasons s where s.org_id = '${nsw}' and current_date between s.start_date and s.end_date`);
+    await send.getByLabel("Social").check(); await send.getByLabel("Social").uncheck(); await c.reload(); await c.getByText("Goes to 1 person.").waitFor();
+    await send.locator("[name=subject]").fill("Working bee"); await send.locator("[name=body]").fill("Come on <b>Sunday</b>.\n\nSee https://example.org/map."); await press(c, "Send the notice");
+    await press(c.locator("dialog").last(), "Send it"); await toast(c, "On its way to 1 person"); await c.getByText("1 of 1 written").waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/notices.png`, fullPage: true });
+    const m = await open(mail("nmem")); await m.locator("#usernav .count", { hasText: "1" }).waitFor(); await go(m, "/inbox"); await m.getByText("Working bee").click();
+    await m.getByText("Come on <b>Sunday</b>.").waitFor(); assert.equal(await m.locator(".message a[href^=http]").getAttribute("href"), "https://example.org/map"); await m.locator("#usernav .count").waitFor({ state: "detached" });
+    if (process.env.SHOTS) await m.screenshot({ path: `${process.env.SHOTS}/inbox.png` });
+    await m.setViewportSize({ width: 390, height: 844 }); assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the inbox fits a phone"); await c.setViewportSize({ width: 390, height: 844 }); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "notices fit a phone");
+    await press(m, "Archive"); await m.getByText("No messages.").waitFor(); await go(m, "/inbox/archived"); await m.getByText("Working bee").waitFor();
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
+});
+test("the State sends a club a statement, and each level reads its report", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'repone ${run}', 'repone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'; delete from public.membership_settings where org_id = '${nsw}'`);
+  const one = id(`repone-${run}`), season = sql(`select id from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`);
+  sql(`with p as (insert into public.people (given_name, family_name) values ('Repa', '${run}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${one}' from p returning id), n as (insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select id, '${nsw}', '${one}', '${season}', 'active' from m returning id)
+    insert into public.fees (line, kind, state_id, club_id, season_id, membership_id, amount) select l, k, '${nsw}', '${one}', '${season}', n.id, a from n, (values ('club_state', 'state', 45), ('state_arya', 'arya', 20)) v(l, k, a)`);
+  await makeUser(mail("rst"), "nsw", "state_admin"); await makeUser(mail("rtr"), `repone-${run}`, "treasurer"); await makeUser(mail("rar"), "arya", "arya_admin");
+  const phone = async (p, what) => { await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what} fits a phone`); await p.setViewportSize({ width: 1280, height: 900 }); };
+  try {
+    const s = await open(mail("rst")); await twoStep(s); await go(s, `/org/${nsw}/fees`); const bank = s.locator("section", { hasText: "Bank account for State fees" }), box = s.locator("dialog").last();
+    await bank.locator("[name=eft_name]").fill("Test State"); await bank.locator("[name=eft_bsb]").fill("123-456"); await bank.locator("[name=eft_account]").fill("12345678"); await press(bank, "Save bank account"); await toast(s, "Saved");
+    await press(s.locator("tr", { hasText: `repone ${run}` }).filter({ hasText: "Write a statement" }), "Write a statement"); await press(box, "Send the statement"); await toast(s, "Statement sent"); await phone(s, "fees");
+    const t = await open(mail("rtr")); await go(t, `/org/${one}/fees`); await t.locator("tr", { hasText: "$45" }).getByRole("button").click(); await t.locator("dialog").getByRole("cell", { name: `Repa ${run}` }).waitFor(); await t.locator("dialog").getByText("12345678").waitFor();
+    if (process.env.SHOTS) await t.screenshot({ path: `${process.env.SHOTS}/statement.png` });
+    assert.equal(await t.getByRole("button", { name: "Mark as paid" }).count(), 0, "a club does not mark it");
+    await s.locator("tr", { hasText: `repone ${run}` }).getByRole("button", { name: /^NSW-S/ }).click(); await press(box, "Mark as paid"); await toast(s, "Marked as paid"); await s.locator("tr", { hasText: `repone ${run}` }).getByText(/^Paid/).waitFor();
+    await go(t, `/org/${one}/reports`); await t.getByText("Details to complete").waitFor(); await phone(t, "a club's report");
+    const [file] = await Promise.all([t.waitForEvent("download"), press(t, "Download as CSV")]); assert.match(file.suggestedFilename(), /^events-repone/);
+    await go(s, `/org/${nsw}/reports`); await s.locator("tr", { hasText: `repone ${run}` }).waitFor(); await phone(s, "a State's report"); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/report.png` });
+    const a = await open(mail("rar")); await twoStep(a); await go(a, `/org/${id("arya")}/reports`); await a.locator("tr", { hasText: "Western Australia" }).waitFor(); await phone(a, "ARYA's report");
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
+});
+test("ARYA adds a class association, which opens a State branch with its own events", async () => {
+  const was = sql("select coalesce(org_id::text, '') from public.classes where code = 'SOL'"), name = `Soling ${run}`; sql("update public.classes set org_id = null where code = 'SOL'");
+  await makeUser(mail("carya"), "arya", "arya_admin");
+  try {
+    const box = (p) => p.locator("dialog").last(), a = await open(mail("carya")); await twoStep(a); await go(a, `/org/${id("arya")}/classes`);
+    await press(a, "Add an association"); await box(a).locator("[name=p_name]").fill(name); await box(a).locator("[name=p_short_name]").fill(`S${run.slice(-6)}`); await box(a).getByLabel("SOL").check(); await press(box(a), "Add association"); await toast(a, "Association added");
+    const cls = sql(`select id from public.orgs where name = '${name}'`); await a.locator("tr", { hasText: name }).getByText("SOL", { exact: true }).waitFor();
+    await makeUser(mail("creg"), sql(`select slug from public.orgs where id = '${cls}'`), "class_registrar");
+    const c = await open(mail("creg")); await twoStep(c); await go(c, `/org/${cls}/branches`); await press(c, "Open a branch"); await box(c).locator("[name=p_state_id]").selectOption({ label: "New South Wales" }); await press(box(c), "Open branch"); await toast(c, "Branch open");
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branches.png` });
+    await c.getByRole("link", { name: `${name}, New South Wales` }).click(); await c.getByRole("link", { name: "Add an event" }).click(); assert.equal(await c.getByLabel("SOL").isChecked(), true, "the class is chosen already");
+    await c.locator("[name=name]").fill(`Soling day ${run}`); await c.locator("[name=start_date]").fill("2027-03-17"); await press(c, "Add event"); await c.getByText("Class", { exact: true }).waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branch-event.png` });
+    assert.equal(sql(`select state_slug || ' ' || show_on_state || ' ' || host_type from public.calendar_public where name = 'Soling day ${run}'`), "nsw true class");
+    await go(a, `/org/${id("arya")}/classes`); await a.setViewportSize({ width: 390, height: 844 }); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.events set status = 'withdrawn' where name = 'Soling day ${run}'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'SOL'`); }
+});
+
+test("ARYA gives a State its admin, who works in it, and puts it on the public site when it agrees", async () => {
+  const tas = sql("select id from public.orgs where type = 'state' and region_code = 'TAS'"), seen = () => sql("select count(*) from public.clubs_public where state_slug = 'tas'");
+  sql(`update public.orgs set on_site = false where id = '${tas}'`); await makeUser(mail("sarya"), "arya", "arya_admin"); await makeUser(mail("stas"), "tas", "state_admin");
+  try {
+    const s = await open(mail("stas")); await twoStep(s); await go(s, `/org/${tas}/calendar`); await s.getByText("Tasmania is not on the public site yet").waitFor();
+    const a = await open(mail("sarya")); await twoStep(a); await go(a, `/org/${id("arya")}/states`); const row = a.locator("tr", { hasText: "Tasmania" }); await row.getByText("Not yet").waitFor();
+    if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/states.png`, fullPage: true });
+    assert.equal(seen(), "0"); await press(row, "Put on the site"); await a.locator("dialog").last().getByText("Has Tasmania agreed?").waitFor(); await press(a.locator("dialog").last(), "Put on the site");
+    await row.getByRole("button", { name: "Take off the site" }).waitFor(); assert.equal(seen(), "5");
+    await a.setViewportSize({ width: 390, height: 844 }); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.orgs set on_site = false where id = '${tas}'`); }
+});
+
+test("a State compares its calendar with mySailingResults, adds what is missing and says which are the same", async () => {
+  const cls = sql("select id from public.classes where code = 'IOM'"), n = 7e6 + Number(sql("select (random() * 900000)::int")), was = sql(`select mode from public.msr_calendars where org_id = '${nsw}'`);
+  sql(`update public.msr_calendars set mode = 'match', last_read_at = now() where org_id = '${nsw}'; insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) values ('${nsw}', '${nsw}', 'Lake Cup ${run}', '2027-11-03', '2027-11-03', 'regional', 'sanctioned', array['${cls}'::uuid]);
+    insert into public.msr_found (msr_event_id, org_id, state_id, region, tier, title, class_id, start_date, end_date, club_name, venue) select ${n} + i, '${nsw}', '${nsw}', 'NSW', 'regional', x || ' ${run}', '${cls}', d::date, d::date, 'Some Club', 'Some Lake' from (values (1, 'New Cup', '2027-11-01'), (2, 'Cup at the Lake', '2027-11-04'), (3, 'Not Ours', '2027-11-05')) v(i, x, d)`);
+  await makeUser(mail("rego"), "nsw", "regatta_officer");
+  try {
+    const p = await open(mail("rego")), row = (t) => p.locator("tr", { hasText: `${t} ${run}` }).first(), box = p.locator("dialog").last(); await twoStep(p); await go(p, `/org/${nsw}/msr`);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/msr.png`, fullPage: true });
+    await press(row("New Cup"), "Add"); await toast(p, "Added to the calendar"); assert.equal(sql(`select tier || ' ' || status || ' ' || start_date from public.events where name = 'New Cup ${run}'`), "regional sanctioned 2027-11-01");
+    await press(row("Cup at the Lake"), "It is here already"); await box.locator("[name=event]").selectOption({ label: `Wed, 3 Nov 2027, Lake Cup ${run}` }); await press(box, "It is this one"); await toast(p, "Matched"); await p.locator("section.panel", { hasText: "Different there" }).getByText("Thu, 4 Nov 2027 there").waitFor();
+    await press(row("Not Ours"), "Leave out"); await toast(p, "Left out"); await p.getByText("Left out (").click(); await row("Not Ours").getByRole("button", { name: "Put back" }).waitFor();
+    await p.getByLabel("Do not read it").check(); await press(p, "Save"); await toast(p, "Saved"); await p.getByText("Not on this calendar").waitFor({ state: "detached" });
+    await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.msr_calendars set mode = '${was}' where org_id = '${nsw}'; delete from public.msr_found where msr_event_id between ${n} and ${n} + 5; update public.events set status = 'withdrawn' where name like '%Cup ${run}'`); }
 });
 
 test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {
@@ -506,6 +593,11 @@ test("a visitor asks for help with no sign-in, and a system admin runs email", a
   const s = await open(mail("root")); await twoStep(s); await go(s, `/org/${id("arya")}/system`); const box = s.locator("section", { hasText: "Email sending" });
   await box.locator("[name=p_from]").fill("notify@mail.example"); await box.locator("[name=p_on]").check(); await press(box, "Save"); await toast(s, "Saved"); await s.getByText("Emails are sent from notify@mail.example").waitFor();
   try {
+    await go(s, `/org/${club}/access`); await s.getByText("Email is switched off, so nobody is told").waitFor(); await go(s, `/org/${id("arya")}/system`);
+    await v.goto(SITE + "help/"); await v.getByText("Something else").waitFor(); assert.equal(await v.locator("[data-ask]").isVisible(), false, "and while every State is off");
+    const line1 = s.locator("tr", { hasText: "New South Wales" }).filter({ hasText: "Switch on" }); await press(line1, "Switch on"); await press(s.locator("dialog").last(), "Switch on"); await toast(s, "Saved");
+    assert.equal(sql("select string_agg(o.slug, ' ') from public.feature_flags f join public.orgs o on o.id = f.scope_org_id where f.key = 'email' and f.enabled"), "nsw");
+    if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/system.png` });
     assert.equal(sql("select value #>> '{}' from public.app_settings where key = 'site_url'"), SITE);
     await press(s, "Send me a test"); await toast(s, "Test on its way");
     const sw = s.locator("section", { hasText: "Send event reminders" }); assert.equal(await sw.locator("[name=on]").isChecked(), false, "event reminders start switched off");
@@ -524,7 +616,7 @@ test("a visitor asks for help with no sign-in, and a system admin runs email", a
     await v.goto(`${SITE}help/ticket/#wrong`); await v.reload(); await v.getByText("does not work any more").waitFor();
     sql(`update public.email_outbox set status = 'failed', last_error = 'Test failure' where recipient = '${mail("root")}'`);
     await go(s, `/org/${id("arya")}/emails`); const line = s.locator("tr", { hasText: "Test failure" }); await press(line, "Send again"); await toast(s, "It goes out"); assert.match(sql(`select status || generation from public.email_outbox where recipient = '${mail("root")}'`), /1$/);
-  } finally { sql(`update public.app_settings set value = '"log"' where key = 'email_mode'; update public.email_outbox set status = 'logged' where status = 'pending'`); }
+  } finally { sql(`update public.app_settings set value = '"log"' where key = 'email_mode'; update public.feature_flags set enabled = false where key = 'email'; update public.email_outbox set status = 'logged' where status = 'pending'`); }
 });
 
 test("a script error on a page reaches the System screen", async () => {

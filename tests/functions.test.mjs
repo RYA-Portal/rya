@@ -32,12 +32,12 @@ before(async () => {
   });
   await new Promise((r) => resend.listen(9798, "0.0.0.0", r));
   // Old emails are parked, so these tests only send their own.
-  sql(`update email_outbox set status = 'logged' where status in ('pending','sending'); update app_settings set value = '"send"' where key = 'email_mode';
+  sql(`update email_outbox set status = 'logged' where status in ('pending','sending'); update app_settings set value = '"send"' where key = 'email_mode'; update feature_flags set enabled = true where key = 'email';
        update app_settings set value = '"notify@mail.example"' where key = 'email_from'; update app_settings set value = '"https://site.example/rya/"' where key = 'site_url'; delete from rate_limits where bucket like 'help-%' or bucket like 'error-%';`);
 });
 after(() => {
   msr.close(); resend.close();
-  sql(`update app_settings set value = '"log"' where key = 'email_mode'; update app_settings set value = '""' where key in ('email_from','site_url');
+  sql(`update app_settings set value = '"log"' where key = 'email_mode'; update app_settings set value = '""' where key in ('email_from','site_url'); update feature_flags set enabled = false where key = 'email';
        delete from tickets where raised_by_email like '%-${tag}@mail.example'; delete from ticket_requests where email like '%-${tag}@mail.example'; delete from client_errors where message like '%${tag}%';
        delete from email_suppressions where email like '%-${tag}@mail.example'; delete from email_outbox where recipient like '%-${tag}@mail.example';delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
        delete from events where org_id = '${club}'; delete from inbound_tokens where token_hash = '${sha(token)}';
@@ -153,7 +153,7 @@ test("msr-push: sends a club day's results once, and looks before it tries again
 test("msr-read: reads every page, keeps no contact details, and stops on a bad answer", async () => {
   const read = (secret = "test-secret") => fetch(`${url()}/msr-read`, { method: "POST", headers: { "x-cron-secret": secret } });
   assert.equal((await read("wrong")).status, 401);
-  sql(`update club_data_config set source = 'msr' where club_id = '${club}' and area = 'events'; update club_msr_config set msr_club_id = 999999, enabled = false where club_id = '${club}';`);
+  sql(`update msr_calendars set mode = 'off'; update club_data_config set source = 'msr' where club_id = '${club}' and area = 'events'; update club_msr_config set msr_club_id = 999999, enabled = false where club_id = '${club}';`);
   const at = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10) + " 00:00:00";
   const event = (id, title, days, more = {}) => ({ id, title, clubId: 999999, startDate: at(days), endDate: at(days), startTime: "14:00:00", endTime: "16:00:00", classId: 11, typeId: 1, cancelled: false, postponed: false, venueName: "Somewhere", contactName: "Pat Private", contactPhone: "0400", ...more });
   const lists = { "upcoming 0": [[event(1, `First ${tag}`, 20)], true], "upcoming 200": [[event(2, `Second ${tag}`, 27), event(3, `Other club ${tag}`, 27, { clubId: 1 })]], "results 0": [[event(4, `Done ${tag}`, -20), event(5, `Old ${tag}`, -800)]] };
@@ -176,6 +176,24 @@ test("msr-read: reads every page, keeps no contact details, and stops on a bad a
   assert.equal(sql(`select count(*) from result_sets s join events e on e.id = s.event_id where e.org_id = '${club}' and (s::text like '%Bank ${tag}%' or s::text like '%mail.example%')`), "0");
   answer = (req) => (req.url.includes("get_results") ? [200, { ok: false }] : [200, { ok: true, events: [], hasMore: false }]); sql(`delete from msr_result_reads`); assert.equal((await read()).status, 502); assert.equal((await (await read()).json()).results, 0, "a bad one is not tried again at once");
   answer = old; sql(`update club_data_config set source = 'feed' where club_id = '${club}' and area in ('events','results')`);
+});
+test("msr-read: a State's events are read once a day, and matched to its calendar", async () => {
+  const read = async () => { const r = await fetch(`${url()}/msr-read`, { method: "POST", headers: { "x-cron-secret": "test-secret" } }); return [r.status, await r.json()]; };
+  const at = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10), old = answer, seen = calls.length, nsw = sql("select id from orgs where slug = 'nsw'");
+  sql(`update msr_calendars set mode = 'off'; update msr_calendars set mode = 'match', last_read_at = null where org_id = '${nsw}';
+    insert into events (org_id, state_id, name, start_date, end_date, tier, status) values ('${nsw}', '${nsw}', 'State Day ${tag}', '${at(40)}', '${at(40)}', 'state', 'sanctioned')`);
+  const event = (id, title, days, typeId, more = {}) => ({ id: 8e6 + id, title, clubId: "54", clubName: "SMMC", startDate: at(days) + " 00:00:00", endDate: at(days) + " 00:00:00", classId: 11, typeId, cancelled: false, postponed: false, venueName: "Lake", contactName: "Pat Private", clubBank: "Bank", competitors: 0, ...more });
+  const lists = { upcoming: [event(1, `State  Day ${tag}`, 40, 13), event(2, `Regional ${tag}`, 50, 2), event(3, `Club ${tag}`, 50, 1)], results: [event(4, `Past ${tag}`, -30, 2, { competitors: 9, racesCompleted: 6 }), event(5, `Old ${tag}`, -500, 2)] };
+  answer = (req) => { const q = new URL(req.url, "http://x").searchParams; assert.equal(q.get("region"), "NSW"); return [200, { ok: true, events: lists[q.get("period")] ?? [], hasMore: q.get("period") === "results" }]; };
+  try {
+    const [status, body] = await read(); assert.equal(status, 200); assert.deepEqual(body.regions, [{ region: "NSW", found: 3, matched: 1, added: 0, changed: 0, rejected: 0 }]);
+    assert.equal(calls.slice(seen).filter((c) => c.url.includes("period=results")).length, 1, "it stops at results from more than a year ago");
+    assert.equal(sql("select string_agg(title || ' ' || (event_id is not null) || ' ' || coalesce(entries::text, '-'), ', ' order by msr_event_id) from msr_found where msr_event_id > 8000000"), `State Day ${tag} true -, Regional ${tag} false -, Past ${tag} false 9`);
+    assert.equal(sql("select count(*) from msr_found f where f::text ~ 'Private|Bank'"), "0");
+    assert.deepEqual((await read())[1].regions, [], "not again the same day");
+    sql(`update msr_calendars set last_read_at = null where org_id = '${nsw}'`); answer = () => [500, {}]; assert.equal((await read())[0], 502);
+    assert.equal(sql(`select last_read_at is null from msr_calendars where org_id = '${nsw}'`), "t", "a failed read is tried again");
+  } finally { answer = old; sql(`delete from msr_found where msr_event_id > 8000000; delete from events where name = 'State Day ${tag}'; update msr_calendars set mode = 'off'`); }
 });
 test("feed: results go in for a key that may send them, and status says what became of them", async () => {
   assert.equal((await feed("results", { method: "POST", body: "[]" })).status, 403);
@@ -268,10 +286,12 @@ test("public: unsubscribe from the email and from the page", async () => {
   assert.equal((await pub("unsubscribe", { token: token.replace(/.$/, (c) => (c === "0" ? "1" : "0")) })).status, 404, "a changed token is refused");
 });
 test("public: a question goes from the form to the State and back", async () => {
-  assert.deepEqual(await (await pub("help")).json(), { open: true });
+  assert.deepEqual(await (await pub("help")).json(), { open: true, off: [] });
   const q = { org: club, email: mail("asks"), category: "other", subject: `When ${tag}`, body: "Which days?" };
   assert.equal((await pub("help", { ...q, website: "http://spam" })).status, 202); assert.equal((await pub("help", { ...q, org: "x" })).status, 422);
   assert.equal(sql(`select count(*) from ticket_requests where email = '${mail("asks")}'`), "0", "robots and bad forms leave nothing");
+  const state = (await sql(`select state_id from orgs where id = '${club}'`)).trim(), email = (on) => sql(`update feature_flags set enabled = ${on} where key = 'email' and scope_org_id = '${state}'`);
+  email(false); assert.deepEqual((await (await pub("help")).json()).off, [state]); assert.deepEqual(await (await pub("help", q)).json(), { error: "EMAIL_OFF" }, "a State without email takes no questions"); email(true);
   assert.equal((await pub("help", q)).status, 202); await send();
   const token = sent.find((m) => m.to[0] === mail("asks")).text.match(/help\/ticket\/#(\S+)/)[1], ticket = async (more) => (await pub("ticket", { token, ...more })).json();
   assert.equal((await ticket({ action: "view" })).state, "unconfirmed"); assert.equal((await ticket({ action: "confirm" })).state, "open");
