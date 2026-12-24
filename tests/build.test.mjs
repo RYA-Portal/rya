@@ -71,6 +71,8 @@ test("a club that ticks wind and weather shows its forecast, once there is one",
   data.weather = { [c.id]: { updated: "2026-12-24T01:00:00.000Z", updated_text: "Thu 24 Dec, 12:00 pm", racing: true, days: [row, { ...row, events: [], wind: "Calm", from: null, deg: null, gust: null, rain: null, temp: null, sky: null }] } };
   const out = home(); assert.match(out, /8 to 12 kn<\/strong> <span>From the SE, gusts to 18 kn/); assert.match(out, /rotate\(315deg\)/); assert.match(out, /Cloudy, 0% chance of rain, 24°C/); assert.match(out, /href="\/rya\/events\/e1\/">Pat &lt;b&gt;Cup/); assert.match(out, /href="https:\/\/open-meteo\.com\/"/);
   assert.ok(!/undefined|null|NaN/.test(out.match(/<section class="weather"[\s\S]*?<\/section>/)[0]));
+  site.published.home_sections = ["weather", "officials"]; data.weather = {}; data.officials = []; assert.ok(!home().includes("Visitors do not see"), "the live site leaves out a section with nothing in it");
+  const seen = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00", empty: { weather: "Why <b>", officials: "Add them." } }).out[`/${c.state_slug}/c/${c.slug}/index.html`]; assert.match(seen, /<section data-section="weather"><h2>Wind and weather<\/h2><p class="empty">Visitors do not see this section yet\. Why &lt;b&gt;/);
   site.published.home_sections = ["events"]; assert.ok(!home().includes("Wind and weather"), "a club that did not tick it has none");
 });
 test("a published Notice of Race has its own page, in the standard form", async () => {

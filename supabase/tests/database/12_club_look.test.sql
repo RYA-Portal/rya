@@ -48,5 +48,27 @@ select throws_ok(format('select publish_club_site(%L)', pg_temp.t('look-a')), '4
 select set_config('role', 'anon', true);
 select is((select (published ->> 'theme') || ' ' || (published ->> 'spacing') || ' ' || (published ->> 'icons') || (published ->> 'home_sections') from club_sites_public where club_id = pg_temp.t('look-a')), 'regatta roomy outline["venue", "events"]', 'visitors see the published look, in the club''s order');
 select pg_temp.logout();
+-- Publishing, or changing a venue, asks for a site build. Saving a draft does not.
+select pg_temp.logout();
+delete from app.site_build;
+select pg_temp.login('admin');
+select is(pg_temp.put($$headline = 'Draft words'$$), '1', 'a draft is saved');
+select pg_temp.logout();
+select is((select count(*)::int from app.site_build), 0, 'a draft asks for no build');
+select pg_temp.login('admin');
+select ok(publish_club_site(pg_temp.t('look-a')) is not null, 'the club publishes');
+select throws_ok('select app.site_build_due()', '42501', null, 'a club cannot look at the builds');
+select pg_temp.logout();
+select ok(app.site_build_due(), 'a build is due');
+update app.site_build set asked_at = clock_timestamp();
+select ok(not app.site_build_due(), 'not once it was asked for');
+select pg_temp.login('admin');
+insert into venues (org_id, name) values (pg_temp.t('look-a'), 'Test Lake');
+select pg_temp.logout();
+select ok((select wanted_at > asked_at from app.site_build), 'a new venue asks again');
+select ok(not app.site_build_due(), 'but two builds are two minutes apart');
+update app.site_build set asked_at = now() - interval '3 minutes';
+select ok(app.site_build_due(), 'and then it is due');
+
 select * from finish();
 rollback;

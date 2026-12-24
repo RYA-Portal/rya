@@ -83,8 +83,9 @@ export async function website(o) {
   const [[site], [joining], [st], [spot]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id)), run(db.from("venues").select("id").eq("org_id", o.id).eq("active", true).not("lat", "is", null).not("lng", "is", null).limit(1))]), v = site ?? { mode: "listing", tiers: [] };
   // Read from the public view: a club's own admin cannot open the State's record. No row means the State is not on the public site yet.
   const url = st && `${location.origin}${base}/${st.slug}/c/${o.slug}/`;
-  const { published, published_at, updated_at, club_id, ...draft } = site ?? {};
-  const same = site && published && JSON.stringify(sorted(draft)) === JSON.stringify(sorted(published));
+  let saved = site, before, added;   // before: what the form held when it was last the same as the draft
+  const { published, published_at } = site ?? {}, plain = (x) => JSON.stringify(sorted(x));
+  const waiting = () => { const { published, published_at, updated_at, club_id, ...draft } = saved ?? {}; return !published || plain(draft) !== plain(published); };
   const tiers = tierEditor(v.tiers);
   const now = settings(v), sections = sectionPicker(now.home_sections), preview = sitePreview(o), guide = styleGuide();
   const read = (x) => ({ ...x, home_sections: sections.read(), tiers: tiers.read() });
@@ -97,17 +98,42 @@ export async function website(o) {
     parts.pages, { name: "mode", label: "What the club uses", type: "select", required: true, options: [["full", "Full club website"], ["embed", "Calendar or weather on our own website"], ["listing", "Club listing only"]], wide: true, hint: "The look is also used on this club's Portal screens, whichever you choose." },
     { name: "home_layout", label: "Home page layout", type: "choice", options: LAYOUTS }, sections.el, !spot && h("p", { class: "notice" }, "Wind and weather needs the latitude and longitude of your venue. Add them in ", h("a", { href: `#/org/${o.id}/details` }, "Details"), "."), { name: "pages", label: "Other pages", type: "checks", options: PAGES, hint: "The home page is always there." },
     h("details", null, h("summary", null, "Show the calendar on your own website"), h("p", null, "Paste this where the calendar should go."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/calendar.js" data-club="${o.slug}" data-scope="club"></script>`))),
-    h("details", null, h("summary", null, "Show the weather on your own website"), h("p", null, "Paste this where the forecast should go. It starts with the next hourly update after your venue has a latitude and longitude."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/weather.js" data-club="${o.slug}"></script>`))),
+    h("details", null, h("summary", null, "Show the weather on your own website"), h("p", null, "Paste this where the forecast should go. It starts a few minutes after your venue has a latitude and longitude, and then updates every hour."), h("pre", { tabindex: "0" }, h("code", null, `<script src="${location.origin}${base}/embed/weather.js" data-club="${o.slug}"></script>`))),
     parts.words, { name: "headline", label: "Headline", max: 80, placeholder: "Such as Season 26/27" }, { name: "eyebrow", label: "Line under the headline", max: 80, placeholder: "Such as Established 1998" }, { name: "intro", label: "Introduction", type: "textarea", max: 600, rows: 3, wide: true },
     { name: "about_md", label: "About the club", type: "textarea", rows: 14, max: 20000, wide: true, hint: "Start a line with ## for a heading, or - for a list." },
     parts.membership, { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, joining?.is_open && h("p", { class: "notice" }, "You take applications online, so your page shows the memberships and prices in ", h("a", { href: `#/org/${o.id}/fees` }, "Fees and joining"), ". The list and the join form address below are not used."), tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], { ...v, ...now },
-  { label: "Save draft", submit: async (x) => { const row = { ...read(x), club_id: o.id }; await save(site ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); toast("Draft saved. Publish when you are ready."); refresh(); },
+  { label: "Save draft", submit: async () => { await store(); toast("Draft saved. Publish when you are ready."); },
     // A membership type with no name yet stops a save, but not the preview.
-    change: (x) => { guide.show(x); try { preview.show(read(x)); } catch (e) { if (!(e instanceof AppError)) throw e; } } });
+    change: (x) => { guide.show(x); try { preview.show(read(x), added); added = null; } catch (e) { if (!(e instanceof AppError)) throw e; } } });
+  /** What the form holds. A membership type with no name counts as a change. */
+  const held = () => { try { return plain(read(el.read())); } catch (e) { if (e instanceof AppError) return null; throw e; } };
+  async function store() { const row = { ...read(el.read()), club_id: o.id }, now = held(); saved = await save(saved ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); before = now; say(); }
+  const publish = action("Publish changes", async () => {
+    if (!el.reportValidity()) return;
+    if (!saved || held() !== before) await store();
+    await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(o.id); toast("Published. The Portal has the new look now, and the public site has it in a few minutes."); refresh();
+  }, { kind: "primary" });
+  // Whether the live site has what was published. Its address changes with each update, so the browser does not show an old copy.
+  const status = h("span", { role: "status" }), live = h("span"), link = url && h("a", { href: url }, "See the live site");
+  async function follow() {
+    for (let i = 0; i < 40; i++) {
+      const built = await fetch(`${base}/built.json`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null), done = built && Date.parse(built.at) > Date.parse(published_at);
+      live.textContent = done ? "The live site has it. " : "The live site has it in a few minutes. ";
+      if (done) { link.href = `${url}?v=${Date.parse(built.at).toString(36)}`; return; }
+      await new Promise((ok) => setTimeout(ok, 15000)); if (!live.isConnected) return;
+    }
+  }
+  if (published && url) follow();
+  function say() {
+    const typed = before !== undefined && held() !== before, wait = waiting(); publish.disabled = !!saved && !typed && !wait;
+    status.replaceChildren(...(typed ? ["This screen has changes that are not saved yet. "] : !saved ? ["Fill this in, then publish it, or save a draft first. "] : !wait ? ["Published ", sys(when(published_at)), ". "] : [published ? "Your draft is saved, and not published yet. " : "Saved as a draft. Nothing is public yet. "])); live.hidden = typed || wait;
+  }
+  el.addEventListener("input", say); before = held(); say();
+  el.addEventListener("change", (e) => { const li = e.target.closest(".order li"); if (li && e.target.checked) added = li.dataset.key; });
   // One form in four parts. Every field after a part's box goes into it, so a save always has them all.
   let into; for (const x of [...el.children]) if (x.dataset.part) into = x; else if (into && (x.matches(".field, small, details, .notice"))) into.append(x);
   // The save button sits with the others, at the top right.
-  const saver = el.querySelector(":scope > .actions .btn"); el.id = "site"; saver.setAttribute("form", "site"); saver.classList.toggle("primary", !site || !!same); el.querySelector(":scope > .actions").remove();
+  const saver = el.querySelector(":scope > .actions .btn"); el.id = "site"; saver.setAttribute("form", "site"); saver.classList.remove("primary"); el.querySelector(":scope > .actions").remove();
   const pressed = (box, key) => { for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.key === key)); };
   const side = h("div", { class: "chips", role: "group", "aria-label": "Beside the form" }, [["guide", "Style guide", "palette"], ["site", "Your website", "monitor"]].map(([k, t, i]) => h("button", { type: "button", class: "chip", "data-key": k, onclick: () => { beside[tab] = k; open(tab); } }, icon(i), t)));
   const tabs = h("div", { class: "chips slide", role: "group", "aria-label": "Part" }, TABS.map(([k, t, i]) => h("button", { type: "button", class: "chip", "data-key": k, onclick: () => open(k) }, icon(i), t)));
@@ -118,8 +144,7 @@ export async function website(o) {
     guide.el.hidden = beside[k] !== "guide"; preview.el.hidden = beside[k] !== "site";
   }
   el.addEventListener("invalid", (e) => { const p = e.target.closest("[data-part]")?.dataset.part; if (p && parts[p].hidden) open(p); }, true); open(tab);
-  return [head("Website", tabs, right(saver, site && !same && action("Publish changes", async () => { await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(o.id); toast("Published. The Portal has the new look now, and the public site updates within an hour."); refresh(); }, { kind: "primary" }))),
-    h("p", null, !site ? "Fill this in, save it, then publish." : same ? ["Published ", sys(when(published_at)), ". "] : published ? ["You have changes that are not published yet. Last published ", sys(when(published_at)), ". "] : "Saved as a draft. Nothing is public yet. ", published && (url ? h("a", { href: url }, "See the live site") : "Your State is not on the public site yet.")), box];
+  return [head("Website", tabs, right(saver, publish)), h("p", null, status, live, published && (link || "Your State is not on the public site yet.")), box];
 }
 const TABS = [["look", "Look and style guide", "palette", "Your club's look"], ["pages", "Pages", "layout-grid", "Pages and layout"], ["words", "Words", "pen-line", "Words"], ["membership", "Membership", "ticket", "Membership"]];
 let tab = "look"; const beside = { look: "guide", pages: "site", words: "site", membership: "site" };   // they stay put after a save
