@@ -1,7 +1,7 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
 import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
-import { CLASS_HUES, look } from "../../site/assets/theme.js";
+import { CLASS_HUES, look, SECTIONS } from "../../site/assets/theme.js";
 import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
@@ -250,6 +250,8 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
       weather: forecast(data.weather?.[c.id]), about: about && html`<section class="prose"><h2>About the club</h2>${raw(md(about, 3))}</section>`, classes: classes && html`<section><h2>Classes we sail</h2>${classes}</section>`, venue: venueList(venuesBy[c.id]), officials: people(officialsBy[c.id]),
     };
     // The club chooses the sections and their order. In layout c the short ones go in the narrow column.
+    // In the Portal's preview a chosen section with nothing in it says why. Visitors do not see it at all.
+    if (cfg.empty) for (const k of t.home_sections) section[k] = raw(String(section[k] || html`<section><h2>${SECTIONS.find(([s]) => s === k)[1]}</h2><p class="empty">Visitors do not see this section yet. ${cfg.empty[k]}</p></section>`).replace("<section", `<section data-section="${k}"`));
     const narrow = ["membership", "weather", "classes", "venue", "officials"], put = (keys) => keys.map((k) => section[k]).filter(Boolean);
     const main = put(t.home_sections.filter((k) => !narrow.includes(k))), side = put(t.home_sections.filter((k) => narrow.includes(k)));
     const split = t.home_layout === "c" && main.length > 0 && side.length > 0;

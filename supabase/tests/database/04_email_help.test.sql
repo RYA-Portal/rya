@@ -177,7 +177,7 @@ select lives_ok('select app.run_senders(''email''), app.run_senders(''msr'')', '
 select is((select count(*)::int from cron.job where jobname in ('rya-email','rya-msr-push','rya-late-tickets') and active), 3, 'the three schedules are on');
 select is((select schedule from cron.job where jobname = 'rya-site-build' and active), '12 * * * *', 'the site build is started every hour');
 select app.run_site_build();
-select is((select count(*)::int from app.site_build), 0, 'with no token in Vault no site build is asked for');
+select is((select count(request_id)::int from app.site_build), 0, 'with no token in Vault no site build is asked for');
 select vault.create_secret('https://build.example/dispatches', 'site_build_url'), vault.create_secret('test-token', 'site_build_token');
 select app.run_site_build();
 select is((select q.url || '|' || convert_from(q.body, 'utf8') || '|' || (q.headers->>'authorization') from net.http_request_queue q join app.site_build b on b.request_id = q.id),

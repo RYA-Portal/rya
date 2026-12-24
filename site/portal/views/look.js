@@ -36,41 +36,48 @@ export function sectionPicker(chosen) {
 }
 
 // ------------------------------------------------------------ the preview
+const place = { club: null, at: "", y: 0 };   // where the preview was, so it stays there after a publish
 /** The club's real pages with the settings on the screen, saved or not. */
 export function sitePreview(o) {
   const frame = h("iframe", { title: `Preview of ${o.name}'s pages`, sandbox: "allow-same-origin" }), box = h("div", { class: "frame" }, frame), note = h("p", { role: "status" });
-  const which = h("select", { "aria-label": "Page", onchange: () => { at = which.value; paint(); } });
-  let data, tools, site, at = "", wide = innerWidth >= 700;
+  const which = h("select", { "aria-label": "Page", onchange: () => { at = which.value; place.y = 0; paint(); } });
+  if (place.club !== o.id) Object.assign(place, { club: o.id, at: "", y: 0 });
+  let data, tools, site, empty, seek, at = place.at, wide = innerWidth >= 700;
   const size = () => { const w = wide ? 1200 : 390, k = Math.min(1, box.clientWidth / w), tall = box.clientHeight / k; Object.assign(frame.style, { width: `${w}px`, height: `${tall}px`, transform: k < 1 ? `scale(${k})` : "none" }); };
   new ResizeObserver(size).observe(box);
   const pick = (text, on) => h("button", { type: "button", class: "btn", "aria-pressed": String(on === wide), onclick: (e) => { wide = on; for (const b of e.target.parentElement.querySelectorAll("[aria-pressed]")) b.setAttribute("aria-pressed", String(b === e.target)); size(); } }, text);
   async function load() {
     const one = (view, col = "org_id") => run(db.from(view).select("*").eq(col, o.id));
-    const [page, [club], states, classes, venues, officials, events, join] = await Promise.all([import("../page/pages.js"), one("clubs_public", "id"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")),
-      one("venues_public"), run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), run(db.from("calendar_public").select("*").eq("host_id", o.id).order("start_date").order("start_time", { nullsFirst: true })), one("join_public", "club_id")]);
+    const [page, [club], states, classes, venues, officials, events, join, series, rankings] = await Promise.all([import("../page/pages.js"), one("clubs_public", "id"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")),
+      one("venues_public"), run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), run(db.from("calendar_public").select("*").eq("host_id", o.id).order("start_date").order("start_time", { nullsFirst: true })), one("join_public", "club_id"), one("series_public"), one("rankings_public")]);
     if (!club) throw new Error("not listed");
     // The forecast on the live site, if there is one yet.
-    const forecast = await fetch(`${base}/${club.state_slug}/c/${club.slug}/weather.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, keyDates: [], help: [], privacy: [], weather: { [o.id]: forecast } };
+    const forecast = await fetch(`${base}/${club.state_slug}/c/${club.slug}/weather.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, series, rankings, keyDates: [], help: [], privacy: [], weather: { [o.id]: forecast } };
+    const spot = [...venues.map((v) => v.lat != null && v.lng != null), ...events.map((e) => e.venue_lat != null && e.venue_lng != null)].includes(true);
+    empty = { events: "Add events in Calendar.", results: "It shows once a race day has results.", membership: "Fill it in under Membership.", about: "Write it under Words.", classes: "Choose your classes in Details.", venue: "Add a venue in Details, or tick In use on one that is there.", officials: "Add them in Officials, and tick to show them on the public site.",
+      weather: spot ? "The first forecast comes with the next update of the live site." : "It needs the latitude and longitude of your venue. Add them in Details." };
   }
   const paint = () => {
     const now = new Date().toLocaleString("sv-SE", { timeZone: "Australia/Sydney" }).replace(" ", "T");
-    const { out, clubPath } = tools.pages({ ...data, sites: [{ club_id: o.id, published: { ...site, mode: "full" } }] }, { base, origin: location.origin, api: null, preview: false, today: today(), builtAt: now, version: "preview" });
+    const { out, clubPath } = tools.pages({ ...data, sites: [{ club_id: o.id, published: { ...site, mode: "full" } }] }, { base, origin: location.origin, api: null, preview: false, today: today(), builtAt: now, version: "preview", empty });
     const home = clubPath(data.clubs[0]), shown = [["", "Home"], ...PAGES].filter(([k]) => out[`${home}${k && `${k}/`}index.html`]);
     if (!shown.some(([k]) => k === at)) at = "";
     which.replaceChildren(...shown.map(([k, t]) => h("option", { value: k }, t))); which.value = at;
-    const same = frame.dataset.at === at, keep = same ? frame.contentWindow?.scrollY ?? 0 : 0;
+    place.at = at; const keep = place.y, to = seek; seek = null;
     frame.onload = () => {
       // The live page's script leaves only the next few events, so do the same here.
       for (const ul of frame.contentDocument.querySelectorAll("[data-next]")) [...ul.children].slice(+ul.dataset.next).forEach((li) => li.remove());
-      frame.contentWindow.scrollTo(0, keep);
+      const w = frame.contentWindow; w.scrollTo(0, keep); w.addEventListener("scroll", () => { place.y = w.scrollY; });
+      if (to) frame.contentDocument.querySelector(`[data-section="${to}"]`)?.scrollIntoView({ block: "center" });
     };
     // It is only to look at: no scripts, and nothing in it can be pressed.
-    frame.dataset.at = at; frame.srcdoc = out[`${home}${at && `${at}/`}index.html`].replace(/<script.*?<\/script>/g, "").replace("<body", "<body inert");
+    frame.srcdoc = out[`${home}${at && `${at}/`}index.html`].replace(/<script.*?<\/script>/g, "").replace("<body", "<body inert");
   };
   const ready = load().then(() => true, (e) => { note.replaceChildren(e.message === "not listed" ? "The preview opens once the club is on the public list." : problem(e)); box.hidden = true; return false; });
   return { el: h("section", { class: "sitepreview", "aria-label": "Preview" }, h("div", { class: "bar" }, h("h2", null, "Your website"), which, pick("Computer", true), pick("Phone", false)), note, box),
-    show: async (s) => { site = s; if (await ready && site === s) paint(); } };
+    /** section: one that was just added, to bring into view. */
+    show: async (s, section) => { site = s; if (section) { seek = section; at = ""; } if (await ready && site === s) paint(); } };
 }
 
 // ------------------------------------------------------------ the style guide

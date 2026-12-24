@@ -55,6 +55,8 @@ for (const f of ["pages", "html", "ics"]) await write(`/portal/page/${f}.js`, (a
 for (const page of ["/portal/index.html", "/portal/raceday/index.html"]) await write(page, (await readFile(new URL("." + page, dist), "utf8")).replace(" %API%", api ? ` ${new URL(api).origin}` : ""));
 await write("/portal/config.js", `window.RYA = ${JSON.stringify({ url: api, key, base: cfg.base })};\n`);
 await write("/embed/clubs.json", JSON.stringify(Object.fromEntries(data.clubs.map((c) => [c.slug, clubPath(c)]))));
+// When this copy of the site read the database. The Portal uses it to say if a club's changes are on the live site.
+await write("/built.json", JSON.stringify({ at: data.asOf }));
 await write("/.nojekyll", "");
 await write("/robots.txt", cfg.preview ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /portal/\n");
 const all = Object.entries(out);

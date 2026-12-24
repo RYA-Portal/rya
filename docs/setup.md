@@ -77,7 +77,7 @@ The migrations add the schedules. They do nothing until both values are there.
 
 ### Hourly site build
 
-The database asks GitHub to run **Publish site** at 12 minutes past each hour. It needs a token that can do only that.
+The database asks GitHub to run **Publish site** at 12 minutes past each hour, and within about two minutes when a club publishes its website or changes a venue. It needs a token that can do only that.
 
 1. In GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and generate one. Choose the repository's owner as the resource owner, **Only select repositories** with this repository, and the repository permission **Actions: Read and write**. Note the date it expires.
 2. Run this in the Supabase **SQL editor**, with your own values. Never put the token in chat or in this repository.

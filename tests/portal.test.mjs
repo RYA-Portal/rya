@@ -82,6 +82,14 @@ test("a club admin runs the club", async () => {
   assert.ok(await page.locator("[data-next] > li").count() <= 3);
   assert.equal(await body.getAttribute("data-theme"), "harbour", "the Portal waits until it is published");
   await press(p, "Save draft"); await toast(p, "Draft saved"); await press(p, "Publish changes"); await p.locator("body.clubsite[data-theme=regatta][data-spacing=roomy][data-icons=outline]").waitFor();
+  // Publishing needs no save first. A section with nothing in it says why, in the preview only, and the preview goes to it.
+  await press(p, "Pages"); const publish = p.getByRole("button", { name: "Publish changes" }), line = p.locator("#main [role=status]").first(); await line.getByText(/^Published /).waitFor(); assert.ok(await publish.isDisabled(), "nothing is waiting");
+  await page.locator("[data-section=weather]").getByText("It needs the latitude and longitude of your venue").waitFor();
+  await p.getByRole("checkbox", { name: "Officials" }).check(); await line.getByText("not saved yet").waitFor(); await page.locator("[data-section=officials]").waitFor();
+  const y = () => p.locator(".frame iframe").evaluate((f) => { const r = f.contentDocument.querySelector("[data-section=officials]")?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < f.contentWindow.innerHeight; }); await p.waitForTimeout(300); assert.ok(await y(), "in view");
+  await press(p, "Save draft"); await line.getByText("not published yet").waitFor(); assert.ok(await y(), "a save leaves the preview where it was");
+  await p.getByRole("checkbox", { name: "Classes we sail" }).check(); await line.getByText("not saved yet").waitFor(); await publish.click(); await line.getByText(/^Published /).waitFor(); await p.getByText("The live site has it in a few minutes").waitFor();
+  assert.match(sql(`select published ->> 'home_sections' from public.club_site where club_id = '${club}'`), /classes.*officials/); assert.equal(sql("select wanted_at > asked_at from app.site_build"), "t", "a site build is asked for");
   await go(p, "/account"); assert.equal(await body.getAttribute("style"), "", "screens outside a club keep the standard look");
   sql(`update public.club_site set theme = 'harbour', appearance = 'dark', spacing = 'compact', icons = 'filled', home_sections = default where club_id = '${club}'; update public.club_site s set published = published || jsonb_build_object('theme', s.theme, 'appearance', s.appearance, 'spacing', s.spacing, 'icons', s.icons, 'home_sections', s.home_sections) where club_id = '${club}'`);
 
