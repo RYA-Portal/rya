@@ -1,5 +1,5 @@
 // The Notice of Race of one event: the form for the host, and the check by the State or ARYA.
-import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, badge, go, refresh, base, isSystem, isNational, has, AppError } from "../lib.js";
+import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, badge, go, refresh, base, isSystem, isNational, has, AppError, sys, head } from "../lib.js";
 import { norPaper, norDates, norDays, norTemplate } from "../../assets/nor.js";
 
 const STATUS = { draft: "Draft", submitted: "Being checked", returned: "Sent back", published: "Published", replaced: "Replaced" };
@@ -60,9 +60,9 @@ export async function nor(o, id) {
   const over = ["withdrawn", "completed"].includes(e.status), write = writesNor(e) && !over, starting = new URLSearchParams(location.hash.split("?")[1]).has("new");
   const direct = !approver || approver.id === e.org_id, who = approver?.name, forArya = ["state", "regional"].includes(e.tier);
   const editing = write && open?.status !== "submitted" && (open || !out || starting);
-  const top = [h("h1", null, "Notice of Race", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}${f.venue ? `, ${f.venue}` : ""}. Host: ${f.host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
+  const top = [head("Notice of Race", h("strong", null, e.name), h("p", null, `${dates(e.start_date, e.end_date)}${f.venue ? `, ${f.venue}` : ""}. Host: ${f.host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event"))),
     out && h("p", null, `Version ${out.version} is published. `, h("a", { href: `${base}/events/${id}/nor/` }, "See the public page"), h("small", null, " A new version shows there within an hour or so.")),
-    out && forArya && (out.to_arya_at ? h("p", null, `Sent to ARYA ${when(out.to_arya_at)}.`) : h("p", { class: "notice" }, "Not sent to ARYA yet. ", decidesNor(e) && action("Send to ARYA", async () => { await rpc("send_nor_to_arya", { p_nor_id: out.id }); toast("Sent to ARYA"); refresh(); })))];
+    out && forArya && (out.to_arya_at ? h("p", null, "Sent to ARYA ", sys(when(out.to_arya_at)), ".") : h("p", { class: "notice" }, "Not sent to ARYA yet. ", decidesNor(e) && action("Send to ARYA", async () => { await rpc("send_nor_to_arya", { p_nor_id: out.id }); toast("Sent to ARYA"); refresh(); })))];
   if (open?.status === "returned") top.push(h("p", { class: "notice" }, h("strong", null, "Sent back: "), open.comment));
   if (e.nor_url && !out) top.push(h("p", { class: "notice" }, "This event's Notice of Race was made somewhere else. ", h("a", { href: e.nor_url, rel: "noopener" }, "Open it")));
   if (e.status === "reschedule_pending") top.push(h("p", { class: "notice" }, "A new date is waiting for a decision. The Notice of Race can go on after that."));
@@ -81,11 +81,11 @@ export async function nor(o, id) {
   } else if (open) {
     const decide = decidesNor(e) && open.status === "submitted", yes = forArya ? "Approve and send to ARYA" : "Approve";
     const back = () => { const b = modal("Send it back", form([{ name: "note", label: "What needs to change", type: "textarea", rows: 4, max: 1000, wide: true, required: true, hint: "Goes in the email to the host." }], null, { label: "Send back", submit: async (v) => { await rpc("decide_nor", { p_nor_id: open.id, p_approve: false, p_comment: v.note }); b.close(); toast("Sent back"); refresh(); } })); };
-    body = panel(`Version ${open.version}`, h("p", null, norBadge(open.status), open.submitted_at && ` Sent ${when(open.submitted_at)}. ${who} checks it.`), open.changed && h("p", null, h("strong", null, "What has changed: "), open.changed),
+    body = panel(`Version ${open.version}`, h("p", null, norBadge(open.status), open.submitted_at && [" Sent ", sys(when(open.submitted_at)), `. ${who} checks it.`]), open.changed && h("p", null, h("strong", null, "What has changed: "), open.changed),
       h("p", { class: "actions" }, decide && action(yes, async () => { await rpc("decide_nor", { p_nor_id: open.id, p_approve: true }); toast("Published"); refresh(); }, { kind: "primary", confirm: `Approve the Notice of Race for ${e.name}? It becomes public, the event is confirmed${forArya ? ", and it goes to ARYA by email" : ""}.` }), decide && h("button", { type: "button", class: "btn", onclick: back }, "Send back"),
         write && open.status === "submitted" && action("Take it back", async () => { await rpc("take_back_nor", { p_nor_id: open.id }); toast("You can change it again"); refresh(); }), printer(f, () => open.details)),
       paper(f, open.details));
   } else if (out) body = panel(`Version ${out.version}`, h("p", { class: "actions" }, write && h("a", { class: "btn", href: `#${here}?new` }, "Write a new version"), printer(out.facts, () => out.details)), paper(out.facts, out.details));
   else body = h("p", { class: "empty" }, "No Notice of Race yet.");
-  return [...top, body, write && papers(e), rows.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (n) => String(n.version)], ["Status", (n) => norBadge(n.status)], ["Published", (n) => when(n.published_at)], ["What changed", (n) => n.changed ?? ""]], rows))];
+  return [...top, body, write && papers(e), rows.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (n) => sys(n.version)], ["Status", (n) => norBadge(n.status)], ["Published", (n) => sys(when(n.published_at))], ["What changed", (n) => n.changed ?? ""]], rows))];
 }

@@ -1,10 +1,12 @@
 // How a club looks: the colours on its Portal screens, and the parts of the Website screen that choose and preview them.
 // The preview is made by the same page templates as the public site (scripts/lib/pages.mjs, copied to portal/page by the build).
-import { db, run, h, base, today, problem } from "../lib.js";
-import { look, PAGES, SECTIONS } from "../../assets/theme.js";
+import { db, run, h, base, today, problem, badge, table, words, icon, sail, sys } from "../lib.js";
+import { MEMBERSHIP } from "../icons.js";
+import { CLASS_HUES, contrast, look, PAGES, SECTIONS } from "../../assets/theme.js";
 
 // ------------------------------------------------------------ the Portal's own screens
-const seen = new Map(), KEYS = ["theme", "appearance", "font", "brand_colour", "accent_colour", "logo_url"];
+const seen = new Map(), KEYS = ["theme", "appearance", "font", "spacing", "icons", "brand_colour", "accent_colour", "logo_url"];
+const WORN = ["theme", "appearance", "font", "spacing", "icons"];
 /** What the club has published, or null. Anyone may read it, so members see it too. */
 function published(clubId) {
   if (!seen.has(clubId)) seen.set(clubId, run(db.from("club_sites_public").select(KEYS.map((k) => `${k}:published->>${k}`).join(",")).eq("club_id", clubId)).then(([s]) => s ?? null).catch(() => { seen.delete(clubId); return null; }));
@@ -16,7 +18,7 @@ export const loadLook = (clubId) => (clubId ? published(clubId) : null);
 export function wear(site) {
   const b = document.body, t = site && look(site);
   b.classList.toggle("clubsite", !!t); b.style.cssText = t ? t.style : "";
-  for (const k of ["theme", "appearance", "font"]) if (t) b.dataset[k] = t[k]; else delete b.dataset[k];
+  for (const k of WORN) if (t) b.dataset[k] = t[k]; else delete b.dataset[k];
   document.querySelector("meta[name=theme-color]").content = t ? t.vars.brand : "#071b2c";
 }
 export const logoAddress = (p) => (p?.startsWith("/assets/") ? base + p : /^https:\/\//i.test(p ?? "") ? p : null);
@@ -65,6 +67,31 @@ export function sitePreview(o) {
     frame.dataset.at = at; frame.srcdoc = out[`${home}${at && `${at}/`}index.html`].replace(/<script.*?<\/script>/g, "").replace("<body", "<body inert");
   };
   const ready = load().then(() => true, (e) => { note.replaceChildren(e.message === "not listed" ? "The preview opens once the club is on the public list." : problem(e)); box.hidden = true; return false; });
-  return { el: h("section", { class: "sitepreview", "aria-label": "Preview" }, h("div", { class: "bar" }, h("h2", null, "Preview"), which, pick("Computer", true), pick("Phone", false)), note, box),
+  return { el: h("section", { class: "sitepreview", "aria-label": "Preview" }, h("div", { class: "bar" }, h("h2", null, "Your website"), which, pick("Computer", true), pick("Phone", false)), note, box),
     show: async (s) => { site = s; if (await ready && site === s) paint(); } };
+}
+
+// ------------------------------------------------------------ the style guide
+const ICONS = [["calendar-days", "Date"], ["clock", "Time"], ["map-pin", "Venue"], ["sailboat", "Boat or class"], ["trophy", "Results"], ["file-text", "Notice of Race"], ["users", "Members"], ["id-card", "Application"], ["wallet", "Fees"], ["banknote", "Payment"], ["mail", "Email"], ["phone", "Phone"], ["shield-user", "Guardian"], ["megaphone", "Notice"], ["key-round", "Access"], ["refresh-cw", "Sent on"], ["history", "History"], ["pencil", "Change"], ["plus", "Add"], ["upload", "Upload or publish"], ["download", "Download"], ["search", "Find"]];
+/** Every rule of the look, drawn with the settings on the screen. The parts it shows are the Portal's own. */
+export function styleGuide() {
+  const colours = h("div", { class: "swatches" }), page = sys("0"), button = sys("0"), row = (label, value) => [h("dt", null, label), h("dd", null, value)], part = (i, name, ...kids) => h("section", null, h("h2", null, icon(i), name), kids);
+  const sample = (one, note) => h("p", { class: "sample" }, one, h("small", null, note)), lock = (t) => h("li", null, icon("lock"), " ", t);
+  const list = [["Alex Rivera", "senior", ["Approved", "good"], "", "4 Jul 2026"], ["Robin Chen", "junior", ["Sent back", "b-postponed"], "shield-user", "22 Dec 2026"], ["Sam Taylor", "family", ["Waiting for the State", "b-provisional"], "hash", "20 Dec 2026"]];
+  const el = h("div", { class: "guide", role: "region", "aria-label": "Style guide" },
+    part("palette", "Colours", colours, h("dl", { class: "kv" }, row("Text on the page", h("span", null, page, " to 1")), row("Text on a button", h("span", null, button, " to 1"))), h("small", null, "You pick two colours. The Portal works out the rest, and keeps text at 4.5 to 1 or better.")),
+    part("type", "Lettering", sample(h("strong", { class: "h1" }, "Page title"), "One on each screen"), sample(h("strong", { class: "h2" }, "Box title"), "Top of each box"), sample(h("strong", null, "Name of a record"), "First in a list"), sample("Words and typed values", "All that people write"), sample(h("small", null, "Label or hint"), "Always this lettering")),
+    part("cpu", "System values", h("dl", { class: "kv" }, row("Last sent", sys("24 Dec 2026, 1:15 pm")), row("Members approved", sys(18)), row("Nett points", sys("23")), row("Total to pay", sys("$105.00")), row("Key starts with", sys("rya_7Kd2"))),
+      h("p", null, icon("check"), " Typewriter: counts, totals, points, race day numbers, times the Portal records, keys and record numbers."), h("p", null, icon("x"), " Not typewriter: labels, headings, and anything a person can type or change.")),
+    part("mouse-pointer-click", "Buttons and fields", h("div", { class: "actions", inert: true }, h("button", { type: "button", class: "btn primary" }, "Add an event"), h("button", { type: "button", class: "btn" }, "Download")), h("div", { class: "form", inert: true }, [["Event name", "IOM Racing"], ["Start", "11:00", "clock"]].map(([t, v, i]) => h("div", { class: "field" }, h("label", null, i && icon(i), t), h("input", { value: v, "aria-label": t })))), h("small", null, "One main button on each screen, at the top right.")),
+    part("circle-check", "Status", h("p", { class: "tags" }, badge("Approved", "good"), badge("Waiting", "b-provisional"), badge("Sent back", "b-postponed"), badge("Ended", "b-withdrawn")), h("p", { class: "notice" }, "Something to know before you go on."), h("small", null, "Always an icon and a word, never colour alone.")),
+    part("sailboat", "Classes", h("p", { class: "iws" }, CLASS_HUES.map((c) => h("span", { class: "iw" }, sail(c), c))), h("small", null, "Each class keeps its sail colour at every club, on the Portal and the public site.")),
+    h("section", { class: "all" }, h("h2", null, icon("shapes"), "Icons"), h("div", { class: "iconlist" }, ICONS.map(([i, t]) => h("span", null, icon(i), " ", t)))),
+    h("section", { class: "all" }, h("h2", null, icon("list-ordered"), "List"), table([["Member", (m) => h("strong", null, m[0])], ["Membership", (m) => h("span", { class: "iw" }, icon(MEMBERSHIP[m[1]]), words(m[1]))], ["Status", (m) => badge(...m[2])], ["Missing", (m) => m[3] && h("span", { class: "iw" }, icon(m[3]), { hash: "ARYA number", "shield-user": "Parent or guardian" }[m[3]])], ["Last change", (m) => sys(m[4])]], list)),
+    h("section", { class: "all" }, h("h2", null, icon("lock"), "The same at every club"), h("ul", { class: "locked" }, ["Typewriter lettering for system values", "What each icon means", "Class sail colours", "Status words and icons"].map(lock))));
+  return { el, show: (site) => {
+    const t = look(site), v = t.vars; el.style.cssText = t.style; for (const k of WORN) el.dataset[k] = t[k];
+    colours.replaceChildren(...[["Club", v.brand], ["Button", v["club-accent"]], ["Links", v.glow], ["Page", v.deep], ["Box", v.panel], ["Text", v.foam], ["Labels", v.dim], ["Lines", v.line]].map(([name, c]) => h("div", null, h("i", { style: `background:${c}` }), name, h("br"), sys(c))));
+    page.textContent = contrast(v.foam, v.deep).toFixed(1); button.textContent = contrast(v["on-accent"], v["club-accent"]).toFixed(1);
+  } };
 }

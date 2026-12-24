@@ -60,7 +60,7 @@ test("a club admin runs the club", async () => {
   await press(p, "Update the calendar"); await toast(p, "2 cancelled");
   await p.locator(".roll select").selectOption({ label: "2026-27" }); await press(p, "Preview"); await day.getByRole("checkbox").check(); await press(p, "Update the calendar"); await toast(p, "2 put back");
 
-  await go(p, `/org/${club}/website`); await p.locator("[name=headline]").fill(`Season ${run}`); await press(p, "Add a membership type");
+  await go(p, `/org/${club}/website`); await press(p, "Words"); await p.locator("[name=headline]").fill(`Season ${run}`); await press(p, "Membership"); await press(p, "Add a membership type");
   await p.locator(".tier .name").last().fill("Full member"); await press(p.locator(".tier").last(), "Add a fee"); await p.locator(".fee .label").last().fill("Annual"); await p.locator(".fee .amount").last().fill("85.50");
   await press(p, "Save draft"); await toast(p, "Draft saved");
   assert.notEqual(sql(`select published ->> 'headline' from public.club_site where club_id = '${club}'`), `Season ${run}`);
@@ -68,12 +68,15 @@ test("a club admin runs the club", async () => {
   assert.equal(sql(`select published ->> 'headline' || (published #>> '{tiers,-1,fees,0,amount}') from public.club_site where club_id = '${club}'`), `Season ${run}85.5`);
 
   const page = p.frameLocator(".frame iframe"), body = p.locator("body");
-  await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
-  await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); assert.equal(await page.locator("main h2").first().innerText(), "Where we sail", "the preview shows what is on the screen"); assert.ok(await page.locator("[data-next] > li").count() <= 3);
+  await press(p, "Look and style guide"); await press(p, "Style guide"); await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByLabel("Roomy").check(); await p.getByLabel("Outline").check();
+  await p.locator(".guide[data-theme=regatta][data-appearance=light][data-spacing=roomy][data-icons=outline]").waitFor(); assert.match(await p.locator(".guide .sys").first().evaluate((e) => getComputedStyle(e).fontFamily), /Special Elite/, "system values are typewritten");
+  await press(p, "Pages"); await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
+  await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); await page.locator("main h2:text-is('Where we sail')").and(page.locator("main h2").first()).waitFor();   // the preview shows what is on the screen
+  assert.ok(await page.locator("[data-next] > li").count() <= 3);
   assert.equal(await body.getAttribute("data-theme"), "harbour", "the Portal waits until it is published");
-  await press(p, "Save draft"); await toast(p, "Draft saved"); await press(p, "Publish changes"); await p.locator("body.clubsite[data-theme=regatta]").waitFor();
+  await press(p, "Save draft"); await toast(p, "Draft saved"); await press(p, "Publish changes"); await p.locator("body.clubsite[data-theme=regatta][data-spacing=roomy][data-icons=outline]").waitFor();
   await go(p, "/account"); assert.equal(await body.getAttribute("style"), "", "screens outside a club keep the standard look");
-  sql(`update public.club_site set theme = 'harbour', appearance = 'dark', home_sections = default where club_id = '${club}'; update public.club_site s set published = published || jsonb_build_object('theme', s.theme, 'appearance', s.appearance, 'home_sections', s.home_sections) where club_id = '${club}'`);
+  sql(`update public.club_site set theme = 'harbour', appearance = 'dark', spacing = 'compact', icons = 'filled', home_sections = default where club_id = '${club}'; update public.club_site s set published = published || jsonb_build_object('theme', s.theme, 'appearance', s.appearance, 'spacing', s.spacing, 'icons', s.icons, 'home_sections', s.home_sections) where club_id = '${club}'`);
 
   await go(p, `/org/${club}/data`); await press(p, "Create a key"); await dialog.locator("[name=p_label]").fill(`Key ${run}`); await press(dialog, "Create key");
   const key = await p.locator("dialog .copy input").inputValue(); assert.match(key, /^rya_/);
@@ -131,7 +134,10 @@ test("a club adds members, and the State approves, sends back and merges them", 
     const add = async (p, given, family, more = {}) => { await press(p, "Add a member"); const d = p.locator("dialog").last(); for (const [k, v] of Object.entries({ given_name: given, family_name: who(family), ...more })) await d.locator(`[name=${k}]`).fill(v); await press(d, "Add member"); };
     await c.reload(); await add(c, "Ann", "Adult", { dob: "1970-02-03", email: mail("ann"), phone: "0400 000 000" }); await toast(c, "Added"); await row(c, "Adult").getByText("Waiting for the State").waitFor();
     await add(c, "Joe", "Junior", { dob: "2015-02-03" }); await row(c, "Junior").getByText("parent or guardian").waitFor();
-    await add(c, "Ann", "Adult", { dob: "1970-02-03" }); await box.getByText("name and date of birth", { exact: false }).waitFor(); await press(box, "Someone else"); await c.getByText("0 approved, 3 waiting").waitFor();
+    await add(c, "Ann", "Adult", { dob: "1970-02-03" }); await box.getByText("name and date of birth", { exact: false }).waitFor(); await press(box, "Someone else"); await c.getByRole("button", { name: "Waiting 3" }).waitFor();
+    // On a wide screen a record opens beside the list, and the list stays in use.
+    await c.setViewportSize({ width: 1440, height: 900 }); await press(row(c, "Adult"), "Change"); await box.locator("[name=given_name]").waitFor(); await press(row(c, "Junior"), "Change"); assert.equal(await box.locator("[name=given_name]").inputValue(), "Joe"); assert.equal(await c.locator("dialog").count(), 1);
+    await press(box, "Close"); await c.getByRole("button", { name: "Waiting 3" }).click(); await row(c, "Junior").waitFor(); await c.setViewportSize({ width: 1280, height: 900 });
 
     const s = await open(mail("reg")); await twoStep(s); await go(s, "/"); await s.getByRole("link", { name: /to approve in/ }).click(); await s.getByRole("heading", { name: "Waiting for approval" }).waitFor();
     const ask = s.locator("dialog").last(), mine = (n) => s.locator("section", { hasText: "Waiting for approval" }).locator("tr", { hasText: who(n) });
@@ -143,7 +149,7 @@ test("a club adds members, and the State approves, sends back and merges them", 
     await press(s, "Send back chosen"); await ask.locator("[name=note]").fill("Add a parent or guardian"); await press(ask, "Send back"); await toast(s, "1 sent back");
 
     await go(c, "/"); await c.getByRole("link", { name: /sent back by the State/ }).click(); await row(c, "Junior").getByText("Add a parent or guardian").waitFor();
-    await press(row(c, "Junior"), "Change"); await box.locator("[name=guardian_name]").fill("Pat Parent"); await box.locator("[name=guardian_email]").fill(mail("pat")); await press(box, "Save"); await toast(c, "Saved"); await c.getByText("1 approved, 1 waiting").waitFor();
+    await press(row(c, "Junior"), "Change"); await box.locator("[name=guardian_name]").fill("Pat Parent"); await box.locator("[name=guardian_email]").fill(mail("pat")); await press(box, "Save"); await toast(c, "Saved"); await c.getByRole("button", { name: "Approved 1" }).waitFor();
     await press(row(c, "Adult"), "Change"); assert.equal(await box.locator("[name=family_name]").isDisabled(), true, "the State has confirmed who this is"); assert.equal(await box.locator("[name=phone]").isDisabled(), false); await press(box, "Close");
     await press(row(c, "Junior"), "Change"); await press(box, "End membership"); await press(box, "End membership"); await toast(c, "Membership ended"); await row(c, "Junior").getByText("Ended").waitFor();
 
@@ -496,7 +502,7 @@ test("race day: boats, races with no signal, two scorers at once and the first r
   await press(a, "Results"); await a.locator(".sheet").getByText("R2").waitFor(); assert.equal(await a.locator(".sheet tbody tr").count(), 5); await a.locator("[name=report]").fill("Light wind."); await press(a, "Show as provisional"); await a.getByText("marked provisional").waitFor();
   assert.equal(sql(`select status || ' ' || report from public.result_sets where event_id = '${own}'`), "provisional Light wind.");
   await press(a, "Record more races"); await a.getByRole("heading", { name: /^Race 3/ }).waitFor(); await a.goto(`${PORTAL}raceday/#/practice`); await tap(a, "12"); await a.getByText("Nothing is saved").waitFor();
-  await b.goto(PORTAL); await b.locator("#usernav").getByRole("button", { name: "Sign out" }).click(); await b.locator("[name=email]").waitFor(); assert.equal(await b.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("raceday:day")).length), 0, "names leave the phone");
+  await b.goto(PORTAL); await press(b, "Menu"); await b.locator("#usernav").getByRole("button", { name: "Sign out" }).click(); await b.locator("[name=email]").waitFor(); assert.equal(await b.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("raceday:day")).length), 0, "names leave the phone");
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 

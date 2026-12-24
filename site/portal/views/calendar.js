@@ -1,5 +1,5 @@
 // The calendar and its events, for clubs, States and ARYA.
-import { db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, when, date, dates, words, go, refresh, org, isSystem, isNational, has, canCalendar, statusBadge, level, classOptions, classCodes, today, AppError } from "../lib.js";
+import { badge, none, chips, db, state, h, run, rpc, all, save, form, panel, table, action, modal, toast, when, date, dates, words, go, refresh, org, isSystem, isNational, has, canCalendar, statusBadge, level, classOptions, today, AppError, head, sys, right, icon, sail, classSails } from "../lib.js";
 import { norBadge, writesNor } from "./nor.js";
 import { resultsBadge, runsResults } from "./results.js";
 
@@ -19,16 +19,37 @@ const offSite = (o) => { const s = o.type === "state" ? o : org(o.state_id); ret
 export async function calendar(o) {
   const q = new URLSearchParams(location.hash.split("?")[1]), past = q.has("past"), clubToo = q.has("clubs");
   const rows = await all(() => {
-    let b = db.from("events").select("id,name,start_date,end_date,start_time,tier,status,class_ids,org_id,schedules(name,status)").order("start_date", { ascending: !past }).order("start_time", { nullsFirst: true }).order("id");
+    let b = db.from("events").select("id,name,start_date,end_date,start_time,tier,status,class_ids,org_id,series_id,schedules(name,status),msr_event_links(state)").order("start_date", { ascending: !past }).order("start_time", { nullsFirst: true }).order("id");
     b = past ? b.lt("end_date", today()) : b.gte("end_date", today());
     if (atClub(o)) return b.eq("org_id", o.id);
     if (o.type === "national") return b.eq("tier", "national");
     return clubToo ? b.eq("state_id", o.id) : b.eq("state_id", o.id).neq("tier", "club");
   });
   const feed = o.type === "club" && (await feedClub(o.id)), href = (p, c) => { const s = new URLSearchParams({ ...(p && { past: 1 }), ...(c && { clubs: 1 }) }); return `#/org/${o.id}/calendar${s.size ? "?" + s : ""}`; };
-  return [h("h1", null, "Calendar", h("small", null, o.name)), offSite(o), feed && h("p", { class: "notice" }, `Your club's events come from ${feed}. Change them there.`),
-    h("p", { class: "actions" }, canCalendar(o) && !feed && h("a", { class: "btn primary", href: `#/org/${o.id}/event/new` }, "Add an event"), h("a", { class: "btn", href: href(!past, clubToo) }, past ? "Show coming events" : "Show past events"), o.type === "state" && h("a", { class: "btn", href: href(past, !clubToo) }, clubToo ? "Hide club events" : "Include club events")),
-    table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/event/${e.id}` }, e.name)], ["Class", (e) => classCodes(e.class_ids)], ...(atClub(o) ? [["Time", (e) => e.start_time?.slice(0, 5) ?? ""]] : [["Host", (e) => org(e.org_id)?.short_name ?? org(e.org_id)?.name ?? ""]]), ["Status", (e) => [statusBadge(e.status), e.schedules?.status === "draft" && h("span", { class: "badge plain" }, "Not published")]]], rows, past ? "No past events." : "No coming events.")];
+  const codes = (e) => (e.class_ids ?? []).map((c) => state.classes.find((k) => k.id === c)?.code).filter(Boolean), found = [...new Set(rows.flatMap(codes))].sort((a, b) => state.classes.findIndex((c) => c.code === a) - state.classes.findIndex((c) => c.code === b));
+  const body = h("div", { class: "year" }), jump = h("div", { class: "chips slide jump", role: "group", "aria-label": "Month" }), months = [...new Set(rows.map((e) => e.start_date.slice(0, 7)))];
+  let only = "", at = months[0];
+  // On a phone one month shows at a time.
+  const turn = (m) => { at = m; for (const x of body.children) x.classList.toggle("on", x.dataset.month === m); for (const b of jump.children) b.setAttribute("aria-pressed", String(b.dataset.month === m)); };
+  const draw = () => { body.replaceChildren(...months.map((m) => month(o, m, rows.filter((e) => e.start_date.startsWith(m) && (!only || (only === "-" ? !codes(e).length : codes(e).includes(only))))))); turn(at); };
+  jump.append(...months.map((m) => h("button", { type: "button", class: "chip", "data-month": m, onclick: () => turn(m) }, SHORT.format(new Date(`${m}-01T00:00:00Z`))))); draw();
+  const bare = rows.filter((e) => !codes(e).length).length, sent = rows.some((e) => onMsr(e)), numbered = rows.some((e) => raceDay(e));
+  return [head("Calendar", found.length > 0 && chips("Class", [["", "All", rows.length], ...found.map((c) => [c, c, rows.filter((e) => codes(e).includes(c)).length, sail(c)]), ...(bare ? [["-", "No class", bare, sail()]] : [])], (c) => { only = c; draw(); }),
+      right(o.type === "state" && h("a", { class: "btn", href: href(past, !clubToo) }, clubToo ? "Hide club events" : "Include club events"), h("a", { class: "btn", href: href(!past, clubToo) }, icon(past ? "calendar-days" : "history"), past ? "Show coming events" : "Show past events"), canCalendar(o) && !feed && h("a", { class: "btn primary", href: `#/org/${o.id}/event/new` }, "Add an event"))),
+    offSite(o), feed && h("p", { class: "notice" }, `Your club's events come from ${feed}. Change them there.`), months.length > 1 && jump, rows.length ? body : none(past ? "No past events." : "No coming events."),
+    (sent || numbered) && h("p", { class: "key" }, sent && h("span", null, icon("refresh-cw"), "On mySailingResults"), numbered && h("span", null, sys(7), "Race day number, worked out by the Portal"))];
+}
+const LONG = new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: "UTC" }), SHORT = new Intl.DateTimeFormat("en-AU", { month: "short", timeZone: "UTC" });
+const onMsr = (e) => e.msr_event_links?.some((l) => l.state === "synced");
+/** The Portal numbers the race days of a series, so the number is a system value. */
+const raceDay = (e) => (e.series_id ? e.name.match(/^(.*), Race day (\d+)$/) : null);
+const eventName = (e) => { const m = raceDay(e); return m ? [m[1], h("span", { class: "sr" }, ", Race day "), " ", sys(m[2], "Race day number")] : e.name; };
+function month(o, m, list) {
+  const days = [...new Set(list.map((e) => e.start_date))], line = (e) => { const codes = (e.class_ids ?? []).map((c) => state.classes.find((k) => k.id === c)?.code).filter(Boolean), named = raceDay(e), host = !atClub(o) && e.org_id !== o.id && (org(e.org_id)?.short_name ?? org(e.org_id)?.name);
+    return h("a", { class: `evt ${e.status === "withdrawn" ? "off" : ""}`, href: `#/org/${o.id}/event/${e.id}`, title: e.name }, e.start_time && h("time", null, e.start_time.slice(0, 5)), codes.length ? codes.slice(0, 3).map((c) => sail(c, c)) : sail(), h("span", { class: "nm" }, named ? named[1] : e.name), named && [h("span", { class: "sr" }, ", Race day "), sys(named[2], "Race day number")],
+      h("span", { class: "end" }, e.end_date !== e.start_date && `to ${date(e.end_date).replace(/^\w+,? | \d{4}$/g, "")}`, host, !["sanctioned", "completed"].includes(e.status) && statusBadge(e.status), e.schedules?.status === "draft" && badge("Not published"), onMsr(e) && icon("refresh-cw", "On mySailingResults"))); };
+  return h("section", { class: "mon", "data-month": m }, h("h2", null, LONG.format(new Date(`${m}-01T00:00:00Z`)), sys(list.length, "Events this month")),
+    days.map((d) => h("div", { class: "day" }, h("b", { title: date(d) }, String(Number(d.slice(8)))), h("div", null, list.filter((e) => e.start_date === d).map(line)))));
 }
 
 async function lookups(o) {
@@ -72,7 +93,7 @@ export async function eventNew(o) {
   const look = await lookups(o), clash = h("div", { class: "wide" }), draft = look.plans.find((p) => p.status === "draft");
   const el = form([...fields(o, look), clash], { schedule_id: draft?.id, org_id: o.id, tier: "state", class_ids: o.type === "class" ? state.classes.filter((c) => c.org_id === (o.state_id ? o.parent_id : o.id)).map((c) => c.id) : [], show_on_state: o.type === "class" }, { label: "Add event", change: watch(clash, o), submit: async (v) => {
     const row = await save(db.from("events").insert({ ...tidy(v), org_id: v.org_id ?? o.id, tier: atClub(o) ? "club" : v.tier ?? "national", ...(o.type === "state" && { state_id: o.id }), source: "portal" })); toast("Event added"); go(`/org/${o.id}/event/${row.id}`); } });
-  return [h("h1", null, "Add an event", h("small", null, o.name)), el];
+  return [head("Add an event"), el];
 }
 
 export async function event(o, id) {
@@ -83,18 +104,18 @@ export async function event(o, id) {
   const canMove = e.tier !== "club" && !draft && ["provisional", "sanctioned", "postponed"].includes(e.status) && (write || has(e.org_id, "club_admin", "race_officer"));
   const set = (status, done) => async () => { await save(db.from("events").update({ status }).eq("id", id)); toast(done); refresh(); };
   const move2 = () => { const c = h("div", { class: "wide" }); const box = modal("Ask for a new date", form([{ name: "start_date", label: "New first day", type: "date", required: true }, { name: "end_date", label: "New last day", type: "date" }, { name: "reason", label: "Why", type: "textarea", rows: 2, max: 1000, wide: true }, c], null, { label: "Send request", change: watch(c, o, e), submit: async (v) => { await rpc("propose_reschedule", { p_event_id: id, p_start: v.start_date, p_end: v.end_date ?? v.start_date, p_reason: v.reason }); box.close(); toast("Request sent. The current date stands until it is decided."); refresh(); } })); };
-  return [h("h1", null, e.name, h("small", null, org(e.org_id)?.name ?? "")), h("p", { class: "tags" }, statusBadge(e.status), h("span", { class: "badge plain" }, level(e)), draft && h("span", { class: "badge plain" }, "Not published")),
-    h("p", null, `${dates(e.start_date, e.end_date)}${e.start_time ? `, ${e.start_time.slice(0, 5)}` : ""}${e.venues || e.venue_text ? `, ${e.venues?.name ?? e.venue_text}` : ""}`),
-    move && h("p", { class: "notice" }, `A move to ${dates(move.to_start, move.to_end)} is waiting for a decision. ${move.reason ?? ""}`), feed && h("p", { class: "notice" }, `This event comes from ${feed}. Change it there.`),
+  const facts = [["calendar-days", dates(e.start_date, e.end_date)], e.start_time && ["clock", `${e.start_time.slice(0, 5)}${e.end_time ? ` to ${e.end_time.slice(0, 5)}` : ""}`], (e.venues || e.venue_text) && ["map-pin", e.venues?.name ?? e.venue_text], e.org_id !== o.id && org(e.org_id) && ["flag", org(e.org_id).name]].filter(Boolean);
+  const codes = state.classes.filter((c) => e.class_ids?.includes(c.id)).map((c) => c.code);
+  const heading = h("div", { class: "pagehead" }, h("a", { class: "btn only", href: `#/org/${o.id}/calendar`, "aria-label": "Back to the calendar" }, icon("arrow-left")), h("h1", null, codes.slice(0, 3).map((c) => sail(c, c)), h("span", null, eventName(e))), statusBadge(e.status), badge(level(e)), draft && badge("Not published"), facts.map(([i, t]) => h("span", { class: "iw" }, icon(i), t)),
+    right(canMove && h("button", { type: "button", class: "btn", onclick: move2 }, "Ask for a new date"), write && !closed && e.status !== "postponed" && action("Postpone", set("postponed", "Event postponed"), { confirm: `Postpone ${e.name}? The host and State are told, and the public calendar shows it as postponed.` }),
+      write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })));
+  const paper = (nors.length > 0 || (writesNor(e) && !closed)) && panel(["Notice of Race", nors.map((n) => norBadge(n.status))], h("p", null, nors.length ? nors.map((n, i) => [i > 0 && ", ", "Version ", sys(n.version)]) : e.nor_url ? h("a", { href: e.nor_url, rel: "noopener" }, "Made somewhere else") : e.tier === "club" ? "Not written. A club event can do without one." : "Not written yet. The event is provisional until it is published."),
+    h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/nor/${id}` }, nors.length || e.nor_url ? "Open the Notice of Race" : "Write the Notice of Race")));
+  const scored = e.start_date <= today() && e.status !== "withdrawn" && panel(["Results", sets.map((s) => resultsBadge(s.status))], h("p", null, sets.length ? sets.map((s, i) => [i > 0 && ", ", "Version ", sys(s.version)]) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet."), h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/results/${id}` }, "Open the results")));
+  const there = links.length > 0 && panel("mySailingResults", table([["Class", (l) => classSails([l.class_id])], ["Status", (l) => (l.state === "synced" ? badge("Sent") : words(l.state))], ["Last sent", (l) => sys(when(l.last_synced_at))], links.some((l) => l.last_error) && ["Problem", (l) => l.last_error ?? ""], links.some((l) => l.results_state) && ["Results", (l) => l.results_state && [l.results_state === "sent" ? h("a", { href: https(l.results_url), rel: "noopener" }, "Sent ", sys(when(l.results_synced_at))) : SENDING[l.results_state], l.results_error && h("small", null, ` ${l.results_error}`)]]].filter(Boolean), links),
+    links.some((l) => ["sent", "needs_review", "failed"].includes(l.results_state)) && runsResults(o) && h("p", { class: "actions" }, action("Send the results again", async () => { await rpc("msr_results_again", { p_event_id: id }); toast("They go within 5 minutes"); refresh(); })));
+  const past = panel("History", table([["When", (a) => sys(when(a.at))], ["What", (a) => [words(a.action), Object.keys(a.changed_fields ?? {}).length > 0 && `: ${Object.keys(a.changed_fields).map(words).join(", ")}`, a.source !== "portal" && h("small", { class: "aft" }, words(a.source))]]], log)), side = [paper, scored, there, past].filter(Boolean);
+  return [heading, move && h("p", { class: "notice" }, `A move to ${dates(move.to_start, move.to_end)} is waiting for a decision. ${move.reason ?? ""}`), feed && h("p", { class: "notice" }, `This event comes from ${feed}. Change it there.`),
     e.source === "msr" && e.tier !== "club" && !closed && h("p", { class: "notice" }, "This event came from mySailingResults and follows its dates there, until someone changes the name or dates here."),
-    (canMove || (write && !closed)) && h("p", { class: "actions" }, canMove && h("button", { type: "button", class: "btn", onclick: move2 }, "Ask for a new date"),
-      write && !closed && e.status !== "postponed" && action("Postpone", set("postponed", "Event postponed"), { confirm: `Postpone ${e.name}? The host and State are told, and the public calendar shows it as postponed.` }),
-      write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })),
-    (nors.length > 0 || (writesNor(e) && !closed)) && panel("Notice of Race", nors.length ? h("p", null, nors.map((n) => [`Version ${n.version} `, norBadge(n.status), " "])) : h("p", null, e.nor_url ? h("a", { href: e.nor_url, rel: "noopener" }, "Made somewhere else") : e.tier === "club" ? "Not written. A club event can do without one." : "Not written yet. The event is provisional until it is published."),
-      h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/nor/${id}` }, nors.length || e.nor_url ? "Open the Notice of Race" : "Write the Notice of Race"))),
-    e.start_date <= today() && e.status !== "withdrawn" && panel("Results", h("p", null, sets.length ? sets.map((s) => [`Version ${s.version} `, resultsBadge(s.status), " "]) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet."), h("p", { class: "actions" }, h("a", { class: "btn", href: `#/org/${o.id}/results/${id}` }, "Open the results"))),
-    look && panel("Change this event", form([...fields(o, look, e, locked), clash], { ...e, end_date: e.end_date }, { done: "Event saved", change: locked ? null : watch(clash, o, { id: e.id, tier: e.tier, state_id: e.state_id, org_id: e.org_id }), submit: async (v) => { await save(db.from("events").update(tidy(v)).eq("id", id)); refresh(); } })),
-    links.length > 0 && panel("mySailingResults", table([["Class", (l) => classCodes([l.class_id])], ["Status", (l) => words(l.state)], ["Last sent", (l) => when(l.last_synced_at)], ["Problem", (l) => l.last_error ?? ""], links.some((l) => l.results_state) && ["Results", (l) => l.results_state && [l.results_state === "sent" ? h("a", { href: https(l.results_url), rel: "noopener" }, `Sent ${when(l.results_synced_at)}`) : SENDING[l.results_state], l.results_error && h("small", null, ` ${l.results_error}`)]]].filter(Boolean), links),
-      links.some((l) => ["sent", "needs_review", "failed"].includes(l.results_state)) && runsResults(o) && h("p", { class: "actions" }, action("Send the results again", async () => { await rpc("msr_results_again", { p_event_id: id }); toast("They go within 5 minutes"); refresh(); }))),
-    h("details", null, h("summary", null, "History"), table([["When", (a) => when(a.at)], ["What", (a) => words(a.action)], ["Changed", (a) => Object.keys(a.changed_fields ?? {}).map(words).join(", ")], ["From", (a) => words(a.source)]], log))];
+    !look ? side : h("div", { class: "split" }, panel("Change this event", form([...fields(o, look, e, locked), clash], { ...e, end_date: e.end_date }, { done: "Event saved", change: locked ? null : watch(clash, o, { id: e.id, tier: e.tier, state_id: e.state_id, org_id: e.org_id }), submit: async (v) => { await save(db.from("events").update(tidy(v)).eq("id", id)); refresh(); } })), h("div", { class: "stack" }, side))];
 }

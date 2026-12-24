@@ -1,3 +1,7 @@
+@font-face { font-family: Kedebideri; src: url(fonts/kedebideri-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Kedebideri; src: url(fonts/kedebideri-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Kedebideri; src: url(fonts/kedebideri-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Kedebideri; src: url(fonts/kedebideri-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: Saira; src: url(fonts/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; font-display: swap; }
 @font-face { font-family: Atkinson; src: url(fonts/atkinson.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 @font-face { font-family: "Source Serif"; src: url(fonts/source-serif.woff2) format("woff2"); font-weight: 200 900; font-display: swap; }
@@ -101,8 +105,9 @@ pre { overflow-x: auto; background: var(--code); padding: 1rem; border-radius: v
 .monthgrid th { color: var(--dim); font-weight: 500; text-align: left; padding: .3rem .4rem; } .monthgrid td { border: 1px solid var(--line); height: 5.2rem; vertical-align: top; padding: .3rem .4rem; font-size: .92rem; line-height: 1.25; } .monthgrid td.out { border-color: transparent; } .monthgrid a { display: block; padding: .15rem .3rem; margin-top: .25rem; background: var(--line); border-radius: 4px; color: var(--foam); text-decoration: none; overflow-wrap: anywhere; } .monthgrid a:hover { text-decoration: underline; } .monthgrid a.off { text-decoration: line-through; }
 
 /* A club's own pages, and its Portal screens, take its look. theme.js works out the colours. */
-body[data-font=atkinson] { --font: Atkinson; --big: .84; } body[data-font=serif] { --font: "Source Serif"; --big: .88; }
-body[data-appearance=light] { --warn: #8a4b00; --bad: #a3260a; --bad-bg: #ffe9e2; --hover: #0000000f; color-scheme: light; } :root:has(> body[data-appearance=light]) { color-scheme: light; }
+[data-font=kedebideri] { --font: Kedebideri; --big: .8; } [data-font=saira] { --font: Saira; --big: 1; } [data-font=atkinson] { --font: Atkinson; --big: .84; } [data-font=serif] { --font: "Source Serif"; --big: .88; }
+[data-appearance=dark] { --warn: #ffd9a8; --bad: #ffb4a0; --bad-bg: #4a1a0c; --hover: #ffffff14; color-scheme: dark; }
+[data-appearance=light] { --warn: #8a4b00; --bad: #a3260a; --bad-bg: #ffe9e2; --hover: #0000000f; color-scheme: light; } :root:has(> body[data-appearance=light]) { color-scheme: light; }
 [data-appearance=light] .c0 { --sail: #1b6fb0; } [data-appearance=light] .c1 { --sail: #946800; } [data-appearance=light] .c2 { --sail: #c2452a; } [data-appearance=light] .c3 { --sail: #7a4fc9; } [data-appearance=light] .c4 { --sail: #26803a; } [data-appearance=light] .c5 { --sail: #0b7d70; } [data-appearance=light] .c6 { --sail: #b83a78; } [data-appearance=light] .c7 { --sail: #5b6b72; } [data-appearance=light] .c8 { --sail: #4a5ec4; }
 .clubsite .head, .clubhero { background: var(--brand); color: var(--on-brand); } .clubsite .head a, .clubsite .head summary { color: inherit; }
 .clubsite .btn.primary { background: var(--club-accent); border-color: var(--edge); color: var(--on-accent); } .clubsite .btn.primary:hover { filter: brightness(1.08); } .clubhero .btn.primary { border-color: var(--edge-on-brand); }

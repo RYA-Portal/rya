@@ -1,6 +1,8 @@
 // Building blocks for every Portal screen. Text always goes in as text, never as HTML.
 import { md } from "../assets/md.js";
 import { report } from "../assets/report.js";
+import { CLASS_HUES } from "../assets/theme.js";
+import { forBadge, forButton, forField, forTitle } from "./icons.js";
 const { createClient } = window.supabase;
 const cfg = window.RYA ?? {};
 export const db = cfg.url && createClient(cfg.url, cfg.key, { auth: { flowType: "pkce", detectSessionInUrl: true } });
@@ -19,8 +21,27 @@ export function h(tag, props, ...kids) {
     else el.setAttribute(k, v === true ? "" : v);
   }
   el.append(...kids.flat(9).filter((c) => c != null && c !== false));
+  // The gap before a small note is a real space, so it is heard and copied as two words.
+  if (props?.class === "aft") el.prepend(" ");
+  // A button gets the icon for its first word, so the same word looks the same on every screen.
+  if (/\bbtn\b/.test(props?.class) && el.firstChild?.nodeType === 3) { const i = forButton(el.firstChild.data); if (i) el.prepend(icon(i)); }
+  else if (/^notice\b/.test(props?.class)) el.prepend(icon(/\berror\b/.test(props.class) ? "triangle-alert" : "info"));
   return el;
 }
+const SVG = "http://www.w3.org/2000/svg", SPRITE = new URL("icons.svg", import.meta.url).href;
+function drawing(cls, view, part, attrs, label) {
+  const svg = document.createElementNS(SVG, "svg"), inner = document.createElementNS(SVG, part);
+  for (const [k, v] of Object.entries({ class: cls, viewBox: view, ...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true" }) })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs)) inner.setAttribute(k, v);
+  if (label) { const t = document.createElementNS(SVG, "title"); t.textContent = label; svg.append(t); }
+  svg.append(inner); return svg;
+}
+/** An icon from icons.svg. Give it a label only when no word stands beside it. */
+export const icon = (name, label) => drawing("i", "0 0 24 24", "use", { href: `${SPRITE}#${name}` }, label);
+/** The sail of a class, in the same colour as on the public site. */
+export const sail = (code, label) => drawing(`sail c${CLASS_HUES.indexOf(code)}`, "0 0 24 36", "path", { d: "M4 34V2c9 8 15 19 16 32z" }, label);
+/** A value the Portal works out or records, in typewriter lettering. Never for a label, or for anything a person can type. */
+export const sys = (value, why) => (value == null || value === "" ? "" : h("span", { class: "sys", title: why }, String(value)));
 export const richText = (src) => { const d = h("div", { class: "prose" }); d.innerHTML = md(src ?? "", 3); return d; };  // md() escapes everything it is given
 
 // ------------------------------------------------------------ data
@@ -92,8 +113,14 @@ export const TIER = { national: "National", state: "State", regional: "Regional"
 /** An event that a club or class runs for itself is kept at club level. */
 export const level = (e) => (e.tier === "club" && org(e.org_id)?.type === "class" ? "Class" : TIER[e.tier]);
 export const classCodes = (ids) => (ids ?? []).map((id) => state.classes.find((c) => c.id === id)?.code).filter(Boolean).join(", ");
-export const badge = (text, tone = "plain") => h("span", { class: `badge ${tone}` }, text);
-export const statusBadge = (s) => badge(STATUS[s] ?? words(s), s === "sanctioned" || s === "completed" ? "plain" : `b-${s}`);
+export const badge = (text, tone = "plain") => { const [i, t] = forBadge(text, tone); return h("span", { class: `badge ${t}` }, i && icon(i), text); };
+export const statusBadge = (s) => badge(STATUS[s] ?? words(s), s === "sanctioned" || s === "completed" ? "good" : `b-${s}`);
+/** Classes by their sails, for a list. */
+export const classSails = (ids) => h("span", { class: "iws" }, (ids ?? []).map((id) => state.classes.find((c) => c.id === id)?.code).filter(Boolean).map((c) => h("span", { class: "iw" }, sail(c), c)));
+/** The top line of a screen: its name, then the choices, facts and buttons that belong to all of it. */
+export const head = (title, ...kids) => { const i = forTitle(title); return h("div", { class: "pagehead" }, h("h1", null, i && icon(i), title), kids); };
+/** The buttons at the right end of that line. The main one goes last. */
+export const right = (...kids) => h("div", { class: "right" }, kids);
 
 // ------------------------------------------------------------ feedback
 let timer;
@@ -110,9 +137,14 @@ export function action(label, work, { kind = "", confirm: ask } = {}) {
   });
   return btn;
 }
-export function modal(title, body) {
+/** Shows a button as its icon only, for a line that is full. */
+export const small = (btn) => { if (btn) { btn.classList.add("only"); btn.title = btn.textContent; } return btn; };
+/** A box over the page. With a place to go and a wide window, it opens there instead, beside a list that can still be used. */
+export function modal(title, body, place) {
   const box = h("dialog", { "aria-label": title }, h("div", { class: "dialoghead" }, h("h2", null, title), h("button", { type: "button", class: "btn", onclick: () => box.close() }, "Close")), body);
-  document.body.append(box); box.addEventListener("close", () => box.remove()); box.showModal();
+  box.addEventListener("close", () => box.remove());
+  if (place && innerWidth >= 1300) { const was = place.querySelector(":scope > dialog"); was?.close(); was?.remove(); place.append(box); box.addEventListener("keydown", (e) => { if (e.key === "Escape") box.close(); }); box.show(); }
+  else { document.body.append(box); box.showModal(); }
   return box;
 }
 export function confirmBox(question, label) {
@@ -127,9 +159,9 @@ export function confirmBox(question, label) {
 let seq = 0;
 function field(f, value) {
   const id = `f${++seq}`, v = value ?? f.value ?? (f.type === "checks" ? [] : "");
-  const hint = f.hint && h("small", { id: id + "h" }, f.hint), common = { id, name: f.name, required: f.required, disabled: f.disabled, "aria-describedby": f.hint && id + "h" };
+  const mark = forField(f), sign = mark && icon(mark), hint = f.hint && h("small", { id: id + "h" }, f.hint), common = { id, name: f.name, required: f.required, disabled: f.disabled, "aria-describedby": f.hint && id + "h" };
   if (f.type === "checkbox") return h("div", { class: "field check" }, h("label", null, h("input", { ...common, type: "checkbox", checked: !!v }), f.label), hint);
-  if (f.type === "checks") return h("fieldset", { class: "field", disabled: f.disabled }, h("legend", null, f.label), h("div", { class: "checks" }, f.options.map(([val, text]) => h("label", { class: "chip" }, h("input", { type: "checkbox", name: f.name, value: String(val), checked: v.map(String).includes(String(val)) }), text))), hint);
+  if (f.type === "checks") return h("fieldset", { class: "field", disabled: f.disabled }, h("legend", null, sign, f.label), h("div", { class: "checks" }, f.options.map(([val, text]) => h("label", { class: "chip" }, h("input", { type: "checkbox", name: f.name, value: String(val), checked: v.map(String).includes(String(val)) }), CLASS_HUES.includes(text) && sail(text), text))), hint);
   // One choice from a few, each with a line that explains it.
   if (f.type === "choice") return h("fieldset", { class: "field wide", disabled: f.disabled }, h("legend", null, f.label), h("div", { class: "choices" }, f.options.map(([val, text, more]) => h("label", { class: "choice" }, h("input", { type: "radio", name: f.name, value: val, checked: val === v }), h("span", null, h("strong", null, text), more && h("small", null, more))))), hint);
   let input;
@@ -138,7 +170,9 @@ function field(f, value) {
     input.value = String(v); if (input.selectedIndex < 0) input.selectedIndex = 0;
   } else if (f.type === "textarea") { input = h("textarea", { ...common, rows: String(f.rows ?? 4), maxlength: f.max && String(f.max) }); input.value = v; }
   else { input = h("input", { ...common, type: f.type ?? "text", maxlength: f.max && String(f.max), min: f.min, max: f.maxValue, step: f.step, autocomplete: f.autocomplete ?? "off", placeholder: f.placeholder }); input.value = f.type === "time" ? String(v).slice(0, 5) : v; }
-  return h("div", { class: `field ${f.wide ? "wide" : ""}` }, h("label", { for: id }, f.label, (f.required || f.needed) && h("span", { class: "req" }, " (required)")), input, hint);
+  // Dates, times and numbers are short, so they share a line. A long hint needs more room.
+  const short = ["date", "time", "number", "color"].includes(f.type) && !(f.hint?.length > 40);
+  return h("div", { class: `field ${f.wide ? "wide" : short ? "short" : ""}` }, h("label", { for: id }, sign, f.label, (f.required || f.needed) && h("span", { class: "req" }, " (required)")), input, hint);
 }
 /** form([{name,label,type,...}], values, { label, submit }). Empty text comes back as null.
  * A field that is needed, not required, can be empty in a draft. */
@@ -163,15 +197,24 @@ export function form(fields, values, { label = "Save", submit, change, extra, do
   if (change) { let t; const later = () => { clearTimeout(t); t = setTimeout(() => change(read(), el), 300); }; el.addEventListener("input", later); queueMicrotask(() => change(read(), el)); }
   return Object.assign(el, { read });
 }
-export const panel = (title, ...kids) => h("section", { class: "panel" }, title && h("h2", null, title), kids);
+/** A box with its name on top. The name can come with things to show at the right: panel(["Results", badge], ...). */
+export const panel = (title, ...kids) => { const [name, ...more] = [title].flat(), i = forTitle(name); return h("section", { class: "panel" }, name && h("header", null, i && icon(i), h("h2", null, name), more), kids); };
 export const none = (text) => h("p", { class: "empty" }, text);
-/** A table that turns into stacked rows on a phone. cols: [["Heading", row => cell], ...] */
+/** A list with one line for each record, and a few short lines on a phone. cols: [["Heading", row => cell, "opt"], ...]. A column marked opt hides where there is no room. */
 export function table(cols, rows, blank = "Nothing here yet.") {
   if (!rows.length) return none(blank);
-  return h("table", { class: "data" }, h("thead", null, h("tr", null, cols.map(([t]) => h("th", { scope: "col" }, t || h("span", { class: "sr" }, "Actions"))))),
-    h("tbody", null, rows.map((r) => h("tr", null, cols.map(([t, f]) => h("td", { "data-label": t || null }, f(r)))))));
+  // A short value stays on one line, and a list with few columns shares the width with the box beside it.
+  const cell = ([t, f, opt], r) => { const td = h("td", { "data-label": t || null, class: opt }, f(r)); if (td.textContent.length <= 24) td.classList.add("nb"); return td; };
+  return h("table", { class: cols.length <= 4 ? "data few" : "data" }, h("thead", null, h("tr", null, cols.map(([t, , opt]) => h("th", { scope: "col", class: opt }, t || h("span", { class: "sr" }, "Actions"))))),
+    h("tbody", null, rows.map((r) => h("tr", null, cols.map((c) => cell(c, r))))));
 }
 export const go = (path) => { if (location.hash === "#" + path) dispatchEvent(new Event("hashchange")); else location.hash = path; };
+/** Buttons that narrow a list, each with how many it leaves: [[key, name, count, picture], ...]. */
+export function chips(name, list, change) {
+  const box = h("div", { class: "chips slide", role: "group", "aria-label": name });
+  box.append(...list.map(([key, text, n, mark], i) => h("button", { type: "button", class: "chip", "aria-pressed": String(i === 0), onclick: (e) => { for (const b of box.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); change(key); } }, mark, text, " ", sys(n))));
+  return box;
+}
 export const refresh = () => dispatchEvent(new Event("hashchange"));
 export const classOptions = () => state.classes.filter((c) => c.active).map((c) => [c.id, c.code]);
 /** Shows a secret once, with a copy button. */

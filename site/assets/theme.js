@@ -2,18 +2,23 @@
 // A club picks from these lists. The colours are worked out here, so text can be read whatever the club picks.
 export const THEMES = [["harbour", "Harbour", "A banner in the club's colour."], ["regatta", "Regatta", "Bold, with square corners and the club's colour across the top."], ["clubhouse", "Clubhouse", "Quiet and centred, with the photo in a frame."]];
 export const APPEARANCES = [["dark", "Dark"], ["light", "Light"]];
-export const FONTS = [["saira", "Saira", "Sporty and narrow"], ["atkinson", "Atkinson", "Made to be easy to read"], ["serif", "Source Serif", "Traditional"]];
+export const FONTS = [["kedebideri", "Kedebideri", "Clear and modern"], ["saira", "Saira", "Sporty and narrow"], ["atkinson", "Atkinson", "Made to be easy to read"], ["serif", "Source Serif", "Traditional"]];
+/** These two are for the Portal only. */
+export const SPACINGS = [["compact", "Compact"], ["roomy", "Roomy"]];
+export const ICON_STYLES = [["filled", "Filled"], ["outline", "Outline"]];
 export const LAYOUTS = [["a", "Large banner, then one section after another"], ["b", "Short banner, with sections side by side"], ["c", "Short banner, with a main column and a narrow column"]];
 export const SECTIONS = [["events", "Next on the water"], ["results", "Latest results"], ["membership", "Membership"], ["about", "About the club"], ["classes", "Classes we sail"], ["venue", "Where we sail"], ["officials", "Officials"]];
 export const PAGES = [["events", "Calendar"], ["join", "Join"], ["about", "About"]];
+/** The order of the sail colours, c0 to c8 in site.css. A class keeps its colour at every club. */
+export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN"];
 /** What a club has until it chooses. The same as the defaults in the database. */
-export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "saira", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
+export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "kedebideri", spacing: "compact", icons: "filled", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
 
 const hex = (c, or) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c.toLowerCase() : or);
 const known = (list, v, or) => (list.some(([k]) => k === v) ? v : or);
 const knownAll = (list, v, or) => (Array.isArray(v) ? [...new Set(v)].filter((x) => list.some(([k]) => k === x)) : or);
 /** A club's settings with anything missing or unknown filled in. */
-export const settings = (s) => ({ theme: known(THEMES, s?.theme, DEFAULTS.theme), appearance: known(APPEARANCES, s?.appearance, DEFAULTS.appearance), font: known(FONTS, s?.font, DEFAULTS.font), home_layout: known(LAYOUTS, s?.home_layout, DEFAULTS.home_layout),
+export const settings = (s) => ({ theme: known(THEMES, s?.theme, DEFAULTS.theme), appearance: known(APPEARANCES, s?.appearance, DEFAULTS.appearance), font: known(FONTS, s?.font, DEFAULTS.font), spacing: known(SPACINGS, s?.spacing, DEFAULTS.spacing), icons: known(ICON_STYLES, s?.icons, DEFAULTS.icons), home_layout: known(LAYOUTS, s?.home_layout, DEFAULTS.home_layout),
   brand_colour: hex(s?.brand_colour, DEFAULTS.brand_colour), accent_colour: hex(s?.accent_colour, DEFAULTS.accent_colour), home_sections: knownAll(SECTIONS, s?.home_sections, DEFAULTS.home_sections), pages: knownAll(PAGES, s?.pages, DEFAULTS.pages) });
 
 // ------------------------------------------------------------ colour

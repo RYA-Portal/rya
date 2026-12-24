@@ -1,5 +1,5 @@
 // Results: enter them or read them from a file, show them as provisional, finish them, and check them for a State or ARYA. Series and formats are in series.js.
-import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, words, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError } from "../lib.js";
+import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError, head, sys } from "../lib.js";
 import { fromJurySheet, readResults, code } from "../../assets/results-file.js";
 import { KIND, cardBadge, cardForm, cardTable } from "./cards.js";
 import { seriesPanels } from "./series.js";
@@ -25,8 +25,7 @@ export async function results(o, id) {
   q = o.type === "national" ? q.eq("tier", "national") : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("org_id", o.id);
   const [rows, cards, panels, ranks] = await Promise.all([run(q), rpc("card_register", { p_org_id: o.id }), runsResults(o) || o.type !== "state" ? seriesPanels(o) : [], runsResults(o) ? rankingPanel(o) : []]);
   const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet"; };
-  return [h("h1", null, "Results", h("small", null, o.name)), panel("Race days", table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days."),
-    !more && h("p", null, h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events"))), cards.length > 0 && h("details", null, h("summary", null, `Cards in the last 12 months (${cards.length})`), table([["Date", (c) => dates(c.date, c.date)], ["Event", (c) => h("a", { href: `#/org/${o.id}/results/${c.event_id}` }, c.event)], ["Race", (c) => `R${c.race}`], ["Boat", (c) => `${c.sail_no} ${c.helm}`], ["Card", (c) => KIND[c.kind]], ["Status", cardBadge]], cards)), ranks, panels];
+  return [head("Results"), panel(["Race days", !more && h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events")], table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days.")), cards.length > 0 && h("details", null, h("summary", null, `Cards in the last 12 months (${cards.length})`), table([["Date", (c) => dates(c.date, c.date)], ["Event", (c) => h("a", { href: `#/org/${o.id}/results/${c.event_id}` }, c.event)], ["Race", (c) => `R${c.race}`], ["Boat", (c) => `${c.sail_no} ${c.helm}`], ["Card", (c) => KIND[c.kind]], ["Status", cardBadge]], cards)), ranks, panels];
 }
 
 // ------------------------------------------------------------ one event
@@ -37,7 +36,7 @@ async function sheet(o, id) {
   const params = new URLSearchParams(location.hash.split("?")[1]), here = `/org/${o.id}/results/${id}`, write = all.write && all.open && all.source === "portal" && e.status !== "withdrawn";
   const asked = sets.find((s) => String(s.version) === params.get("v")), show = asked ?? draft ?? wait ?? out ?? down, editing = write && wait?.status !== "submitted" && (params.has("edit") || !show);
   const [lines, jury] = await Promise.all([show && rpc("result_lines", { p_set_id: show.id }), rpc("event_cards", { p_event_id: id, p_set_id: show?.id ?? null })]), host = state.orgs.find((x) => x.id === e.org_id)?.name ?? "";
-  const top = [h("h1", null, "Results", h("small", null, e.name)), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event")),
+  const top = [head("Results", h("strong", null, e.name), h("p", null, `${dates(e.start_date, e.end_date)}. Host: ${host}. `, h("a", { href: `#/org/${o.id}/event/${id}` }, "Open the event"))),
     !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
     all.source !== "portal" && h("p", { class: "notice" }, all.source === "msr" ? "This club's results are read from mySailingResults. Change them there. A change can take an hour to reach us." : "This club's results come from its own system. Change them there."),
     write && daysFrom(e.end_date) >= -3 && daysFrom(e.start_date) <= 8 && h("p", { class: "actions" }, h("a", { class: "btn", href: `raceday/#/${id}` }, "Race day"), h("small", null, "Record races at the lake, on a phone.")),
@@ -64,9 +63,9 @@ async function sheet(o, id) {
     show.source_note && h("p", { class: "notice" }, show.source_note, "."), show.comment && h("p", { class: "notice" }, h("strong", null, "Sent back: "), show.comment), show.under_appeal && h("p", { class: "notice" }, "Under appeal. They count until the appeal is decided."),
     draft && out && show === draft && h("p", null, `Version ${out.version} stays public until this one is published.`), show.reason && h("p", null, h("strong", null, show.status === "withdrawn" ? "Why: " : "What changed: "), show.reason),
     current && (stops.length + notes.length > 0) && h("div", { class: "notice" }, stops.length > 0 && [h("p", null, h("strong", null, "To do before they are final")), h("ul", null, stops.map((p) => h("li", null, p.text)))], notes.length > 0 && [h("p", null, h("strong", null, "Have a look at")), h("ul", null, notes.map((p) => h("li", null, p.text)))]),
-    h("p", { class: "actions" }, buttons), h("p", null, `${show.format_name}, ${show.system === "low" ? "low" : "high"} point.`, show.posted_at && ` Public since ${when(show.posted_at)}.`),
+    h("p", { class: "actions" }, buttons), h("p", null, `${show.format_name}, ${show.system === "low" ? "low" : "high"} point.`, show.posted_at && [" Public since ", sys(when(show.posted_at)), "."]),
     scores(lines, show, all, o), cards(e, all, jury, lines, show, here), starts(lines), show.report && panel("Race report", show.report.split("\n").map((t) => h("p", null, t))),
-    sets.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (s) => h("a", { href: `#${here}?v=${s.version}` }, String(s.version))], ["Status", (s) => resultsBadge(s.status)], ["Published", (s) => when(s.published_at)], ["What changed", (s) => s.reason ?? ""]], sets))];
+    sets.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (s) => h("a", { href: `#${here}?v=${s.version}` }, sys(s.version))], ["Status", (s) => resultsBadge(s.status)], ["Published", (s) => sys(when(s.published_at))], ["What changed", (s) => s.reason ?? ""]], sets))];
 }
 
 const groups = (list) => [...new Set(list.map((n) => n.fleet))];
@@ -78,7 +77,7 @@ function scores(lines, set, all, o) {
     const who = (n) => [n.helm, !n.person_id && [" ", (all.write || all.decide) && ["draft", "provisional", "submitted", "published"].includes(set.status) ? h("button", { type: "button", class: "linkish", onclick: () => pick(n) }, n.is_guest ? "Guest" : "Not matched") : badge(n.is_guest ? "Guest" : "Not matched")]];
     const cell = (n, r) => { const s = n.scores[r.no], m = n.marks?.[r.no], c = m?.code ?? s?.code, t = s || m?.code ? (r.counted && (s?.points ?? m?.points) != null ? [num(s?.points ?? m.points), c].filter(Boolean).join(" ") : [s?.place, c].filter(Boolean).join(" ")) : r.status === "abandoned" ? "" : "DNC"; return [s?.dropped ? h("s", null, t) : t, m?.cards > 0 && h("abbr", { title: "Has a card in this race" }, " Y")]; };
     return [fleet && h("h3", null, fleet), h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": `Results ${fleet}` }, h("table", null, h("thead", null, h("tr", null, ["Place", "Sail", "Helm", many && "Class", clubs && "Club"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)), races.map((r) => h("th", { scope: "col", title: `Race ${r.no}, ${r.type}` }, `R${r.no}`, r.type === "handicap" && h("small", null, " H"), r.status === "abandoned" ? h("small", null, " abandoned") : !r.counted && h("small", null, " no result"))), h("th", { scope: "col" }, "Total"), h("th", { scope: "col" }, "Nett"))),
-      h("tbody", null, rows.map((n) => h("tr", null, h("td", null, n.rank ? String(n.rank) : ""), h("td", null, n.sail_no), h("th", { scope: "row" }, who(n)), many && h("td", null, n.class ?? ""), clubs && h("td", null, n.club ?? ""), races.map((r) => h("td", null, cell(n, r))), h("td", null, num(n.gross)), h("td", null, h("strong", null, num(n.nett))))))))];
+      h("tbody", null, rows.map((n) => h("tr", null, h("td", null, sys(n.rank || "")), h("td", null, n.sail_no), h("th", { scope: "row" }, who(n)), many && h("td", null, n.class ?? ""), clubs && h("td", null, n.club ?? ""), races.map((r) => h("td", null, cell(n, r))), h("td", null, sys(num(n.gross))), h("td", null, sys(num(n.nett))))))))];
   });
 }
 /** Yellow cards and umpire penalties. The scores follow them. */
@@ -98,7 +97,7 @@ function cards(e, all, jury, lines, show, here) {
 function starts(lines) {
   const last = lines.entries.map((n) => ({ n, v: Object.entries(n.scores).filter(([, s]) => s.after != null).sort((a, b) => b[0] - a[0])[0]?.[1].after })).filter((x) => x.v != null); if (!last.length) return null;
   const low = Math.min(...last.map((x) => x.v)); last.sort((a, b) => a.v - b.v);
-  return h("details", null, h("summary", null, "Start times for the next handicap race"), table([["Sail", (x) => x.n.sail_no], ["Helm", (x) => x.n.helm], ["Handicap", (x) => `${num(x.v)} s`], ["Starts after", (x) => `${num(x.v - low)} s`]], last));
+  return h("details", null, h("summary", null, "Start times for the next handicap race"), table([["Sail", (x) => x.n.sail_no], ["Helm", (x) => x.n.helm], ["Handicap", (x) => sys(`${num(x.v)} s`)], ["Starts after", (x) => sys(`${num(x.v - low)} s`)]], last));
 }
 /** Says who a helm is. */
 function pick(n) {

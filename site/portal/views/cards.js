@@ -9,8 +9,8 @@ const effect = (c) => (c.status === "overturned" ? "None" : c.taken == null ? "N
 const said = { true: "Took it", false: "Did not take it" };
 
 /** buttons(card): what this person can do with it. */
-export const cardTable = (cards, buttons) => table([["Race", (c) => `R${c.race}`], ["Boat", (c) => [h("strong", null, c.sail_no), ` ${c.helm}`]], ["Card", (c) => [KIND[c.kind], c.kind === "rule42" && c.nth && `, ${nth(c.nth)}`, c.judge && h("small", null, h("br"), c.judge), c.note && h("small", null, h("br"), c.note)]],
-  ["Penalty", (c) => [c.penalty, h("small", null, h("br"), said[c.taken] ?? "Not known yet")]], ["Score", effect], ["Status", (c) => [cardBadge(c), c.reason && h("small", null, h("br"), c.reason)]], ["", (c) => c.waiting ? h("small", null, "To send") : h("span", { class: "actions" }, buttons(c))]], cards, "No cards.");
+export const cardTable = (cards, buttons) => table([["Race", (c) => `R${c.race}`], ["Boat", (c) => [h("strong", null, c.sail_no), ` ${c.helm}`]], ["Card", (c) => [KIND[c.kind], c.kind === "rule42" && c.nth && `, ${nth(c.nth)}`, c.judge && h("small", { class: "aft" }, c.judge), c.note && h("small", { class: "aft" }, c.note)]],
+  ["Penalty", (c) => [c.penalty, h("small", { class: "aft" }, said[c.taken] ?? "Not known yet")]], ["Score", effect], ["Status", (c) => [cardBadge(c), c.reason && h("small", { class: "aft" }, c.reason)]], ["", (c) => c.waiting ? h("small", null, "To send") : h("span", { class: "actions" }, buttons(c))]], cards, "No cards.");
 
 /** boats: [{fleet, sail_no, helm}]. submit gets what save_card takes. */
 export function cardForm(boats, card, submit) {

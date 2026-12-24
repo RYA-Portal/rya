@@ -1,5 +1,5 @@
 // Applications to join, for the club that answers them and the State that sees them. The database decides who sees what.
-import { h, rpc, form, panel, table, action, modal, toast, badge, date, today, when, refresh, none, has, words } from "../lib.js";
+import { h, rpc, form, panel, table, action, modal, toast, badge, date, today, when, refresh, none, has, words, head, sys } from "../lib.js";
 import { money, FEE, renewal } from "./join.js";
 
 const STATUS = { submitted: ["To answer", "b-provisional"], more_info: ["With the applicant", "b-postponed"], awaiting_payment: ["Waiting for payment", "b-postponed"], state_review: ["With the State", "b-provisional"], approved: ["Approved", "plain"], declined: ["Not accepted", "b-withdrawn"], withdrawn: ["Withdrawn", "b-withdrawn"], expired: ["Not paid in time", "b-withdrawn"] };
@@ -45,13 +45,13 @@ function renewals(o, r) {
 export async function applications(o) {
   const club = o.type === "club", [rows, renew] = await Promise.all([rpc("application_list", { p_org_id: o.id }), club ? rpc("renewal_list", { p_club_id: o.id }) : null]), list = (...s) => rows.filter((a) => s.includes(a.status)), pays = club && has(o.id, "club_admin", "membership_secretary", "treasurer");
   const pay = (a) => { const box = modal(`Payment from ${a.name}`, h("div", null, h("p", null, `Check that ${money(a.total)} with the reference ${a.ref} is in the club's account. Marking it ${a.kind === "renewal" ? "renews the membership" : "sends the membership to the State"}.`), form([{ name: "p_paid_on", label: "Paid on", type: "date", required: true, maxValue: today() }], { p_paid_on: today() }, { label: "Mark as paid", submit: async (v) => { await rpc("mark_application_paid", { ...v, p_id: a.id }); box.close(); toast(a.kind === "renewal" ? "Payment marked" : "Paid. The State approves next"); refresh(); } }))); };
-  const show = (list, more, blank) => table([["Name", (a) => h("span", null, h("strong", null, a.name), h("small", null, h("br"), a.kind === "renewal" ? `${a.ref}, renewal` : a.ref))], !club && ["Club", (a) => a.club], ["Membership", (a) => `${a.tier}, ${a.season}`], ...more, ["", (a) => h("span", { class: "actions" }, pays && a.status === "awaiting_payment" && h("button", { type: "button", class: "btn primary", onclick: () => pay(a) }, "Mark as paid"), a.people && action("Open", () => open(a, club)))]].filter(Boolean), list, blank);
-  const status = ["Status", (a) => badge(...STATUS[a.status])], total = ["Total", (a) => money(a.total)];
+  const show = (list, more, blank) => table([["Name", (a) => h("span", null, h("strong", null, a.name), h("small", { class: "aft" }, sys(a.ref), a.kind === "renewal" && ", renewal"))], !club && ["Club", (a) => a.club], ["Membership", (a) => `${a.tier}, ${a.season}`], ...more, ["", (a) => h("span", { class: "actions" }, pays && a.status === "awaiting_payment" && h("button", { type: "button", class: "btn primary", onclick: () => pay(a) }, "Mark as paid"), a.people && action("Open", () => open(a, club)))]].filter(Boolean), list, blank);
+  const status = ["Status", (a) => badge(...STATUS[a.status])], total = ["Total", (a) => sys(money(a.total))];
   const closed = list("approved", "declined", "withdrawn", "expired");
-  return [h("h1", null, "Applications", h("small", null, o.name)), h("p", null, club ? "People who ask to join online. You approve, they pay by EFT, you mark the payment, and the State approves the membership." : "People who ask to join a club online. The club answers. You approve the membership in Members once it is paid."),
+  return [head("Applications"), h("p", null, club ? "People who ask to join online. You approve, they pay by EFT, you mark the payment, and the State approves the membership." : "People who ask to join a club online. The club answers. You approve the membership in Members once it is paid."),
     renew && renewals(o, renew),
-    panel(club ? "To answer" : "With the club", show(list("submitted"), [["Sent", (a) => when(a.submitted_at)], total, club && ["Approvals", (a) => (a.needed > 1 ? `${a.yes} of ${a.needed}` : "")]].filter(Boolean), "Nothing is waiting for the club.")),
-    panel("Waiting for payment", show(list("awaiting_payment"), [total, ["Due", (a) => date(a.due_on)]], "No payment is due.")),
+    panel(club ? "To answer" : "With the club", show(list("submitted"), [["Sent", (a) => sys(when(a.submitted_at))], total, club && ["Approvals", (a) => (a.needed > 1 ? sys(`${a.yes} of ${a.needed}`) : "")]].filter(Boolean), "Nothing is waiting for the club.")),
+    panel("Waiting for payment", show(list("awaiting_payment"), [total, ["Due", (a) => sys(date(a.due_on))]], "No payment is due.")),
     panel("With the applicant or the State", show(list("more_info", "state_review"), [status, ["Paid", (a) => (a.paid_on ? date(a.paid_on) : "No")]], "None.")),
-    closed.length > 0 ? h("details", { class: "panel" }, h("summary", null, `Finished in the last 12 months (${closed.length})`), show(closed, [status, ["Finished", (a) => when(a.closed_at)]])) : none("")].filter((x) => x && x.textContent !== "");
+    closed.length > 0 ? h("details", { class: "panel" }, h("summary", null, `Finished in the last 12 months (${closed.length})`), show(closed, [status, ["Finished", (a) => sys(when(a.closed_at))]])) : none("")].filter((x) => x && x.textContent !== "");
 }

@@ -1,5 +1,5 @@
 // Boats for a club, a State and a class association. The database decides who sees and changes what: see 0900_boats.sql.
-import { db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers, runsClass } from "../lib.js";
+import { small, db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, when, today, refresh, has, state, keepsMembers, runsClass, head, sys, right, icon, sail } from "../lib.js";
 import { downloadButton, uploadList, recentUploads } from "./lists.js";
 
 export const REG = { registered: ["Registered", "plain"], owner_not_approved: ["Owner not approved by the State", "b-provisional"], no_hull_number: ["No hull number", "b-provisional"], no_owner: ["No owner", "b-provisional"], sent_back: ["Sent back by the class", "b-postponed"], retired: ["Retired", "b-withdrawn"] };
@@ -10,7 +10,7 @@ const act = (label, work, done, opt) => action(label, async () => { await work()
 
 /** New owners that wait for this club, State or class to answer. */
 const claimPanel = (rows) => rows.length > 0 && panel("New owners to agree", h("p", null, "Another club says the boat has a new owner. Agree only once the current owner has confirmed it."),
-  table([["Boat", (c) => [c.class, c.sail_no, c.hrn && `hull ${c.hrn}`].filter(Boolean).join(", ")], ["Owner now", (c) => c.owner], ["New owner", (c) => `${c.new_owner}, ${c.new_club}`], ["Asked", (c) => when(c.asked_at)],
+  table([["Boat", (c) => [c.class, c.sail_no, c.hrn && `hull ${c.hrn}`].filter(Boolean).join(", ")], ["Owner now", (c) => c.owner], ["New owner", (c) => `${c.new_owner}, ${c.new_club}`], ["Asked", (c) => sys(when(c.asked_at))],
     ["", (c) => h("span", { class: "actions" }, act("Agree", () => rpc("decide_owner", { p_claim_id: c.claim_id, p_agree: true }), "The boat has its new owner", { kind: "primary", confirm: `Move this boat from ${c.owner} to ${c.new_owner}?` }),
       act("Refuse", () => rpc("decide_owner", { p_claim_id: c.claim_id, p_agree: false }), "Refused"))]], rows));
 const retire = (b, box) => act(b.registration === "retired" ? "Bring back" : "Retire", async () => { await rpc("retire_boat", { p_boat_id: b.boat_id, p_retired: b.registration !== "retired" }); box.close(); }, "Saved",
@@ -50,19 +50,18 @@ export async function boats(o) {
   const find = h("input", { type: "search", placeholder: "Sail number, hull number or owner", "aria-label": "Find a boat" }), body = h("div");
   const only = h("select", { "aria-label": "Show" }, h("option", { value: "" }, "All boats"), Object.entries(REG).map(([k, [t]]) => h("option", { value: k }, t)));
   const draw = () => { const q = find.value.trim().toLowerCase();
-    body.replaceChildren(table([["Sail number", (b) => h("strong", null, b.sail_no ?? "None")], ["Class", (b) => b.class], ["Hull number", (b) => h("span", null, b.hrn ?? "", b.checked && h("small", null, h("br"), "Checked"))], ["Boat", (b) => [b.name, b.model, b.colour].filter(Boolean).join(", ")],
-      ...(o.type === "club" ? [] : [["Clubs", (b) => b.clubs]]), ["Owner", (b) => b.owner ?? OWNER[b.owner_status] ?? "In another State"], ["Status", (b) => h("span", null, badge(...(b.ended ? ["Off the list", "b-withdrawn"] : REG[b.registration])), !b.ended && !b.active && h("small", null, h("br"), "Not active"), b.note && h("small", null, h("br"), b.note))],
+    body.replaceChildren(table([["Sail number", (b) => h("strong", null, b.sail_no ?? "None")], ["Class", (b) => (b.class ? h("span", { class: "iw" }, sail(b.class), b.class) : "")], ["Hull number", (b) => h("span", null, b.hrn ?? "", b.checked && h("small", { class: "aft" }, "Checked"))], ["Boat", (b) => [b.name, b.model, b.colour].filter(Boolean).join(", ")],
+      ...(o.type === "club" ? [] : [["Clubs", (b) => b.clubs]]), ["Owner", (b) => b.owner ?? OWNER[b.owner_status] ?? "In another State"], ["Status", (b) => h("span", null, badge(...(b.ended ? ["Off the list", "b-withdrawn"] : REG[b.registration])), !b.ended && !b.active && h("small", { class: "aft" }, "Not active"), b.note && h("small", { class: "aft" }, b.note))],
       ["", (b) => (o.type === "club" ? mayChange && h("button", { type: "button", class: "btn", onclick: () => edit(b) }, "Change") : o.type === "class" && mayAct && h("button", { type: "button", class: "btn", onclick: () => check(b) }, "Check"))]],
       list.filter((b) => (!only.value || b.registration === only.value) && [b.sail_no, b.hrn, b.owner, b.name].some((x) => (x ?? "").toLowerCase().includes(q))), list.length ? "No boats match." : "No boats yet.")); };
   find.addEventListener("input", draw); only.addEventListener("change", draw); draw();
   const n = (r) => list.filter((b) => b.registration === r && !b.ended).length;
-  return [h("h1", null, "Boats", h("small", null, o.name)),
+  return [head("Boats", h("span", { class: "find" }, icon("search"), find), only, h("p", { class: "dim" }, sys(n("registered")), " registered, ", sys(list.filter((b) => !b.ended && !["registered", "retired"].includes(b.registration)).length), " with something missing."),
+      right(small(o.type === "club" && mayChange && action("Upload a list", () => uploadList(o, "boats"))), small(o.type !== "class" && list.length > 0 && downloadButton(o, "boats")), o.type === "club" && mayChange && h("button", { type: "button", class: "btn primary", onclick: () => edit() }, "Add a boat"))),
     !open && h("p", { class: "notice" }, "Member and boat records are not open in this State yet. Nothing can be added until they are."),
     feed && h("p", { class: "notice" }, "Your club's own system sends its boats. Change them there."),
     o.type === "state" && h("p", null, "A boat is registered here once it has a hull number and its owner is an approved member. You do not approve boats one by one."),
     claimPanel(claims),
-    h("p", { class: "actions" }, find, only, o.type === "club" && mayChange && h("button", { type: "button", class: "btn primary", onclick: () => edit() }, "Add a boat"),
-      o.type === "club" && mayChange && action("Upload a list", () => uploadList(o, "boats")), o.type !== "class" && list.length > 0 && downloadButton(o, "boats")),
-    h("p", null, `${n("registered")} registered, ${list.filter((b) => !b.ended && !["registered", "retired"].includes(b.registration)).length} with something missing.`), body,
+    body,
     o.type === "club" && mayChange && await recentUploads(o, "boats")];
 }

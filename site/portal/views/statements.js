@@ -1,5 +1,5 @@
 // Statements of State fees: the State sends one to a club, the club pays by EFT, and the State marks it. The rules are in 20270112000100_reports.sql.
-import { h, rpc, form, panel, table, action, modal, toast, badge, date, words, refresh, none, today } from "../lib.js";
+import { h, rpc, form, panel, table, action, modal, toast, badge, date, words, refresh, none, today, sys } from "../lib.js";
 import { money } from "./join.js";
 import { printed } from "./nor.js";
 import { toCsv, saveFile } from "./lists.js";
@@ -19,7 +19,7 @@ async function show(s, mayMark) {
     mayMark && s.status === "paid" && action("Mark as not paid", async () => { await rpc("mark_statement", { p_id: s.id, p_paid_on: null }); box.close(); refresh(); })),
     mayMark && s.status === "issued" && form([{ name: "p_paid_on", label: "The day the money arrived", type: "date", required: true, maxValue: today() }], { p_paid_on: today() }, { label: "Mark as paid", submit: async (v) => { await rpc("mark_statement", { p_id: s.id, ...v }); box.close(); toast("Marked as paid"); refresh(); } })));
 }
-const list = (rows, mayMark, club) => table([["Statement", (s) => h("button", { type: "button", class: "linkish", onclick: (e) => show(s, mayMark).catch((x) => toast(x.message)) }, s.ref)], ...(club ? [] : [["Club", (s) => s.club]]), ["Amount", (s) => money(s.amount)], ["Pay by", (s) => date(s.due_on)], ["Status", status]], rows, "No statements yet.");
+const list = (rows, mayMark, club) => table([["Statement", (s) => h("button", { type: "button", class: "linkish", onclick: (e) => show(s, mayMark).catch((x) => toast(x.message)) }, sys(s.ref))], ...(club ? [] : [["Club", (s) => s.club]]), ["Amount", (s) => sys(money(s.amount))], ["Pay by", (s) => date(s.due_on)], ["Status", status]], rows, "No statements yet.");
 
 export async function clubStatements(o, season) {
   return panel("Statements from the State", list(await rpc("statement_list", { p_org_id: o.id, p_season_id: season.id }), false, true));
@@ -31,8 +31,8 @@ export async function statements(o, season, admin, settings) {
     { label: "Send the statement", submit: async (v) => { await rpc("issue_statement", { p_club_id: d.club_id, p_season_id: season.id, ...v }); box.close(); toast("Statement sent"); refresh(); } }))); };
   return [panel("Statements to clubs", h("p", null, "A statement covers the fees that are not on one yet. A fee that goes away later comes off the next one."),
       !ready && admin && h("p", { class: "notice" }, "Enter the State's bank account below first."),
-      due.length ? table([["Club", (d) => h("strong", null, d.club)], ["New members", (d) => String(d.people)], ["Not on a statement yet", (d) => money(d.amount)], ["", (d) => admin && ready && d.amount > 0 && h("button", { type: "button", class: "btn", onclick: () => send(d) }, "Write a statement")]], due) : none("Every fee is on a statement."),
-      h("h3", null, "Sent"), rows.length > 0 && h("p", null, `Still to come: ${money(open)}.`), list(rows, admin)),
+      due.length ? table([["Club", (d) => h("strong", null, d.club)], ["New members", (d) => sys(d.people)], ["Not on a statement yet", (d) => sys(money(d.amount))], ["", (d) => admin && ready && d.amount > 0 && h("button", { type: "button", class: "btn", onclick: () => send(d) }, "Write a statement")]], due) : none("Every fee is on a statement."),
+      h("h3", null, "Sent"), rows.length > 0 && h("p", null, "Still to come: ", sys(money(open)), "."), list(rows, admin)),
     admin && panel("Bank account for State fees", h("p", null, "Clubs see this on their statements. State admins get an email when it changes."), form([{ name: "eft_name", label: "Account name", required: true, max: 80 }, { name: "eft_bsb", label: "BSB", required: true, max: 7 }, { name: "eft_account", label: "Account number", required: true, max: 14 }], settings,
       { label: "Save bank account", done: "Saved", submit: async (v) => { await rpc("save_membership_settings", { p_org_id: o.id, p_settings: v }); refresh(); } }))];
 }
