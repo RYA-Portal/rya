@@ -28,9 +28,10 @@ export async function ticket(id) {
 
 const MAIL = { logged: "Written, not sent", pending: "Waiting to go", complained: "Marked as spam", suppressed: "Not sent, address is blocked" };
 export async function emails(o) {
-  let q = db.from("email_outbox").select("*").order("created_at", { ascending: false }).limit(200); if (o.type !== "national") q = q.eq("org_id", o.id);
+  let q = db.from("email_outbox").select("*").neq("code", "NOTICE").order("created_at", { ascending: false }).limit(200); if (o.type !== "national") q = q.eq("org_id", o.id);
   const [rows, mode] = await Promise.all([run(q), run(db.from("app_settings").select("value").eq("key", "email_mode"))]);
   return [h("h1", null, "Email log", h("small", null, o.name)), mode[0]?.value === "log" && h("p", { class: "notice" }, "Email is not switched on yet. The Portal writes each message here and sends nothing."),
+    o.type !== "national" && h("p", null, "Notices are listed under Notices."),
     table([["When", (e) => when(e.created_at)], ["To", (e) => e.recipient], ["Subject", (e) => h("button", { type: "button", class: "linkish", onclick: () => modal(e.subject, h("div", null, h("p", null, `To ${e.recipient}, ${when(e.created_at)}`), h("pre", { class: "mail" }, e.body))) }, e.subject)], ["Status", (e) => [badge(MAIL[e.status] ?? words(e.status), ["failed", "bounced", "complained"].includes(e.status) ? "b-withdrawn" : "plain"), e.last_error && h("p", null, e.last_error)]], ["", (e) => e.status === "failed" && action("Send again", async () => { await rpc("retry_email", { p_id: e.id }); toast("It goes out within a few minutes"); refresh(); })]], rows, "No emails yet.")];
 }
 export async function audit(o) {

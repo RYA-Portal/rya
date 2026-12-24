@@ -19,6 +19,8 @@ import { applications } from "./views/applications.js";
 import { wording } from "./views/wording.js";
 import { fees } from "./views/fees.js";
 import { loadLook, wear, logoAddress } from "./views/look.js";
+import { inbox } from "./views/inbox.js";
+import { notices, maySend } from "./views/notices.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -35,6 +37,7 @@ const SCREENS = {
   boats: ["Boats", boats, (o) => (o.type === "class" ? has(o.id, "class_registrar") || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
   clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
+  notices: ["Notices", notices, (o) => o.type !== "national" && maySend(o)],
   website: ["Website", website, (o) => o.type === "club" && canEdit(o)],
   details: ["Details", details, (o) => canEdit(o)],
   officials: ["Officials", officials, (o) => o.type !== "class" && canEdit(o)],
@@ -69,13 +72,20 @@ function tooOld() {
 function menu(current, screen, look) {
   const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
   const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join or renew", screen === "join")] : []), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
+  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join or renew", screen === "join")] : []), link("#/inbox", "Inbox", screen === "inbox"), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
+  unread();
   if (!mine.length) return side.replaceChildren();
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));
   pick.value = current?.id ?? "";
   const logo = current && logoAddress(look?.logo_url);
   side.replaceChildren(...(logo ? [h("img", { class: "clublogo", src: logo, alt: "" })] : []), h("label", { class: "pick" }, h("span", null, "Working in"), pick), ...(current ? [h("ul", null, Object.entries(SCREENS).filter(([, s]) => s[2](current)).map(([k, s]) => h("li", null, link(`#/org/${current.id}/${k}`, s[0], k === screen))))] : []));
+}
+
+/** The number of new messages, beside Inbox in the menu. The menu does not wait for it. */
+async function unread() {
+  const a = nav.querySelector('a[href="#/inbox"]');
+  try { const n = await rpc("my_unread"); a?.replaceChildren(...(n ? ["Inbox ", h("span", { class: "count" }, n > 99 ? "99+" : String(n), h("span", { class: "sr" }, " new"))] : ["Inbox"])); } catch { /* the next screen asks again */ }
 }
 
 async function route() {
@@ -100,6 +110,7 @@ async function route() {
     if (bits[0] === "account") return show(await account());
     if (bits[0] === "record") return show(await record());
     if (bits[0] === "join") return show(await join(bits[1], bits[2]));
+    if (bits[0] === "inbox") return show(await inbox(bits[1]));
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
     if (o && screen === "results" && bits[3]) return show(await results(o, bits[3]));
@@ -124,6 +135,7 @@ async function start(force) {
 if (!db) main.replaceChildren(h("h1", null, "The Portal is not connected yet"), h("p", null, "This is the preview site. Sign in opens once the database is online."), h("p", null, h("a", { href: "../" }, "Go to the public site")));
 else {
   addEventListener("hashchange", route);
+  addEventListener("rya:inbox", unread);
   addEventListener("rya:reload", () => start(true));
   let last;
   // Work starts after the callback returns, because supabase-js holds a lock while it runs.

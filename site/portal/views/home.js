@@ -42,6 +42,7 @@ export async function home() {
     add(asks[1].filter((r) => r.club_id === o.id).length, `person asking to see their record in ${o.name}`, `people asking to see their records in ${o.name}`, `#/org/${o.id}/members`);
   }
   for (const j of joins) { add(j.to_answer, `application to join ${org(j.org_id)?.name}`, `applications to join ${org(j.org_id)?.name}`, `#/org/${j.org_id}/applications`); add(j.to_pay, `payment to check at ${org(j.org_id)?.name}`, `payments to check at ${org(j.org_id)?.name}`, `#/org/${j.org_id}/applications`); }
+  for (const { org_id } of await rpc("notices_to_decide")) todo.push(h("li", null, h("a", { href: `#/org/${org_id}/notices` }, `A notice of ${org(org_id)?.name} waits for you to agree`)));
   for (const { o, n } of claims) add(n, `boat with a new owner to agree in ${o.name}`, `boats with new owners to agree in ${o.name}`, `#/org/${o.id}/boats`);
   add(tickets.filter((t) => mine.some((o) => o.id === t.assigned_org_id && canEdit(o))).length, "open support ticket for you", "open support tickets for you", "#/support");
   for (const { o, n } of admins) if (n < 2) todo.push(h("li", null, h("a", { href: `#/org/${o.id}/access` }, `${o.name} has ${n === 0 ? "no admin" : "one admin"}. Add another, so the club is never locked out.`)));

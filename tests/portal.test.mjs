@@ -345,6 +345,25 @@ test("a club writes its own email wording over the State's", async () => {
   } finally { sql(`delete from public.email_wording where org_id = '${nsw}'`); }
 });
 
+test("a club sends a notice, and a member reads it in the inbox", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'noteone ${run}', 'noteone-${run}', '${nsw}', 'active');
+    update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const one = id(`noteone-${run}`); await makeUser(mail("nadm"), `noteone-${run}`, "club_admin"); await makeUser(mail("nmem"));
+  try {
+    const c = await open(mail("nadm")), send = c.locator("form").first(); await go(c, `/org/${one}/notices`); await c.getByText("Nobody would get this.").waitFor();
+    sql(`with p as (insert into public.people (given_name, family_name, email) values ('Nota', '${run}', '${mail("nmem")}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${one}' from p returning id)
+      insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select m.id, '${nsw}', '${one}', s.id, 'active' from m, public.seasons s where s.org_id = '${nsw}' and current_date between s.start_date and s.end_date`);
+    await send.getByLabel("Social").check(); await send.getByLabel("Social").uncheck(); await c.reload(); await c.getByText("Goes to 1 person.").waitFor();
+    await send.locator("[name=subject]").fill("Working bee"); await send.locator("[name=body]").fill("Come on <b>Sunday</b>.\n\nSee https://example.org/map."); await press(c, "Send the notice");
+    await press(c.locator("dialog").last(), "Send it"); await toast(c, "On its way to 1 person"); await c.getByText("1 of 1 sent").waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/notices.png`, fullPage: true });
+    const m = await open(mail("nmem")); await m.locator("#usernav .count", { hasText: "1" }).waitFor(); await go(m, "/inbox"); await m.getByText("Working bee").click();
+    await m.getByText("Come on <b>Sunday</b>.").waitFor(); assert.equal(await m.locator(".message a[href^=http]").getAttribute("href"), "https://example.org/map"); await m.locator("#usernav .count").waitFor({ state: "detached" });
+    if (process.env.SHOTS) await m.screenshot({ path: `${process.env.SHOTS}/inbox.png` });
+    await m.setViewportSize({ width: 390, height: 844 }); assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the inbox fits a phone"); await c.setViewportSize({ width: 390, height: 844 }); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "notices fit a phone");
+    await press(m, "Archive"); await m.getByText("No messages.").waitFor(); await go(m, "/inbox/archived"); await m.getByText("Working bee").waitFor();
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
+});
 test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {
   const name = `Champs ${run}`, email = mail("nor-club"), ev = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) select '${nsw}', '${nsw}', '${name}', '2027-08-07', '2027-08-08', 'state', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
   await makeUser(email, "smmc", "race_officer"); await makeUser(mail("nor-state"), "nsw", "regatta_officer"); await makeUser(mail("nor-arya"), "arya", "arya_events");
