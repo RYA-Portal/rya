@@ -65,6 +65,7 @@ test("a club admin runs the club", async () => {
   await press(p, "Save draft"); await toast(p, "Draft saved");
   assert.notEqual(sql(`select published ->> 'headline' from public.club_site where club_id = '${club}'`), `Season ${run}`);
   await press(p, "Publish changes"); await p.getByText("Published", { exact: false }).first().waitFor(); await toast(p, "Published");
+  assert.match(await p.getByRole("link", { name: "See the live site" }).getAttribute("href"), /\/nsw\/c\/smmc\/$/, "a club admin gets the State's part of the address");
   assert.equal(sql(`select published ->> 'headline' || (published #>> '{tiers,-1,fees,0,amount}') from public.club_site where club_id = '${club}'`), `Season ${run}85.5`);
 
   const page = p.frameLocator(".frame iframe"), body = p.locator("body");
