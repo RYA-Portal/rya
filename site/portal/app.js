@@ -21,6 +21,7 @@ import { fees } from "./views/fees.js";
 import { loadLook, wear, logoAddress } from "./views/look.js";
 import { inbox } from "./views/inbox.js";
 import { notices, maySend } from "./views/notices.js";
+import { reports, seesReports } from "./views/reports.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
@@ -38,6 +39,7 @@ const SCREENS = {
   clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   notices: ["Notices", notices, (o) => o.type !== "national" && maySend(o)],
+  reports: ["Reports", reports, seesReports],
   website: ["Website", website, (o) => o.type === "club" && canEdit(o)],
   details: ["Details", details, (o) => canEdit(o)],
   officials: ["Officials", officials, (o) => o.type !== "class" && canEdit(o)],

@@ -297,7 +297,7 @@ test("someone joins a club online: fees, application, approval, payment and the 
     await go(s, `/org/${nsw}/members`); for (const n of ["Ann Join", "Fi Fam", "Lil Fam"]) await s.locator("tr", { hasText: `${n}${run}` }).first().getByRole("checkbox").check(); await press(s, "Approve chosen"); await toast(s, "3 approved");
     await a.reload(); await a.getByText("You are a member").waitFor(); await a.getByRole("link", { name: "Open My sailing record" }).click(); await a.getByRole("heading", { name: `Ann Join${run}` }).waitFor();
     await f.goto(`${PORTAL}#/record`); await f.getByRole("heading", { name: `Lil Fam${run}` }).waitFor();
-    await go(s, `/org/${nsw}/fees`); await s.locator("tr", { hasText: `joinone ${run}` }).getByText("$160").waitFor(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-fees.png`, fullPage: true });
+    await go(s, `/org/${nsw}/fees`); await s.locator("tr", { hasText: `joinone ${run}` }).getByText("$160").first().waitFor(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-fees.png`, fullPage: true });
     assert.equal(sql(`select count(*) from public.join_public where club_id = '${one}'`), "2"); await go(c, `/org/${one}/fees`); if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/club-fees.png`, fullPage: true });
     for (const [p, path] of [[a, "/join"], [f, `/join/${one}`], [c, `/org/${one}/fees`], [c, `/org/${one}/applications`], [s, `/org/${nsw}/fees`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
     if (process.env.SHOTS) await f.screenshot({ path: `${process.env.SHOTS}/join-phone.png`, fullPage: true });
@@ -362,6 +362,27 @@ test("a club sends a notice, and a member reads it in the inbox", async () => {
     if (process.env.SHOTS) await m.screenshot({ path: `${process.env.SHOTS}/inbox.png` });
     await m.setViewportSize({ width: 390, height: 844 }); assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the inbox fits a phone"); await c.setViewportSize({ width: 390, height: 844 }); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "notices fit a phone");
     await press(m, "Archive"); await m.getByText("No messages.").waitFor(); await go(m, "/inbox/archived"); await m.getByText("Working bee").waitFor();
+  } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
+});
+test("the State sends a club a statement, and each level reads its report", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'repone ${run}', 'repone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'; delete from public.membership_settings where org_id = '${nsw}'`);
+  const one = id(`repone-${run}`), season = sql(`select id from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`);
+  sql(`with p as (insert into public.people (given_name, family_name) values ('Repa', '${run}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${one}' from p returning id), n as (insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select id, '${nsw}', '${one}', '${season}', 'active' from m returning id)
+    insert into public.fees (line, kind, state_id, club_id, season_id, membership_id, amount) select l, k, '${nsw}', '${one}', '${season}', n.id, a from n, (values ('club_state', 'state', 45), ('state_arya', 'arya', 20)) v(l, k, a)`);
+  await makeUser(mail("rst"), "nsw", "state_admin"); await makeUser(mail("rtr"), `repone-${run}`, "treasurer"); await makeUser(mail("rar"), "arya", "arya_admin");
+  const phone = async (p, what) => { await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what} fits a phone`); await p.setViewportSize({ width: 1280, height: 900 }); };
+  try {
+    const s = await open(mail("rst")); await twoStep(s); await go(s, `/org/${nsw}/fees`); const bank = s.locator("section", { hasText: "Bank account for State fees" }), box = s.locator("dialog").last();
+    await bank.locator("[name=eft_name]").fill("Test State"); await bank.locator("[name=eft_bsb]").fill("123-456"); await bank.locator("[name=eft_account]").fill("12345678"); await press(bank, "Save bank account"); await toast(s, "Saved");
+    await press(s.locator("tr", { hasText: `repone ${run}` }).filter({ hasText: "Write a statement" }), "Write a statement"); await press(box, "Send the statement"); await toast(s, "Statement sent"); await phone(s, "fees");
+    const t = await open(mail("rtr")); await go(t, `/org/${one}/fees`); await t.locator("tr", { hasText: "$45" }).getByRole("button").click(); await t.locator("dialog").getByRole("cell", { name: `Repa ${run}` }).waitFor(); await t.locator("dialog").getByText("12345678").waitFor();
+    if (process.env.SHOTS) await t.screenshot({ path: `${process.env.SHOTS}/statement.png` });
+    assert.equal(await t.getByRole("button", { name: "Mark as paid" }).count(), 0, "a club does not mark it");
+    await s.locator("tr", { hasText: `repone ${run}` }).getByRole("button", { name: /^NSW-S/ }).click(); await press(box, "Mark as paid"); await toast(s, "Marked as paid"); await s.locator("tr", { hasText: `repone ${run}` }).getByText(/^Paid/).waitFor();
+    await go(t, `/org/${one}/reports`); await t.getByText("Details to complete").waitFor(); await phone(t, "a club's report");
+    const [file] = await Promise.all([t.waitForEvent("download"), press(t, "Download as CSV")]); assert.match(file.suggestedFilename(), /^events-repone/);
+    await go(s, `/org/${nsw}/reports`); await s.locator("tr", { hasText: `repone ${run}` }).waitFor(); await phone(s, "a State's report"); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/report.png` });
+    const a = await open(mail("rar")); await twoStep(a); await go(a, `/org/${id("arya")}/reports`); await a.locator("tr", { hasText: "Western Australia" }).waitFor(); await phone(a, "ARYA's report");
   } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
 });
 test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {

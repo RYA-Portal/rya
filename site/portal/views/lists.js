@@ -30,7 +30,7 @@ const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(), count =
 // A cell that starts like a formula gets a quote in front, so that a spreadsheet does not run it. Reading takes the quote off again.
 const cell = (v) => { const t = v == null ? "" : v === true ? "Yes" : v === false ? "No" : String(v), safe = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe; };
 export const toCsv = (columns, rows) => "\uFEFF" + [columns.map((c) => c[1]), ...rows.map((r) => columns.map(([k, , , , show]) => (show ? show(r[k]) : r[k])))].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-function saveFile(name, text) {
+export function saveFile(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = h("a", { href: url, download: name });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

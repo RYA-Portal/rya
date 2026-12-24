@@ -141,6 +141,7 @@ language sql stable security definer set search_path = '' as $$
   select coalesce(case
     when p_code = 'NOTICE' then '/inbox'
     when p_code = 'NOTICE_WAITING' then '/org/' || p_org || '/notices'
+    when p_code = 'STATEMENT' then '/org/' || p_org || '/fees'
     when p_type = 'ticket' then '/support/' || p_entity
     when p_code in ('NEW_CLUB_SUBMITTED','NOR_SUBMITTED','RESULTS_SUBMITTED','RESULTS_WAITING') then '/org/' || p_org || '/approvals'
     when p_code = 'NOR_TO_ARYA' then '/org/' || p_org || '/nor/' || p_entity

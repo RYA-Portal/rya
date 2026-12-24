@@ -45,3 +45,4 @@ dialog { color: var(--foam); background: var(--deep); border: 1.5px solid var(--
 label.btn { cursor: pointer; position: relative; } label.btn:focus-within { outline: 3px solid var(--glow); outline-offset: 2px; }
 .count { display: inline-block; min-width: 1.4em; padding: 0 .4em; border-radius: 1em; background: var(--glow); color: var(--panel); font-size: .8em; font-weight: 700; text-align: center; }
 .message { border-top: 1px solid var(--line); padding: .8rem 0; } .message:first-child { border-top: 0; } .message summary { cursor: pointer; } .message summary small { display: block; color: var(--dim); } .message.unread summary { border-left: 3px solid var(--glow); padding-left: .7rem; } .message .prose { margin: .8rem 0; overflow-wrap: anywhere; }
+.portal .facts div { grid-template-columns: minmax(10rem, 20rem) 1fr; } .statement .pay div { border-color: #ccc; } .statement :is(dt, th, td) { color: inherit; } .statement h1 { color: inherit; font-size: 1.6rem; }
