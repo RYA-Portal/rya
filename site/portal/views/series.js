@@ -1,7 +1,6 @@
 // Series, race formats, and how handicap start times carry on. The database works out every score: see 20270102000100_scoring.sql.
 import { db, h, run, rpc, all as every, form, panel, table, action, modal, toast, badge, date, dates, go, refresh, base, today, classOptions, AppError, problem, head, subhead, right, small, openable, sys } from "../lib.js";
-import { fromMsr } from "../../assets/results-file.js";
-import { runsResults, resultsBadge, msrId, askMsr } from "./results.js";
+import { runsResults, resultsBadge, msrId, readAway, notRead, countDays } from "./results.js";
 
 const RECALC = [["per_race", "After every race"], ["per_event", "Once, after each race day"], ["medal_round", "Only by a Handicap Medal round"]], CARRY = [["series", "Each series starts again at 0"], ["season", "From the boat's last handicap race this season"], ["last_race", "From the boat's last handicap race ever"]];
 const DROPS = { max: 40, hint: "4,8,16 drops one from the 4th, two from the 8th and three from the 16th. End with +8 to drop one more for every 8 after that. Empty: none are dropped." };
@@ -87,13 +86,12 @@ export async function series(o, id) {
     h("details", null, h("summary", null, `Race days (${t.days.length})`), table([["Date", (d) => date(d.date)], ["Event", (d) => h("a", { href: `#/org/${o.id}/results/${d.id}` }, d.name)], ["Results", (d) => (away.has(d.id) ? "On mySailingResults" : d.status ? resultsBadge(d.status) : "None yet")]], t.days))];
   };
   // Results that stay on mySailingResults are read from there each time, and the database adds them up with the others. It keeps no copy.
-  const there = saved.days.filter((d) => !d.status && msrId(d.url)), n = (k) => `${k} race ${k === 1 ? "day" : "days"}`; if (!there.length) return show(saved, new Set());
-  const box = h("div", { class: "stack" }, show(saved, new Set(), h("p", { role: "status" }, `Reading ${n(there.length)} from mySailingResults.`)));
+  const there = saved.days.filter((d) => !d.status && msrId(d.url)); if (!there.length) return show(saved, new Set());
+  const box = h("div", { class: "stack" }, show(saved, new Set(), h("p", { role: "status" }, `Reading ${countDays(there.length)} from mySailingResults.`)));
   (async () => {
-    const answers = await Promise.all(there.map((d) => askMsr(msrId(d.url)).then((x) => ({ event: d.id, ...fromMsr(x) })).catch(() => ({ event: d.id, lost: true })))), days = answers.filter((x) => x.entries).map(({ check, ...x }) => x);
     try {
-      const t = days.length ? await rpc("series_preview", { p_id: s.id, p_days: days }) : { ...saved, failed: [] }, out = [...answers.filter((x) => x.lost).map((x) => x.event), ...t.failed.map((x) => x.event)], bad = there.filter((d) => out.includes(d.id));
-      box.replaceChildren(...show(t, new Set(days.map((d) => d.event).filter((x) => !out.includes(x))), bad.length > 0 && h("p", { class: "notice" }, `${n(bad.length)} could not be read from mySailingResults and ${bad.length === 1 ? "is" : "are"} not counted: ${bad.map((d) => date(d.date)).join(", ")}. Try again in a few minutes.`)).flat(9).filter(Boolean));
+      const { days, lost } = await readAway(there), t = days.length ? await rpc("series_preview", { p_id: s.id, p_days: days }) : { ...saved, failed: [] }, out = [...lost, ...t.failed.map((x) => x.event)];
+      box.replaceChildren(...show(t, new Set(days.map((d) => d.event).filter((x) => !out.includes(x))), notRead(there, out)).flat(9).filter(Boolean));
     } catch (e) { box.replaceChildren(...show(saved, new Set(), problem(e)).flat(9).filter(Boolean)); }
   })();
   return box;

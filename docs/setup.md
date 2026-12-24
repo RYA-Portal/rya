@@ -275,8 +275,8 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 - On the day they can record races at the lake with **Race day**, on a phone, with or without a signal. **Practice** on that page saves nothing.
 - The State sees what is waiting in **Approvals**. Results are never approved without someone looking.
 - **Results** has the races, series and rankings in lists on the left, and shows the one you choose on the right. Series, formats and handicap start times are set up behind the settings icon of **Series**. Four standard formats come with the Portal.
-- When a club's results stay on mySailingResults, the Portal reads them from there each time someone opens a race or a series, and keeps no copy. The standings of a series count them with the results in the Portal.
-- A series for members only counts everyone until the club has members in the Portal for that season.
+- When a club's results stay on mySailingResults, the Portal reads them from there each time someone opens a race, a series or a club's class ranking, and keeps no copy. Standings and club rankings count them with the results in the Portal. The public pages do not show them.
+- A series for members only, and a club's rankings of those race days, count everyone until the club has members in the Portal for that season.
 - The public pages change with the next hourly site build.
 - A club that keeps results in its own system has them sent or read. A State admin opens the club's **Data and keys** and switches **Results of club events** to Feed, or to **Read from mySailingResults** when its events are read from there too. With Feed, the club creates a key with **Results** ticked and sends to `POST /results`.
 - From mySailingResults, results are provisional for three days after the event and then final. Recent events are read every hour and older ones once a week, for a year.

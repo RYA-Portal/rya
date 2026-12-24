@@ -1,6 +1,6 @@
 // The Results page: race results, series and rankings in lists on the left, and the one that is open on the right. For an event: enter its results or read them from a file, show them as provisional, finish them, and check them for a State or ARYA. Series and formats are in series.js.
-import { db, h, run, rpc, form, panel, table, action, modal, toast, when, dates, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError, head, subhead, right, none, openable, sys } from "../lib.js";
-import { fromJurySheet, fromMsrTable, readResults, code } from "../../assets/results-file.js";
+import { db, h, run, rpc, form, panel, table, action, modal, toast, when, date, dates, badge, go, refresh, csv, state, isSystem, isNational, has, today, base, AppError, head, subhead, right, none, openable, sys } from "../lib.js";
+import { fromJurySheet, fromMsr, fromMsrTable, readResults, code } from "../../assets/results-file.js";
 import { KIND, cardBadge, cardForm, cardTable } from "./cards.js";
 import { seriesList, series, seriesSetup } from "./series.js";
 import { rankingList, ranking, rankingSettings } from "./rankings.js";
@@ -91,7 +91,24 @@ async function sheet(o, id, params) {
 
 /** The number of an event on mySailingResults, from the address of its results. */
 export const msrId = (url) => url?.match(/^https:\/\/mysailingresults\.com\/results\/(\d+)$/)?.[1];
-export const askMsr = async (id) => (await fetch(`https://mysailingresults.com/api/results/get_results.php?eventid=${id}`, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15e3) })).json();
+const asked = new Map();
+/** What mySailingResults has for an event. One answer serves every screen for five minutes. */
+const askMsr = (id) => {
+  const last = asked.get(id); if (last && Date.now() - last.at < 3e5) return last.answer;
+  const answer = fetch(`https://mysailingresults.com/api/results/get_results.php?eventid=${id}`, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15e3) }).then((r) => r.json());
+  asked.set(id, { at: Date.now(), answer }); answer.catch(() => asked.delete(id)); return answer;
+};
+/** The race days of a series or ranking that stay there. list: [{id, url}]. days: what the database scores. lost: those that did not answer. */
+export async function readAway(list) {
+  const all = await Promise.all(list.map((d) => askMsr(msrId(d.url)).then((x) => ({ event: d.id, ...fromMsr(x) })).catch(() => ({ event: d.id, lost: true }))));
+  return { days: all.filter((x) => x.entries).map(({ event, entries, races }) => ({ event, entries, races })), lost: all.filter((x) => x.lost).map((x) => x.event) };
+}
+/** Says which race days are missing from a table, if any. out: their ids. */
+export function notRead(list, out) {
+  const bad = list.filter((d) => out.includes(d.id));
+  return bad.length > 0 && h("p", { class: "notice" }, `${countDays(bad.length)} could not be read from mySailingResults and ${bad.length === 1 ? "is" : "are"} not counted: ${bad.map((d) => date(d.date)).join(", ")}. Try again in a few minutes.`);
+}
+export const countDays = (n) => `${n} race ${n === 1 ? "day" : "days"}`;
 
 /** Results that stay on mySailingResults, read from there when someone looks. The Portal keeps no copy. */
 function theirs(url, enter) {
