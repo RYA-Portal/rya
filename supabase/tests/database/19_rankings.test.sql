@@ -76,6 +76,18 @@ select is(pg_temp.now('club'), '1(1) Bob 3, 2(2) Ann 3, 3(3) Cat 6, 4(4) Dan 9',
 select is(pg_temp.as('clubU', format('select public.save_ranking_rules(pg_temp.t(''club''), ''club'', ''[{"best":20},{"class_id":"%s","best":0}]'')', pg_temp.t('IOM'))), '1', 'a class can have none');
 select is((select count(*)::int from rankings_public where level = 'club'), 0, 'then nothing shows'); select pg_temp.as('clubU', $$ select public.save_ranking_rules(pg_temp.t('club'), 'club', '[{"best":2}]') $$);
 
+-- ------------------------------------------------------------ the classes a club sails, and never General
+insert into t select 'GEN', id from classes where code = 'GEN';
+select is(pg_temp.as('clubU', format('select public.save_ranking_rules(pg_temp.t(''club''), ''club'', ''[{"best":2},{"class_id":"%s","best":5}]'')', pg_temp.t('GEN'))), '22023 General has no ranking', 'General has no number of its own');
+select is(array[app.ranking_best(pg_temp.t('club'), pg_temp.t('GEN')), app.ranking_best(pg_temp.t('nsw'), pg_temp.t('GEN')), app.ranking_best(pg_temp.t('club'), pg_temp.t('IOM'))], array[0, 0, 2], 'and the number for every class leaves it out, at a club and in a State');
+create function pg_temp.shown() returns text language sql as $f$ select pg_temp.as('clubU', $$ select string_agg((r ->> 'code') || ' ' || (r ->> 'people') || ' ' || jsonb_array_length(r -> 'lines'), ', ') from jsonb_array_elements(public.ranking_list(pg_temp.t('club')) -> 'rankings') r $$) $f$;
+select is(pg_temp.shown(), 'IOM 4 4', 'a club that has not chosen its classes sees those with someone in them');
+insert into org_classes (org_id, class_id) select pg_temp.t('club'), pg_temp.t(x) from unnest(array['IOM','DF65','GEN']) x;
+select is(pg_temp.shown(), 'IOM 4 4, DF65 0 0', 'then each class it sails, with the people in it, and not General');
+delete from org_classes where org_id = pg_temp.t('club') and class_id = pg_temp.t('IOM'); select app.rank_org(pg_temp.t('club'));
+select is(pg_temp.shown() || ', public ' || (select count(*) from rankings_public where level = 'club'), 'DF65 0 0, public 0', 'a class it stops sailing goes');
+delete from org_classes where org_id = pg_temp.t('club'); select app.rank_org(pg_temp.t('club'));
+
 -- ------------------------------------------------------------ who can change and see what
 select is((select string_agg(k || ' ' || left(pg_temp.as(k, $$ select public.save_ranking_rules(pg_temp.t('club'), 'club', '[{"best":2}]') $$), 5), ', ' order by k) from unnest(array['clubU','otherU','secU','stateU']) k), 'clubU 0, otherU 42501, secU 42501, stateU 0', 'the club''s race people, and its State');
 select is((select string_agg(k || ' ' || left(pg_temp.as(k, $$ select public.ranking_sheet(pg_temp.t('nsw'), pg_temp.t('IOM')) ->> 'best' $$), 5), ', ' order by k) from unnest(array['clubU','otherU','stateU']) k), 'clubU 42501, otherU 42501, stateU 1', 'a club does not see who the State left out');

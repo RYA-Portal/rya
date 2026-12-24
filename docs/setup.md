@@ -274,12 +274,13 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 - A club's race officers, results officers and admins enter results in **Results**, or read them from a CSV or a race day file. A club day is published when they finish it.
 - On the day they can record races at the lake with **Race day**, on a phone, with or without a signal. **Practice** on that page saves nothing.
 - The State sees what is waiting in **Approvals**. Results are never approved without someone looking.
-- Series, formats and handicap start times are on the same screen. Four standard formats come with the Portal.
+- **Results** has the races, series and rankings in lists on the left, and shows the one you choose on the right. Series, formats and handicap start times are set up behind the settings icon of **Series**. Four standard formats come with the Portal.
+- When a club's results stay on mySailingResults, the Portal reads them from there each time someone opens a race, and keeps no copy.
 - The public pages change with the next hourly site build.
 - A club that keeps results in its own system has them sent or read. A State admin opens the club's **Data and keys** and switches **Results of club events** to Feed, or to **Read from mySailingResults** when its events are read from there too. With Feed, the club creates a key with **Results** ticked and sends to `POST /results`.
 - From mySailingResults, results are provisional for three days after the event and then final. Recent events are read every hour and older ones once a week, for a year.
 - **Judges:** the host gives them the role Judge under **Access**. They give yellow cards and umpire penalties on **Race day** or under **Results**, and the scores follow. Check the steps in `card_rules` with a judge before the first event that uses Appendix P.
-- **Rankings** start by themselves for the State: the State championship and the best 4 other events. A club has one once it, or its State, says how many races count, in **Results > Class rankings**. They follow new results every hour, and memberships every night. For the first year to be right, enter or read in last season's State championship results.
+- **Rankings** start by themselves for the State: the State championship and the best 4 other events. A club has one for each class it sails, once it, or its State, says how many races count: **Results > Class rankings**, then the settings icon. General has no ranking. They follow new results every hour, and memberships every night. For the first year to be right, enter or read in last season's State championship results.
 - Every night the Portal looks for members among the helms it did not know, so results that came first get their people later.
 - Reminders about missing or waiting results follow the switch in **Portal > System > Event reminders**.
 

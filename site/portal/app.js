@@ -8,8 +8,6 @@ import { calendar, event, eventNew } from "./views/calendar.js";
 import { nor } from "./views/nor.js";
 import { seasonNor, writesSeason } from "./views/season-nor.js";
 import { results, seesResults } from "./views/results.js";
-import { series } from "./views/series.js";
-import { ranking } from "./views/rankings.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
@@ -113,7 +111,9 @@ async function unread() {
 
 async function route() {
   const me = ++turn, path = location.hash.replace(/^#/, "").split("?")[0] || "/", bits = path.split("/").filter(Boolean);
-  const show = (el, title) => { if (me !== turn) return; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${[title ?? main.querySelector("h1")?.textContent ?? "Portal", bits[0] === "org" && org(bits[1])?.name].filter(Boolean).join(", ")} | RYA Portal`; if (started) { main.focus({ preventScroll: true }); scrollTo(0, 0); } started = true; };
+  const show = (el, title) => { if (me !== turn) return; const at = main.querySelector(".board") && [scrollY, main.querySelector(".long")?.scrollTop ?? 0]; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${[title ?? (main.querySelector(".chosen h2") ?? main.querySelector("h1"))?.textContent ?? "Portal", bits[0] === "org" && org(bits[1])?.name].filter(Boolean).join(", ")} | RYA Portal`; if (!started) { started = true; return; }
+    // Opening another line of a list beside it leaves the list where it was.
+    const chosen = at !== null && matchMedia("(min-width: 1100px)").matches && main.querySelector(".board.picked > .chosen"); (chosen || main).focus({ preventScroll: true }); scrollTo(0, chosen ? at[0] : 0); const long = main.querySelector(".long"); if (at && long) long.scrollTop = at[1]; };
   opened(false);
   for (const d of document.querySelectorAll("dialog")) d.close();
   try {
@@ -137,9 +137,7 @@ async function route() {
     if (bits[0] === "inbox") return show(await inbox(bits[1]));
     if (bits[0] === "support") return show(bits[1] ? await ticket(bits[1]) : await support());
     if (o && screen === "event") return show(await (bits[3] === "new" ? eventNew(o) : event(o, bits[3])));
-    if (o && screen === "results" && bits[3]) return show(await results(o, bits[3]));
-    if (o && screen === "series" && bits[3]) return show(await series(o, bits[3]));
-    if (o && screen === "ranking" && bits[3]) return show(await ranking(o, bits[3]));
+    if (o && ["results", "series", "ranking"].includes(screen) && bits[3]) return show(await results(o, bits[3], screen, bits[4]));
     if (o && screen === "nor") return show(await nor(o, bits[3]));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o, bits[3]));
     show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your role does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);

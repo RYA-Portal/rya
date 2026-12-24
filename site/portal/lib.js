@@ -120,6 +120,8 @@ export const classSails = (ids) => h("span", { class: "iws" }, (ids ?? []).map((
 /** The top line of a screen: its name, then the choices, facts and buttons that belong to all of it. */
 export const head = (title, ...kids) => { const i = forTitle(title); return h("div", { class: "pagehead" }, h("h1", null, i && icon(i), title), kids); };
 /** The buttons at the right end of that line. The main one goes last. */
+/** The heading of what is open beside a list. The page keeps its own above both. */
+export const subhead = (title, ...kids) => { const i = forTitle(title); return h("div", { class: "pagehead" }, h("h2", null, i && icon(i), title), kids); };
 export const right = (...kids) => h("div", { class: "right" }, kids);
 
 // ------------------------------------------------------------ feedback
@@ -209,6 +211,15 @@ export function table(cols, rows, blank = "Nothing here yet.") {
   const cell = ([t, f, opt], r) => { const td = h("td", { "data-label": t || null, class: opt }, f(r)); if (td.textContent.length <= 24) td.classList.add("nb"); return td; };
   return h("table", { class: cols.length <= 4 ? "data few" : "data" }, h("thead", null, h("tr", null, cols.map(([t, , opt]) => h("th", { scope: "col", class: opt }, t || h("span", { class: "sr" }, "Actions"))))),
     h("tbody", null, rows.map((r) => h("tr", null, cols.map((c) => cell(c, r))))));
+}
+/** A list whose lines open something: a click anywhere on a line follows its first link, and the line that is open is marked. */
+export function openable(list) {
+  for (const tr of list.querySelectorAll("tbody tr")) {
+    const a = tr.querySelector("a"); if (!a) continue;
+    if (a.hash === location.hash.split("?")[0]) { tr.classList.add("on"); a.setAttribute("aria-current", "true"); }
+    tr.addEventListener("click", (e) => { if (!e.target.closest("a, button") && !String(getSelection())) a.click(); });
+  }
+  list.classList.add("openable"); return list;
 }
 export const go = (path) => { if (location.hash === "#" + path) dispatchEvent(new Event("hashchange")); else location.hash = path; };
 /** Buttons that narrow a list, each with how many it leaves: [[key, name, count, picture], ...]. */
