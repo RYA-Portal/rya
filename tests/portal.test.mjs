@@ -46,6 +46,7 @@ test("a club admin runs the club", async () => {
   await p.getByRole("cell", { name: `Test Person ${run}` }).waitFor();
 
   await go(p, `/org/${club}/event/new`);
+  assert.equal(await p.locator("#main .req").count(), 2); assert.match(await p.locator("#main").evaluate((e) => getComputedStyle(e, "::after").content), /\* Required/, "the page says what the star means");
   const name = `<img src=x onerror=alert(1)> ${run}`;
   await p.locator("[name=name]").fill(name); await p.locator("[name=start_date]").fill("2027-02-17"); await p.getByLabel("IOM").check();
   await p.locator(".clashes").getByText("International One Metre Class Australian Championship").waitFor();
