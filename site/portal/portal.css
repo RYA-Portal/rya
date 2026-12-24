@@ -117,3 +117,5 @@ dialog { color: var(--foam); background: var(--deep); border: 1px solid var(--di
 @media print { .top, #side { display: none; } }
 /* Race day is used with one hand, in bright sun, so everything on it is large. */
 .raceday { --ctl: 2.9rem; --row: 2.9rem; --text: 1.0625rem; --pad: .9rem; --gap: 1rem; line-height: 1.5; } .raceday .sail { fill: var(--signal); }
+/* The rankings of a club side by side, one for each class. */
+.ranks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--gap); margin-bottom: .6rem; } .ranks > section { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .7rem; min-width: 0; } .ranks h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 .4rem; } .ranks h3 small { margin-left: auto; font-weight: 400; } .ranks p, .ranks .empty { margin: 0; } .form > h4 { margin: 0; } .form > h4 small { font-weight: 400; }
