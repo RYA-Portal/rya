@@ -63,6 +63,16 @@ test("a club chooses its theme, its sections and their order, and its pages", as
   for (const [p, h] of Object.entries(out)) if (p.startsWith(path)) { assert.ok(!h.includes(`href="/rya${path}events/"`) && !h.includes(`href="/rya${path}join/"`), p); assert.match(h, /href="\/rya\/privacy\/"/); }
   assert.ok(!out["/index.html"].includes("clubsite"), "national pages keep their own look");
 });
+test("a club that ticks wind and weather shows its forecast, once there is one", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), c = data.clubs.find((x) => x.slug === "smmc"), site = data.sites.find((x) => x.club_id === c.id);
+  const home = () => pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out[`/${c.state_slug}/c/${c.slug}/index.html`];
+  const row = { day: "Sat 26 Dec", hours: "2 pm to 4 pm", until: "2026-12-26T05:00:00.000Z", place: "Norwest Lake", events: [{ id: "e1", name: "Pat <b>Cup</b>" }], wind: "8 to 12 kn", from: "SE", deg: 135, gust: 18, rain: 0, temp: 24, sky: "Cloudy" };
+  Object.assign(site.published, { mode: "full", home_sections: ["weather", "events"] }); assert.ok(!home().includes("Wind and weather"), "nothing shows without a forecast");
+  data.weather = { [c.id]: { updated: "2026-12-24T01:00:00.000Z", updated_text: "Thu 24 Dec, 12:00 pm", racing: true, days: [row, { ...row, events: [], wind: "Calm", from: null, deg: null, gust: null, rain: null, temp: null, sky: null }] } };
+  const out = home(); assert.match(out, /8 to 12 kn<\/strong> <span>From the SE, gusts to 18 kn/); assert.match(out, /rotate\(315deg\)/); assert.match(out, /Cloudy, 0% chance of rain, 24°C/); assert.match(out, /href="\/rya\/events\/e1\/">Pat &lt;b&gt;Cup/); assert.match(out, /href="https:\/\/open-meteo\.com\/"/);
+  assert.ok(!/undefined|null|NaN/.test(out.match(/<section class="weather"[\s\S]*?<\/section>/)[0]));
+  site.published.home_sections = ["events"]; assert.ok(!home().includes("Wind and weather"), "a club that did not tick it has none");
+});
 test("a published Notice of Race has its own page, in the standard form", async () => {
   const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), e = data.events.find((x) => x.tier !== "club"), path = `/events/${e.id}/nor/index.html`;
   const make = (more) => { data.nors = [{ event_id: e.id, version: 2, published_at: "2026-12-20T22:00:00Z", changed: "New <b>fee</b>", outdated: false, facts: { template: "1.4", name: e.name, host: "Lake Club", state: "State Association", start_date: e.start_date, end_date: e.end_date, venue: "Lake", class_names: ["Ten Rater"] }, details: { fee: "25", contact_name: "Pat <script>" }, ...more }]; return pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out; };

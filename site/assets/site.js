@@ -7,6 +7,8 @@ const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Australia/Sydn
 for (const el of $$(".ev[data-end], .boat[data-end]")) if (el.dataset.end < today) el.remove();
 for (const m of $$(".month")) if (!$(".ev", m)) m.remove();
 for (const ul of $$("[data-next]")) $$(".ev", ul).slice(+ul.dataset.next).forEach((li) => li.remove());
+// A forecast that is old, or for hours that have passed, is worse than none.
+for (const w of $$(".weather")) { $$("[data-until]", w).filter((li) => Date.parse(li.dataset.until) < Date.now()).forEach((li) => li.remove()); if (!$("[data-until]", w) || Date.now() - Date.parse(w.dataset.updated) > 12 * 36e5) w.remove(); }
 
 const caption = $("[data-caption]"), resting = caption?.textContent;
 for (const b of $$(".boat")) {

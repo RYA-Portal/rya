@@ -72,7 +72,12 @@ test("a club admin runs the club", async () => {
   const page = p.frameLocator(".frame iframe"), body = p.locator("body");
   await press(p, "Look and style guide"); await press(p, "Style guide"); await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByLabel("Roomy").check(); await p.getByLabel("Outline").check();
   await p.locator(".guide[data-theme=regatta][data-appearance=light][data-spacing=roomy][data-icons=outline]").waitFor(); assert.match(await p.locator(".guide .sys").first().evaluate((e) => getComputedStyle(e).fontFamily), /Special Elite/, "system values are typewritten");
-  await press(p, "Pages"); await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
+  await press(p, "Pages"); const asks = p.getByText("Wind and weather needs the latitude and longitude"); await asks.waitFor();
+  await go(p, `/org/${club}/details`); await press(p.locator("tr", { hasText: "Norwest Lake" }), "Change"); await dialog.locator("[name=lat]").fill("-33.73"); await dialog.locator("[name=lng]").fill("150.96"); await press(dialog, "Save"); await toast(p, "Saved");
+  await go(p, `/org/${club}/website`); await press(p, "Pages"); await p.getByRole("checkbox", { name: "Wind and weather" }).check(); assert.equal(await asks.count(), 0, "a venue with a place is enough");
+  await p.getByText("Show the weather on your own website").click(); await p.getByText(/embed\/weather\.js" data-club="smmc"/).waitFor(); sql(`update public.venues set lat = null, lng = null where org_id = '${club}'`);
+  await press(p, "Look and style guide"); await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByLabel("Roomy").check(); await p.getByLabel("Outline").check(); await press(p, "Pages");
+  await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
   await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); await page.locator("main h2:text-is('Where we sail')").and(page.locator("main h2").first()).waitFor();   // the preview shows what is on the screen
   assert.ok(await page.locator("[data-next] > li").count() <= 3);
   assert.equal(await body.getAttribute("data-theme"), "harbour", "the Portal waits until it is published");

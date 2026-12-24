@@ -170,6 +170,12 @@ ${!state && html`<label>State <select name="state"><option value="">All states</
   const people = (list) => list?.length && html`<section><h2>Officials</h2><dl class="people">${list.map((o) => html`<div><dt>${o.title}</dt><dd>${o.person_name}</dd></div>`)}</dl></section>`;
   const mapLink = (v) => `https://www.openstreetmap.org/${v.lat != null ? `?mlat=${v.lat}&mlon=${v.lng}#map=17/${v.lat}/${v.lng}` : `search?query=${encodeURIComponent([v.name, v.address].filter(Boolean).join(", "))}`}`;
   const venueList = (list) => list?.length && html`<section><h2>Where we sail</h2>${list.map((v) => html`<p><strong>${v.name}</strong><br>${v.address}<br><a href="${mapLink(v)}" rel="noopener">Find it on the map</a></p>`)}</section>`;
+  /** The arrow points the way the wind blows. */
+  const forecast = (f) => f && html`<section class="weather" data-updated="${f.updated}"><h2>Wind and weather</h2><ul>${f.days.map((d) => html`<li data-until="${d.until}"><p class="slot"><strong>${d.day}</strong> <span>${d.hours}</span></p>
+<p class="wind">${d.deg != null && html`<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${(d.deg + 180) % 360}deg)"><path d="M12 2 19 21l-7-4-7 4z"/></svg>`}<strong>${d.wind}</strong> <span>${d.from && `From the ${d.from}`}${d.from && d.gust != null && ", "}${d.gust != null && `${d.from ? "gusts" : "Gusts"} to ${d.gust} kn`}</span></p>
+<p class="sky">${[d.sky, d.rain != null && `${d.rain}% chance of rain`, d.temp != null && `${d.temp}°C`].filter(Boolean).join(", ")}</p>
+<p class="for">${d.events.map((e, i) => html`${i > 0 && ", "}<a href="${u(`/events/${e.id}/`)}">${e.name}</a>`)}${d.events.length > 0 && ", "}${d.place}</p></li>`)}</ul>
+<p><small>Forecast from <a href="https://open-meteo.com/" rel="noopener">Open-Meteo.com</a>, updated ${f.updated_text}.</small></p></section>`;
   const nextUp = (list, n = 3, ownPage) => html`<ul class="evs" data-next="${n}">${list.slice(0, n + 8).map((e) => row(e, { month: true, ownPage }))}</ul>`;
 
   const out = {};
@@ -241,10 +247,10 @@ ${web && html`<p><a class="btn primary" href="${web}" rel="noopener">Visit the c
     const section = {
       events: html`<section id="next"><h2>Next on the water</h2>${evs.length ? nextUp(evs, 3, true) : empty("No events are listed yet.")}${t.pages.includes("events") && html`<p><a href="${u(path + "events/")}">See the full calendar</a></p>`}</section>`,
       results, membership: html`<section><h2>Membership</h2>${site.membership_intro && html`<p>${site.membership_intro}</p>`}${tierList}${joinBtn && html`<p>${joinBtn}</p>`}${constitution}</section>`,
-      about: about && html`<section class="prose"><h2>About the club</h2>${raw(md(about, 3))}</section>`, classes: classes && html`<section><h2>Classes we sail</h2>${classes}</section>`, venue: venueList(venuesBy[c.id]), officials: people(officialsBy[c.id]),
+      weather: forecast(data.weather?.[c.id]), about: about && html`<section class="prose"><h2>About the club</h2>${raw(md(about, 3))}</section>`, classes: classes && html`<section><h2>Classes we sail</h2>${classes}</section>`, venue: venueList(venuesBy[c.id]), officials: people(officialsBy[c.id]),
     };
     // The club chooses the sections and their order. In layout c the short ones go in the narrow column.
-    const narrow = ["membership", "classes", "venue", "officials"], put = (keys) => keys.map((k) => section[k]).filter(Boolean);
+    const narrow = ["membership", "weather", "classes", "venue", "officials"], put = (keys) => keys.map((k) => section[k]).filter(Boolean);
     const main = put(t.home_sections.filter((k) => !narrow.includes(k))), side = put(t.home_sections.filter((k) => narrow.includes(k)));
     const split = t.home_layout === "c" && main.length > 0 && side.length > 0;
     const next = t.home_sections.includes("events") ? "#next" : t.pages.includes("events") && u(path + "events/");
