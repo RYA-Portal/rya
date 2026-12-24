@@ -403,6 +403,22 @@ test("ARYA adds a class association, which opens a State branch with its own eve
   } finally { sql(`update public.events set status = 'withdrawn' where name = 'Soling day ${run}'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'SOL'`); }
 });
 
+test("a State compares its calendar with mySailingResults, adds what is missing and says which are the same", async () => {
+  const cls = sql("select id from public.classes where code = 'IOM'"), n = 7e6 + Number(sql("select (random() * 900000)::int")), was = sql(`select mode from public.msr_calendars where org_id = '${nsw}'`);
+  sql(`update public.msr_calendars set mode = 'match', last_read_at = now() where org_id = '${nsw}'; insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, class_ids) values ('${nsw}', '${nsw}', 'Lake Cup ${run}', '2027-11-03', '2027-11-03', 'regional', 'sanctioned', array['${cls}'::uuid]);
+    insert into public.msr_found (msr_event_id, org_id, state_id, region, tier, title, class_id, start_date, end_date, club_name, venue) select ${n} + i, '${nsw}', '${nsw}', 'NSW', 'regional', x || ' ${run}', '${cls}', d::date, d::date, 'Some Club', 'Some Lake' from (values (1, 'New Cup', '2027-11-01'), (2, 'Cup at the Lake', '2027-11-04'), (3, 'Not Ours', '2027-11-05')) v(i, x, d)`);
+  await makeUser(mail("rego"), "nsw", "regatta_officer");
+  try {
+    const p = await open(mail("rego")), row = (t) => p.locator("tr", { hasText: `${t} ${run}` }).first(), box = p.locator("dialog").last(); await twoStep(p); await go(p, `/org/${nsw}/msr`);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/msr.png`, fullPage: true });
+    await press(row("New Cup"), "Add"); await toast(p, "Added to the calendar"); assert.equal(sql(`select tier || ' ' || status || ' ' || start_date from public.events where name = 'New Cup ${run}'`), "regional sanctioned 2027-11-01");
+    await press(row("Cup at the Lake"), "It is here already"); await box.locator("[name=event]").selectOption({ label: `Wed, 3 Nov 2027, Lake Cup ${run}` }); await press(box, "It is this one"); await toast(p, "Matched"); await p.locator("section.panel", { hasText: "Different there" }).getByText("Thu, 4 Nov 2027 there").waitFor();
+    await press(row("Not Ours"), "Leave out"); await toast(p, "Left out"); await p.getByText("Left out (").click(); await row("Not Ours").getByRole("button", { name: "Put back" }).waitFor();
+    await p.getByLabel("Do not read it").check(); await press(p, "Save"); await toast(p, "Saved"); await p.getByText("Not on this calendar").waitFor({ state: "detached" });
+    await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.msr_calendars set mode = '${was}' where org_id = '${nsw}'; delete from public.msr_found where msr_event_id between ${n} and ${n} + 5; update public.events set status = 'withdrawn' where name like '%Cup ${run}'`); }
+});
+
 test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {
   const name = `Champs ${run}`, email = mail("nor-club"), ev = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) select '${nsw}', '${nsw}', '${name}', '2027-08-07', '2027-08-08', 'state', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
   await makeUser(email, "smmc", "race_officer"); await makeUser(mail("nor-state"), "nsw", "regatta_officer"); await makeUser(mail("nor-arya"), "arya", "arya_events");

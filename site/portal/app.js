@@ -12,6 +12,7 @@ import { ranking } from "./views/rankings.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
+import { msrCalendar } from "./views/msr.js";
 import { classes } from "./views/classes.js";
 import { boats } from "./views/boats.js";
 import { record } from "./views/record.js";
@@ -31,6 +32,7 @@ const SCREENS = {
   season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
   "season-nor": ["Season notice", seasonNor, (o) => o.type === "club" && writesSeason(o)],
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
+  msr: ["mySailingResults", msrCalendar, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   results: ["Results", results, (o) => o.type !== "class" && seesResults(o)],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer", "results_approver") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],

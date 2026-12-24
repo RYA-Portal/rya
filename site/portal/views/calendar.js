@@ -84,6 +84,7 @@ export async function event(o, id) {
   return [h("h1", null, e.name, h("small", null, org(e.org_id)?.name ?? "")), h("p", { class: "tags" }, statusBadge(e.status), h("span", { class: "badge plain" }, level(e)), draft && h("span", { class: "badge plain" }, "Not published")),
     h("p", null, `${dates(e.start_date, e.end_date)}${e.start_time ? `, ${e.start_time.slice(0, 5)}` : ""}${e.venues || e.venue_text ? `, ${e.venues?.name ?? e.venue_text}` : ""}`),
     move && h("p", { class: "notice" }, `A move to ${dates(move.to_start, move.to_end)} is waiting for a decision. ${move.reason ?? ""}`), feed && h("p", { class: "notice" }, `This event comes from ${feed}. Change it there.`),
+    e.source === "msr" && e.tier !== "club" && !closed && h("p", { class: "notice" }, "This event came from mySailingResults and follows its dates there, until someone changes the name or dates here."),
     (canMove || (write && !closed)) && h("p", { class: "actions" }, canMove && h("button", { type: "button", class: "btn", onclick: move2 }, "Ask for a new date"),
       write && !closed && e.status !== "postponed" && action("Postpone", set("postponed", "Event postponed"), { confirm: `Postpone ${e.name}? The host and State are told, and the public calendar shows it as postponed.` }),
       write && !closed && action("Cancel event", set("withdrawn", "Event cancelled"), { confirm: `Cancel ${e.name}? This cannot be undone. The host and State are told.` })),
