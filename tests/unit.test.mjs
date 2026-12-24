@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
+import { summary, weather } from "../scripts/lib/weather.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { fromJurySheet, fromMsr, fromMsrTable, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
@@ -132,4 +133,39 @@ test("a jury sheet finds the boats, and says which line is wrong", () => {
   assert.deepEqual(read(["12", "", "R3", "P 42", "Yes", "J Judge", "Rocking"], ["28", "cat cole", "4", "Umpire", "no", "", ""]), [{ fleet: "", helm: "Ann Able", race: 3, kind: "rule42", taken: true, judge: "J Judge", note: "Rocking" }, { fleet: "B", helm: "Cat Cole", race: 4, kind: "umpire", taken: false, judge: null, note: null }]);
   assert.equal(read(["12", "", "1", "", "", "", ""])[0].taken, null);
   assert.throws(() => read(["28", "", "1"]), /two boats have it/); assert.throws(() => read(["9", "", "1"]), /no boat in the results/); assert.throws(() => read(["12", "", "x"]), /is not a race/); assert.throws(() => read(["12", "", "1", "", "maybe"]), /write Yes or No/); assert.throws(() => fromJurySheet([["a"]], boats), /line of headings/);
+});
+
+// ------------------------------------------------------------ weather
+const NOON = Date.parse("2026-12-24T01:00:00Z"), hoursOf = (days) => days.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`));
+const WEEK = ["24", "25", "26", "27", "28", "29", "30"].map((d) => `2026-12-${d}`);
+const sheet = (more) => { const time = hoursOf(WEEK), all = (f) => time.map((t) => f(+t.slice(11, 13), t)); return { utc_offset_seconds: 39600, hourly: { time, wind_speed_10m: all((h) => h), wind_gusts_10m: all((h) => h + 5.4), wind_direction_10m: all(() => 135), temperature_2m: all((h) => 10 + h), precipitation_probability: all((h) => h * 2), weather_code: all((h) => (h === 15 ? 80 : 2)), ...more } }; };
+const lake = { id: "v1", org_id: "c1", name: "Lake", lat: -33.734, lng: 150.961 }, day = (more) => ({ id: "e1", name: "IOM Scratch", host_id: "c1", start_date: "2026-12-26", end_date: "2026-12-26", start_time: "14:00:00", end_time: "16:00:00", status: "sanctioned", venue_label: "Lake", venue_lat: -33.734, venue_lng: 150.961, ...more });
+const ask = async (data, body = sheet(), more) => { const urls = []; const out = await weather({ clubs: [{ id: "c1" }], venues: [lake], events: [], ...data }, { now: NOON, log: () => {}, get: async (u) => { urls.push(u); return { ok: true, json: async () => body }; }, ...more }); return { out, urls }; };
+test("weather: racing hours in a few numbers", () => {
+  const h = sheet().hourly;
+  assert.deepEqual(summary(h, "2026-12-26", 14, 16), { wind: "14 to 16 kn", from: "SE", deg: 135, gust: 21, rain: 32, temp: 26, sky: "Showers" });
+  assert.equal(summary({ ...h, wind_direction_10m: h.time.map((_, i) => (i % 2 ? 350 : 10)) }, "2026-12-26", 14, 15).from, "N", "350 and 10 degrees are both north");
+  const calm = summary({ ...h, wind_speed_10m: h.time.map(() => 0.2) }, "2026-12-26", 14, 16); assert.equal(calm.wind, "Calm"); assert.equal(calm.from, null);
+  assert.equal(summary(h, "2027-01-20", 14, 16), null, "past the end of the forecast");
+});
+test("weather: a club's race days this week, at racing time", async () => {
+  const { out, urls } = await ask({ events: [day(), day({ id: "e2", name: "DF65 Scratch" }), day({ id: "e3", start_time: "11:00:00", end_time: "12:30:00" }), day({ id: "e4", status: "withdrawn", start_date: "2026-12-25", end_date: "2026-12-25" }), day({ id: "e5", start_date: "2027-01-09", end_date: "2027-01-09" }), day({ id: "e6", venue_lat: null, venue_lng: null }), day({ id: "e7", host_id: "c2" })] }), f = out.c1;
+  assert.equal(urls.length, 1); assert.match(urls[0], /latitude=-33\.73&longitude=150\.96&.*wind_speed_unit=kn/);
+  assert.equal(f.racing, true); assert.equal(f.updated_text, "Thu 24 Dec, 12:00 pm");
+  assert.deepEqual(f.days.map((d) => [d.day, d.hours, d.events.map((e) => e.id).join()]), [["Sat 26 Dec", "11 am to 1 pm", "e3"], ["Sat 26 Dec", "2 pm to 4 pm", "e1,e2"]]);
+  assert.equal(f.days[1].until, "2026-12-26T05:00:00.000Z");
+});
+test("weather: an event of several days shows each one still to come", async () => {
+  const { out } = await ask({ events: [day({ start_date: "2026-12-23", end_date: "2026-12-25", start_time: null, end_time: null })] });
+  assert.deepEqual(out.c1.days.map((d) => `${d.day}, ${d.hours}`), ["Thu 24 Dec, 10 am to 4 pm", "Fri 25 Dec, 10 am to 4 pm"]);
+});
+test("weather: with no race this week, the coming days at the club's own venue", async () => {
+  const { out } = await ask({}); assert.equal(out.c1.racing, false); assert.deepEqual(out.c1.days.map((d) => d.day), ["Thu 24 Dec", "Fri 25 Dec", "Sat 26 Dec"]); assert.equal(out.c1.days[0].place, "Lake");
+  const late = await ask({}, sheet(), { now: Date.parse("2026-12-24T06:00:00Z") }); assert.equal(late.out.c1.days[0].day, "Fri 25 Dec", "today is over after 4 pm");
+});
+test("weather: no place, no forecast, and a service that fails does not stop the build", async () => {
+  const none = await ask({ venues: [{ ...lake, lat: null }] }); assert.deepEqual(none.out, {}); assert.equal(none.urls.length, 0);
+  let n = 0; assert.deepEqual((await ask({}, null, { get: async () => { n++; return { ok: false, status: 429 }; } })).out, {}); assert.equal(n, 2, "it asks twice");
+  assert.deepEqual((await ask({}, [sheet(), sheet()])).out, {}, "an answer that does not match is not used");
+  const two = await ask({ clubs: [{ id: "c1" }, { id: "c2" }], venues: [lake, { ...lake, org_id: "c2", lat: -32 }] }, [sheet(), sheet({ weather_code: null })]); assert.equal(two.out.c1.days[0].sky, "Showers"); assert.equal(two.out.c2.days[0].sky, null);
 });

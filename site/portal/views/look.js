@@ -49,7 +49,9 @@ export function sitePreview(o) {
     const [page, [club], states, classes, venues, officials, events, join] = await Promise.all([import("../page/pages.js"), one("clubs_public", "id"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")),
       one("venues_public"), run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), run(db.from("calendar_public").select("*").eq("host_id", o.id).order("start_date").order("start_time", { nullsFirst: true })), one("join_public", "club_id")]);
     if (!club) throw new Error("not listed");
-    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, keyDates: [], help: [], privacy: [] };
+    // The forecast on the live site, if there is one yet.
+    const forecast = await fetch(`${base}/${club.state_slug}/c/${club.slug}/weather.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, keyDates: [], help: [], privacy: [], weather: { [o.id]: forecast } };
   }
   const paint = () => {
     const now = new Date().toLocaleString("sv-SE", { timeZone: "Australia/Sydney" }).replace(" ", "T");

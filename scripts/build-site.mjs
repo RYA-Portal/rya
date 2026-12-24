@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { load } from "./lib/load.mjs";
 import { pages } from "./lib/pages.mjs";
 import { ics, addDays } from "./lib/ics.mjs";
+import { weather } from "./lib/weather.mjs";
 
 const env = process.env, root = new URL("..", import.meta.url);
 const api = env.SUPABASE_URL || null, key = env.SUPABASE_ANON_KEY || null;
@@ -22,6 +23,7 @@ const dist = new URL("dist/", root);
 await rm(dist, { recursive: true, force: true });
 const write = async (path, body) => { const f = new URL("." + path, dist); await mkdir(dirname(f.pathname), { recursive: true }); await writeFile(f, body); };
 
+data.weather = cfg.preview ? {} : await weather(data);
 const { out, clubPath } = pages(data, cfg);
 const url = (e) => `${cfg.origin}${cfg.base}/events/${e.id}/`;
 const from = addDays(cfg.today, -90), recent = data.events.filter((e) => e.end_date >= from), big = recent.filter((e) => e.tier !== "club");
@@ -38,6 +40,7 @@ for (const c of data.clubs) {
   const own = recent.filter((e) => e.host_id === c.id);
   cal(`${clubPath(c)}events.ics`, c.name, own);
   const near = big.filter((e) => (e.tier === "national" || e.state_slug === c.state_slug) && (!c.classes.length || e.classes.some((k) => c.classes.includes(k))));
+  if (data.weather[c.id]) out[`${clubPath(c)}weather.json`] = JSON.stringify(data.weather[c.id]);
   out[`${clubPath(c)}events.json`] = JSON.stringify({ club: own.map(slim), state: near.map(slim) });
 }
 for (const e of data.events) cal(`/events/${e.id}/event.ics`, e.name, [e]);

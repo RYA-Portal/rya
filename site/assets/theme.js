@@ -7,7 +7,7 @@ export const FONTS = [["kedebideri", "Kedebideri", "Clear and modern"], ["saira"
 export const SPACINGS = [["compact", "Compact"], ["roomy", "Roomy"]];
 export const ICON_STYLES = [["filled", "Filled"], ["outline", "Outline"]];
 export const LAYOUTS = [["a", "Large banner, then one section after another"], ["b", "Short banner, with sections side by side"], ["c", "Short banner, with a main column and a narrow column"]];
-export const SECTIONS = [["events", "Next on the water"], ["results", "Latest results"], ["membership", "Membership"], ["about", "About the club"], ["classes", "Classes we sail"], ["venue", "Where we sail"], ["officials", "Officials"]];
+export const SECTIONS = [["events", "Next on the water"], ["results", "Latest results"], ["membership", "Membership"], ["weather", "Wind and weather"], ["about", "About the club"], ["classes", "Classes we sail"], ["venue", "Where we sail"], ["officials", "Officials"]];
 export const PAGES = [["events", "Calendar"], ["join", "Join"], ["about", "About"]];
 /** The order of the sail colours, c0 to c8 in site.css. A class keeps its colour at every club. */
 export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN"];
