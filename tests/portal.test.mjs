@@ -71,7 +71,8 @@ test("a club admin runs the club", async () => {
   await press(p, "Look and style guide"); await press(p, "Style guide"); await p.getByLabel("Regatta").check(); await p.getByLabel("Light", { exact: true }).check(); await p.getByLabel("Roomy").check(); await p.getByLabel("Outline").check();
   await p.locator(".guide[data-theme=regatta][data-appearance=light][data-spacing=roomy][data-icons=outline]").waitFor(); assert.match(await p.locator(".guide .sys").first().evaluate((e) => getComputedStyle(e).fontFamily), /Special Elite/, "system values are typewritten");
   await press(p, "Pages"); await p.getByRole("checkbox", { name: "Where we sail" }).check(); for (let i = 0; i < 6; i++) await press(p, "Move Where we sail up");
-  await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); assert.equal(await page.locator("main h2").first().innerText(), "Where we sail", "the preview shows what is on the screen"); assert.ok(await page.locator("[data-next] > li").count() <= 3);
+  await page.locator("body[data-theme=regatta][data-appearance=light]").waitFor(); await page.locator("main h2:text-is('Where we sail')").and(page.locator("main h2").first()).waitFor();   // the preview shows what is on the screen
+  assert.ok(await page.locator("[data-next] > li").count() <= 3);
   assert.equal(await body.getAttribute("data-theme"), "harbour", "the Portal waits until it is published");
   await press(p, "Save draft"); await toast(p, "Draft saved"); await press(p, "Publish changes"); await p.locator("body.clubsite[data-theme=regatta][data-spacing=roomy][data-icons=outline]").waitFor();
   await go(p, "/account"); assert.equal(await body.getAttribute("style"), "", "screens outside a club keep the standard look");

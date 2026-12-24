@@ -9,7 +9,7 @@
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .portal :is(h1, h2, h3) { margin: 0; line-height: 1.15; } .portal h1 { font-size: calc(1.7rem * var(--big)); } .portal h2 { font-size: calc(1.2rem * var(--big)); } .portal h3 { font-size: calc(1.1rem * var(--big)); margin: .75rem 0 .35rem; }
 .portal :is(h2, h3):has(> .badge) { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
-.portal small { color: var(--dim); font-size: .93em; } .aft { margin-left: .5em; } .aft + .aft::before { content: "\2022"; margin-right: .5em; }
+.portal small { color: var(--dim); font-size: .93em; } .aft { margin-left: .25em; } .aft + .aft::before { content: "\2022"; margin-right: .5em; }
 
 /* Values the Portal works out or records. Nobody types them, so nobody can change them. Labels never use this. */
 .sys { font-family: "Special Elite", "Courier New", monospace; font-weight: 400; font-stretch: 100%; font-size: 1.02em; line-height: 1; letter-spacing: 0; position: relative; top: .06em; }

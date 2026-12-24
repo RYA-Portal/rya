@@ -1,5 +1,5 @@
 // Club settings: details, venues, officials, access, keys and links, and the club website.
-import { icon, db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right, sail } from "../lib.js";
+import { icon, db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right } from "../lib.js";
 import { downloadLog } from "./lists.js";
 import { forgetLook, sectionPicker, sitePreview, styleGuide } from "./look.js";
 import { APPEARANCES, DEFAULTS, FONTS, ICON_STYLES, LAYOUTS, PAGES, SPACINGS, THEMES, settings } from "../../assets/theme.js";

@@ -1,5 +1,5 @@
 // Joining a club and renewing: the application form, the renewals, and the person's own applications. The rules are in 20261224000100_join.sql and 20261227000100_renew.sql.
-import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, today, words, refresh, go, none, base, AppError, head, sail } from "../lib.js";
+import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, today, words, refresh, go, none, base, AppError, head } from "../lib.js";
 
 export const money = (n) => `$${Number(n ?? 0).toFixed(2).replace(/\.00$/, "")}`;
 export const FEE = { joining: "Joining fee", club: "Club fee", state: "State fee" };

@@ -1,5 +1,5 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
-import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError, sys, head } from "../lib.js";
+import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError, sys } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
 const yesNo = (t) => { const v = t.toLowerCase(); if (YES.includes(v)) return true; if (NO.includes(v)) return false; throw new AppError("must be Yes or No"); };

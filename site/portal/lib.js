@@ -21,6 +21,8 @@ export function h(tag, props, ...kids) {
     else el.setAttribute(k, v === true ? "" : v);
   }
   el.append(...kids.flat(9).filter((c) => c != null && c !== false));
+  // The gap before a small note is a real space, so it is heard and copied as two words.
+  if (props?.class === "aft") el.prepend(" ");
   // A button gets the icon for its first word, so the same word looks the same on every screen.
   if (/\bbtn\b/.test(props?.class) && el.firstChild?.nodeType === 3) { const i = forButton(el.firstChild.data); if (i) el.prepend(icon(i)); }
   else if (/^notice\b/.test(props?.class)) el.prepend(icon(/\berror\b/.test(props.class) ? "triangle-alert" : "info"));
@@ -141,7 +143,7 @@ export const small = (btn) => { if (btn) { btn.classList.add("only"); btn.title 
 export function modal(title, body, place) {
   const box = h("dialog", { "aria-label": title }, h("div", { class: "dialoghead" }, h("h2", null, title), h("button", { type: "button", class: "btn", onclick: () => box.close() }, "Close")), body);
   box.addEventListener("close", () => box.remove());
-  if (place && innerWidth >= 1300) { place.querySelector(":scope > dialog")?.close(); place.append(box); box.addEventListener("keydown", (e) => { if (e.key === "Escape") box.close(); }); box.show(); }
+  if (place && innerWidth >= 1300) { const was = place.querySelector(":scope > dialog"); was?.close(); was?.remove(); place.append(box); box.addEventListener("keydown", (e) => { if (e.key === "Escape") box.close(); }); box.show(); }
   else { document.body.append(box); box.showModal(); }
   return box;
 }

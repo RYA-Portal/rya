@@ -1,5 +1,5 @@
 // Series, race formats, and how handicap start times carry on. The database works out every score: see 20270102000100_scoring.sql.
-import { db, h, run, rpc, form, panel, table, action, modal, toast, badge, date, dates, go, refresh, base, today, classOptions, AppError, head, right, sys } from "../lib.js";
+import { db, h, run, rpc, all as every, form, panel, table, action, modal, toast, badge, date, dates, go, refresh, base, today, classOptions, AppError, head, right, sys } from "../lib.js";
 import { runsResults, resultsBadge } from "./results.js";
 
 const RECALC = [["per_race", "After every race"], ["per_event", "Once, after each race day"], ["medal_round", "Only by a Handicap Medal round"]], CARRY = [["series", "Each series starts again at 0"], ["season", "From the boat's last handicap race this season"], ["last_race", "From the boat's last handicap race ever"]];

@@ -1,5 +1,5 @@
 // Regional, State and National events on mySailingResults, beside the calendar here. The matching is in 20270114000100_msr_state_events.sql.
-import { db, h, run, rpc, form, panel, table, action, modal, toast, badge, when, date, dates, refresh, today, TIER, head, right, sys, sail } from "../lib.js";
+import { db, h, run, rpc, form, panel, table, action, modal, toast, badge, when, date, dates, refresh, today, TIER, head, sys, sail } from "../lib.js";
 
 const MODE = [["match", "Compare it with our calendar", "What is missing here is listed below, for you to add."], ["add", "Take our calendar from there", "Missing events are added every day, and follow their dates there."], ["off", "Do not read it", "Nothing is compared or added."]];
 const THERE = { postponed: ["Postponed there", "b-postponed"], cancelled: ["Cancelled there", "b-withdrawn"], gone: ["No longer there", "b-withdrawn"] };
