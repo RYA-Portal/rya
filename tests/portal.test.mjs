@@ -531,6 +531,18 @@ test("cards: a judge gives one with no signal, the scores follow, and the race o
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
+test("results kept on another site open in a new tab, and the Portal stays where it was", async () => {
+  const url = "https://mysailingresults.com/results/1", own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, results_url) values ('${club}', '${nsw}', 'Away day ${run}', current_date - 3, current_date - 3, 'club', 'completed', '${url}') returning id`).split("\n")[0];
+  await makeUser(mail("away"), "smmc", "club_admin");
+  const p = await open(mail("away")), link = p.getByRole("link", { name: "Open results (opens in a new tab)" });
+  await p.context().route("https://mysailingresults.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>Their results</title>" }));
+  for (const [path, spot] of [[`/org/${club}/results`, p.locator("tr", { hasText: `Away day ${run}` })], [`/org/${club}/event/${own}`, p.locator("#main")], [`/org/${club}/results/${own}`, p.locator("#main")]]) {
+    await go(p, path); assert.equal(await p.getByText("On another site").count(), 0);
+    const [tab] = await Promise.all([p.waitForEvent("popup"), spot.locator(link).click()]); await tab.waitForLoadState(); assert.equal(tab.url(), url); await tab.close(); await at(p, path);
+  }
+  if (process.env.SHOTS) { await go(p, `/org/${club}/results`); await p.screenshot({ path: `${process.env.SHOTS}/results-list.png` }); }
+  await p.context().close();
+});
 test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
   const day = new Date(Date.now() - 2 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Australia/Sydney" }), helms = ["Ann Able", "Bob Baker", "Cat Cole", "Dan Dee"].map((n) => `${n}${run}`);
   const event = (name, tier) => sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, venue_text, class_ids) select '${club}', '${nsw}', '${name}', '${day}', '${day}', '${tier}', 'sanctioned', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];

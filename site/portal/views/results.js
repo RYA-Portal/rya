@@ -7,6 +7,8 @@ import { rankingPanel } from "./rankings.js";
 
 const STATUS = { draft: "Draft", provisional: "Provisional", submitted: "Being checked", published: "Published", replaced: "Replaced", withdrawn: "Taken down" };
 export const resultsBadge = (s) => badge(STATUS[s], s === "withdrawn" ? "b-withdrawn" : ["provisional", "submitted"].includes(s) ? "b-provisional" : "plain");
+/** Results kept on another site, such as mySailingResults. They open in a new tab, so closing it comes back here. */
+export const openResults = (url, cls) => h("a", { href: url, target: "_blank", rel: "noopener", class: cls }, "Open results", h("span", { class: "sr" }, " (opens in a new tab)"));
 const REASONS = [["scoring_error", "A scoring mistake"], ["protest_decision", "A protest decision"], ["redress", "Redress"], ["appeal_decision", "An appeal decision"], ["data_fix", "Another correction"]];
 /** These mirror app.can_run_series, app.can_write_results and app.can_decide_results. The database has the final say. */
 export const runsResults = (o) => isSystem() || (o.type === "national" ? isNational("arya_admin", "arya_events") : has(o.id, "club_admin", "race_officer", "results_officer", "class_registrar", "state_admin", "state_results_officer") || (o.type === "club" && has(o.state_id, "state_admin")));
@@ -24,13 +26,13 @@ export async function results(o, id) {
   if (!more) q = q.gte("end_date", since);
   q = o.type === "national" ? q.eq("tier", "national") : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("org_id", o.id);
   const [rows, cards, panels, ranks] = await Promise.all([run(q), rpc("card_register", { p_org_id: o.id }), runsResults(o) || o.type !== "state" ? seriesPanels(o) : [], runsResults(o) ? rankingPanel(o) : []]);
-  const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? h("a", { href: e.results_url, rel: "noopener" }, "On another site") : "None yet"; };
+  const now = (e) => { const s = [...e.result_sets].sort((a, b) => b.version - a.version), live = s.filter((x) => x.status !== "replaced"); return live.length ? h("span", { class: "tags" }, h("a", { href: `#/org/${o.id}/results/${e.id}` }, "Open results"), live.slice(0, 2).map((x) => resultsBadge(x.status))) : e.results_url ? openResults(e.results_url) : "None yet"; };
   return [head("Results"), panel(["Race days", !more && h("a", { class: "btn", href: `#/org/${o.id}/results?all` }, "Show older events")], table([["Date", (e) => dates(e.start_date, e.end_date)], ["Event", (e) => h("a", { href: `#/org/${o.id}/results/${e.id}` }, e.name)], ["Results", now]], rows, more ? "No events yet." : "No events in the last 60 days.")), cards.length > 0 && h("details", null, h("summary", null, `Cards in the last 12 months (${cards.length})`), table([["Date", (c) => dates(c.date, c.date)], ["Event", (c) => h("a", { href: `#/org/${o.id}/results/${c.event_id}` }, c.event)], ["Race", (c) => `R${c.race}`], ["Boat", (c) => `${c.sail_no} ${c.helm}`], ["Card", (c) => KIND[c.kind]], ["Status", cardBadge]], cards)), ranks, panels];
 }
 
 // ------------------------------------------------------------ one event
 async function sheet(o, id) {
-  const [[e], all] = await Promise.all([run(db.from("events").select("id,name,start_date,end_date,tier,state_id,org_id,class_ids,status,venue_text,venues(name)").eq("id", id)), rpc("results_sheet", { p_event_id: id })]);
+  const [[e], all] = await Promise.all([run(db.from("events").select("id,name,start_date,end_date,tier,state_id,org_id,class_ids,status,results_url,venue_text,venues(name)").eq("id", id)), rpc("results_sheet", { p_event_id: id })]);
   if (!e) throw new AppError("This event was not found, or your role does not open it.");
   const sets = all.sets, draft = sets.find((s) => s.status === "draft"), wait = sets.find((s) => ["provisional", "submitted"].includes(s.status)), out = sets.find((s) => s.status === "published"), down = sets.find((s) => s.status === "withdrawn");
   const params = new URLSearchParams(location.hash.split("?")[1]), here = `/org/${o.id}/results/${id}`, write = all.write && all.open && all.source === "portal" && e.status !== "withdrawn";
@@ -40,9 +42,10 @@ async function sheet(o, id) {
     !all.open && h("p", { class: "notice" }, "Results are not open in this State yet. They hold people's names, so the State opens them when it is ready."),
     all.source !== "portal" && h("p", { class: "notice" }, all.source === "msr" ? "This club's results are read from mySailingResults. Change them there. A change can take an hour to reach us." : "This club's results come from its own system. Change them there."),
     write && daysFrom(e.end_date) >= -3 && daysFrom(e.start_date) <= 8 && h("p", { class: "actions" }, h("a", { class: "btn", href: `raceday/#/${id}` }, "Race day"), h("small", null, "Record races at the lake, on a phone.")),
-    (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so."))];
+    (out || wait) && h("p", null, h("a", { href: `${base}/events/${id}/results/` }, "See the public page"), h("small", null, " Changes show there within an hour or so.")),
+    !show && e.results_url && h("p", { class: "actions" }, openResults(e.results_url, "btn primary"), h("small", null, "Opens in a new tab."))];
   if (editing) return [...top, h("h2", null, out ? "New version" : draft || wait ? "Change the results" : "Enter the results"), await editor(o, e, all, draft ?? wait ?? out, draft || wait || out ? lines : null, out, here, jury.cards)];
-  if (!show) return [...top, h("p", { class: "empty" }, "No results yet.")];
+  if (!show) return [...top, !e.results_url && h("p", { class: "empty" }, "No results yet.")];
 
   for (const m of jury.marks ?? []) { const n = lines.entries.find((x) => x.id === m.entry); (n.marks ??= {})[m.race] = m; }
   const stops = (show.problems ?? []).filter((p) => p.stop), notes = (show.problems ?? []).filter((p) => !p.stop), current = !["replaced", "withdrawn"].includes(show.status);

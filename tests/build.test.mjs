@@ -44,7 +44,7 @@ test("a finished event links to its results, from its own page and the club's pa
   const done = { ...e, id: "done", name: "Soling Scratch", status: "completed", start_date: "2026-12-05", end_date: "2026-12-05", results_url: "https://mysailingresults.com/results/1" };
   data.events = [done, { ...done, id: "bad", results_url: "javascript:alert(1)" }];
   const { out } = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" });
-  for (const p of ["/events/done/index.html", `/${c.state_slug}/c/${c.slug}/index.html`, `/${c.state_slug}/c/${c.slug}/events/index.html`]) assert.match(out[p], /href="https:\/\/mysailingresults\.com\/results\/1"/, p);
+  for (const p of ["/events/done/index.html", `/${c.state_slug}/c/${c.slug}/index.html`, `/${c.state_slug}/c/${c.slug}/events/index.html`]) assert.match(out[p], /href="https:\/\/mysailingresults\.com\/results\/1" target="_blank" rel="noopener"/, p);
   assert.ok(!Object.values(out).some((h) => typeof h === "string" && h.includes("javascript:alert")));
 });
 test("a club chooses its theme, its sections and their order, and its pages", async () => {
