@@ -1,5 +1,5 @@
 // Starts the Portal: sign in, menu and page address (#/org/<id>/<screen>).
-import { db, state, h, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, go } from "./lib.js";
+import { db, state, h, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go } from "./lib.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
 import { details, officials, access, clubData, website } from "./views/club.js";
@@ -12,6 +12,7 @@ import { ranking } from "./views/rankings.js";
 import { season, schedules } from "./views/season.js";
 import { approvals, clubs, keyDates } from "./views/state.js";
 import { members } from "./views/members.js";
+import { classes } from "./views/classes.js";
 import { boats } from "./views/boats.js";
 import { record } from "./views/record.js";
 import { join } from "./views/join.js";
@@ -35,8 +36,10 @@ const SCREENS = {
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
   applications: ["Applications", applications, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") || state.approves.has(o.id) : o.type === "state" && keepsMembers(o))],
   fees: ["Fees and joining", fees, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
-  boats: ["Boats", boats, (o) => (o.type === "class" ? has(o.id, "class_registrar") || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
-  clubs: ["Clubs", clubs, (o) => o.type !== "club" && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
+  boats: ["Boats", boats, (o) => (o.type === "class" ? runsClass(o) || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
+  clubs: ["Clubs", clubs, (o) => ["state", "national"].includes(o.type) && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
+  classes: ["Class associations", classes, (o) => o.type === "national" && isNational("arya_admin")],
+  branches: ["State branches", classes, (o) => o.type === "class" && !o.state_id && canEdit(o)],
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   notices: ["Notices", notices, (o) => o.type !== "national" && maySend(o)],
   reports: ["Reports", reports, seesReports],

@@ -385,6 +385,24 @@ test("the State sends a club a statement, and each level reads its report", asyn
     const a = await open(mail("rar")); await twoStep(a); await go(a, `/org/${id("arya")}/reports`); await a.locator("tr", { hasText: "Western Australia" }).waitFor(); await phone(a, "ARYA's report");
   } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
 });
+test("ARYA adds a class association, which opens a State branch with its own events", async () => {
+  const was = sql("select coalesce(org_id::text, '') from public.classes where code = 'SOL'"), name = `Soling ${run}`; sql("update public.classes set org_id = null where code = 'SOL'");
+  await makeUser(mail("carya"), "arya", "arya_admin");
+  try {
+    const box = (p) => p.locator("dialog").last(), a = await open(mail("carya")); await twoStep(a); await go(a, `/org/${id("arya")}/classes`);
+    await press(a, "Add an association"); await box(a).locator("[name=p_name]").fill(name); await box(a).locator("[name=p_short_name]").fill(`S${run.slice(-6)}`); await box(a).getByLabel("SOL").check(); await press(box(a), "Add association"); await toast(a, "Association added");
+    const cls = sql(`select id from public.orgs where name = '${name}'`); await a.locator("tr", { hasText: name }).getByText("SOL", { exact: true }).waitFor();
+    await makeUser(mail("creg"), sql(`select slug from public.orgs where id = '${cls}'`), "class_registrar");
+    const c = await open(mail("creg")); await twoStep(c); await go(c, `/org/${cls}/branches`); await press(c, "Open a branch"); await box(c).locator("[name=p_state_id]").selectOption({ label: "New South Wales" }); await press(box(c), "Open branch"); await toast(c, "Branch open");
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branches.png` });
+    await c.getByRole("link", { name: `${name}, New South Wales` }).click(); await c.getByRole("link", { name: "Add an event" }).click(); assert.equal(await c.getByLabel("SOL").isChecked(), true, "the class is chosen already");
+    await c.locator("[name=name]").fill(`Soling day ${run}`); await c.locator("[name=start_date]").fill("2027-03-17"); await press(c, "Add event"); await c.getByText("Class", { exact: true }).waitFor();
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branch-event.png` });
+    assert.equal(sql(`select state_slug || ' ' || show_on_state || ' ' || host_type from public.calendar_public where name = 'Soling day ${run}'`), "nsw true class");
+    await go(a, `/org/${id("arya")}/classes`); await a.setViewportSize({ width: 390, height: 844 }); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
+  } finally { sql(`update public.events set status = 'withdrawn' where name = 'Soling day ${run}'; update public.classes set org_id = ${was ? `'${was}'` : "null"} where code = 'SOL'`); }
+});
+
 test("the State names the host, the club writes the Notice of Race, and the State checks it and sends it to ARYA", async () => {
   const name = `Champs ${run}`, email = mail("nor-club"), ev = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, venue_text, class_ids) select '${nsw}', '${nsw}', '${name}', '2027-08-07', '2027-08-08', 'state', 'Test Lake', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
   await makeUser(email, "smmc", "race_officer"); await makeUser(mail("nor-state"), "nsw", "regatta_officer"); await makeUser(mail("nor-arya"), "arya", "arya_events");
