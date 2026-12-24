@@ -532,7 +532,7 @@ test("cards: a judge gives one with no signal, the scores follow, and the race o
 });
 
 test("results kept on mySailingResults open beside the list, or there in a new tab", async () => {
-  const url = "https://mysailingresults.com/results/1", own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, results_url) values ('${club}', '${nsw}', 'Away day ${run}', current_date - 3, current_date - 3, 'club', 'completed', '${url}') returning id`).split("\n")[0];
+  const url = "https://mysailingresults.com/results/1", own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, results_url, class_ids) select '${club}', '${nsw}', 'Away day ${run}', current_date - 3, current_date - 3, 'club', 'completed', '${url}', array[id] from public.classes where code = 'IOM' returning id`).split("\n")[0];
   await makeUser(mail("away"), "smmc", "club_admin");
   const p = await open(mail("away"));
   const boat = (n, results) => ({ comppos: String(n), compsailno: String(n * 10), compname: `Away Helm${n}`, compclubname: "", fleet: "", grossScore: "4.0", nettScore: "2.0", results, racecodes: {}, compemail: "x@example.test" });
@@ -547,12 +547,16 @@ test("results kept on mySailingResults open beside the list, or there in a new t
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/results-open.png` });
   await newTab(p.getByRole("link", { name: "See them on mySailingResults (opens in a new tab)" }), here);
   // A series counts them too, and they are still not kept.
-  const four = (list) => ({ ok: true, results: list.map((n, i) => ({ ...boat(n, { r1: `${i + 1}.0` }), nettScore: `${i + 1}.0` })) }); answer = four([3, 1, 2, 4]);
+  const four = (list) => ({ ok: true, results: list.map((n, i) => ({ ...boat(n, { r1: `${i + 1}.0` }), nettScore: `${i + 1}.0` })) }); answer = four([3, 1, 2, 4]); await p.reload(); await at(p, here);
   const sum = sql(`insert into public.series (org_id, season_id, name, slug, format_id, min_races, restrictions) select '${club}', n.id, 'Away series ${run}', 'away-${run}', f.id, 1, '{}' from public.seasons n, public.racing_formats f where n.org_id = '${nsw}' and current_date between n.start_date and n.end_date and f.org_id is null and f.name = 'Scratch' returning id`).split("\n")[0];
   sql(`insert into public.series_events (series_id, event_id) values ('${sum}', '${own}')`);
   await go(p, `/org/${club}/series/${sum}`); await p.locator(".chosen .sheet tbody tr").nth(3).waitFor(); 
   assert.deepEqual((await p.locator(".chosen .sheet tbody tr").allInnerTexts()).map((x) => x.split("\t").slice(0, 3).join(" ")), ["1 30 Away Helm3", "2 10 Away Helm1", "3 20 Away Helm2", "4 40 Away Helm4"]); assert.equal(sql(`select count(*) from public.result_sets where event_id = '${own}'`), "0");
-  answer = null; await go(p, `/org/${club}/results`); await go(p, `/org/${club}/series/${sum}`); await p.getByText("1 race day could not be read").waitFor();
+  // So does the ranking of the class: its helms are in it, or left out because they are not members.
+  const iom = sql("select id from public.classes where code = 'IOM'"); sql(`delete from public.ranking_rules where org_id = '${club}'; insert into public.ranking_rules (org_id, level, best_n) values ('${club}', 'club', 8)`);
+  await go(p, `/org/${club}/ranking/${iom}`); await p.locator(".chosen").getByText(/Away Helm3/).first().waitFor(); await p.locator(".chosen tr", { hasText: `Away day ${run}` }).getByRole("cell", { name: "Yes", exact: true }).waitFor(); assert.equal(sql("select count(*) from public.people where family_name = 'Helm3'"), "0");
+  sql(`delete from public.ranking_rules where org_id = '${club}'`);
+  answer = null; await p.reload(); await go(p, `/org/${club}/results`); await go(p, `/org/${club}/series/${sum}`); await p.getByText("1 race day could not be read").waitFor();
   await go(p, `/org/${club}/results`); await go(p, here); await p.getByText("mySailingResults did not answer").waitFor();
   await p.context().close();
 });
