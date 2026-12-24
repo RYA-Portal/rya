@@ -1,5 +1,5 @@
 // Club settings: details, venues, officials, access, keys and links, and the club website.
-import { icon, db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right } from "../lib.js";
+import { icon, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right } from "../lib.js";
 import { downloadLog } from "./lists.js";
 import { forgetLook, sectionPicker, sitePreview, styleGuide } from "./look.js";
 import { APPEARANCES, DEFAULTS, FONTS, ICON_STYLES, LAYOUTS, PAGES, SPACINGS, THEMES, settings } from "../../assets/theme.js";
@@ -80,8 +80,9 @@ export async function clubData(o) {
 // ------------------------------------------------------------ website
 const PLAIN = "A web address that starts with https://.";
 export async function website(o) {
-  const [[site], [joining]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id))]), v = site ?? { mode: "listing", tiers: [] };
-  const url = `${location.origin}${base}/${state.orgs.find((s) => s.id === o.state_id)?.slug}/c/${o.slug}/`;
+  const [[site], [joining], [st]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id))]), v = site ?? { mode: "listing", tiers: [] };
+  // Read from the public view: a club's own admin cannot open the State's record. No row means the State is not on the public site yet.
+  const url = st && `${location.origin}${base}/${st.slug}/c/${o.slug}/`;
   const { published, published_at, updated_at, club_id, ...draft } = site ?? {};
   const same = site && published && JSON.stringify(sorted(draft)) === JSON.stringify(sorted(published));
   const tiers = tierEditor(v.tiers);
@@ -117,7 +118,7 @@ export async function website(o) {
   }
   el.addEventListener("invalid", (e) => { const p = e.target.closest("[data-part]")?.dataset.part; if (p && parts[p].hidden) open(p); }, true); open(tab);
   return [head("Website", tabs, right(saver, site && !same && action("Publish changes", async () => { await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(o.id); toast("Published. The Portal has the new look now, and the public site updates within an hour."); refresh(); }, { kind: "primary" }))),
-    h("p", null, !site ? "Fill this in, save it, then publish." : same ? ["Published ", sys(when(published_at)), ". "] : published ? ["You have changes that are not published yet. Last published ", sys(when(published_at)), ". "] : "Saved as a draft. Nothing is public yet. ", published && h("a", { href: url }, "See the live site")), box];
+    h("p", null, !site ? "Fill this in, save it, then publish." : same ? ["Published ", sys(when(published_at)), ". "] : published ? ["You have changes that are not published yet. Last published ", sys(when(published_at)), ". "] : "Saved as a draft. Nothing is public yet. ", published && (url ? h("a", { href: url }, "See the live site") : "Your State is not on the public site yet.")), box];
 }
 const TABS = [["look", "Look and style guide", "palette", "Your club's look"], ["pages", "Pages", "layout-grid", "Pages and layout"], ["words", "Words", "pen-line", "Words"], ["membership", "Membership", "ticket", "Membership"]];
 let tab = "look"; const beside = { look: "guide", pages: "site", words: "site", membership: "site" };   // they stay put after a save
