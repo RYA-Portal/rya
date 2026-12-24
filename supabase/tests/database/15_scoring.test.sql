@@ -121,6 +121,9 @@ select is((select string_agg(e.sail_no || coalesce(' ' || app.not_eligible(pg_te
 update series set restrictions = E'{"helms":"helm  a\\nHelm B "}' where id = pg_temp.t('iom');
 select is((select count(*)::int from result_entries e where e.set_id = pg_temp.t('df') and app.not_eligible(pg_temp.t('iom'), e.id) is null), 2, 'a list of names');
 update series set restrictions = '{"members_only":true}' where id = pg_temp.t('iom');
+select is((select count(*)::int from result_entries e where e.set_id = pg_temp.t('df') and app.not_eligible(pg_temp.t('iom'), e.id) is null), 5, 'members only, while the Portal has no members of the club: everyone');
+with p as (insert into people (given_name, family_name) values ('Only', 'Member') returning id), m as (insert into state_members (person_id, state_id, parent_club_id) select id, pg_temp.t('nsw'), pg_temp.t('club') from p returning id)
+  insert into memberships (state_member_id, club_id, season_id, state_id, status) select m.id, pg_temp.t('club'), s.season_id, pg_temp.t('nsw'), 'active' from m, series s where s.id = pg_temp.t('iom');
 select is((select count(*)::int from result_entries e where e.set_id = pg_temp.t('df') and app.not_eligible(pg_temp.t('iom'), e.id) is null), 0, 'members only');
 select * from finish();
 rollback;

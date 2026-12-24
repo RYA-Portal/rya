@@ -89,12 +89,16 @@ async function sheet(o, id, params) {
     sets.length > 1 && h("details", null, h("summary", null, "Versions"), table([["Version", (s) => h("a", { href: `#${here}?v=${s.version}` }, sys(s.version))], ["Status", (s) => resultsBadge(s.status)], ["Published", (s) => sys(when(s.published_at))], ["What changed", (s) => s.reason ?? ""]], sets))];
 }
 
+/** The number of an event on mySailingResults, from the address of its results. */
+export const msrId = (url) => url?.match(/^https:\/\/mysailingresults\.com\/results\/(\d+)$/)?.[1];
+export const askMsr = async (id) => (await fetch(`https://mysailingresults.com/api/results/get_results.php?eventid=${id}`, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15e3) })).json();
+
 /** Results that stay on mySailingResults, read from there when someone looks. The Portal keeps no copy. */
 function theirs(url, enter) {
-  const id = url.match(/^https:\/\/mysailingresults\.com\/results\/(\d+)$/)?.[1]; if (!id) return h("p", { class: "actions" }, openResults(url, "btn primary"), enter, h("small", null, "They open on another website."));
+  const id = msrId(url); if (!id) return h("p", { class: "actions" }, openResults(url, "btn primary"), enter, h("small", null, "They open on another website."));
   const box = h("div", { role: "status" }, h("p", null, "Reading the results from mySailingResults."));
   (async () => {
-    let list; try { list = fromMsrTable(await (await fetch(`https://mysailingresults.com/api/results/get_results.php?eventid=${id}`, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15e3) })).json()); } catch { return box.replaceChildren(h("p", { class: "notice" }, "mySailingResults did not answer. Open the results there, or try again in a few minutes.")); }
+    let list; try { list = fromMsrTable(await askMsr(id)); } catch { return box.replaceChildren(h("p", { class: "notice" }, "mySailingResults did not answer. Open the results there, or try again in a few minutes.")); }
     if (!list) return box.replaceChildren(none("mySailingResults has no scores for this event yet."));
     const clubs = list.lines.some((n) => n.club);
     box.replaceChildren(...groups(list.lines).flatMap((fleet) => [fleet && h("h3", null, fleet), h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": `Results ${fleet}` }, h("table", null, h("thead", null, h("tr", null, ["Place", "Sail", "Helm", clubs && "Club", ...list.races.map((k) => `R${k}`), "Total", "Nett"].filter(Boolean).map((x) => h("th", { scope: "col" }, x)))),

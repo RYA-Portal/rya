@@ -1,6 +1,7 @@
 // Series, race formats, and how handicap start times carry on. The database works out every score: see 20270102000100_scoring.sql.
-import { db, h, run, rpc, all as every, form, panel, table, action, modal, toast, badge, date, dates, go, refresh, base, today, classOptions, AppError, head, subhead, right, small, openable, sys } from "../lib.js";
-import { runsResults, resultsBadge } from "./results.js";
+import { db, h, run, rpc, all as every, form, panel, table, action, modal, toast, badge, date, dates, go, refresh, base, today, classOptions, AppError, problem, head, subhead, right, small, openable, sys } from "../lib.js";
+import { fromMsr } from "../../assets/results-file.js";
+import { runsResults, resultsBadge, msrId, askMsr } from "./results.js";
 
 const RECALC = [["per_race", "After every race"], ["per_event", "Once, after each race day"], ["medal_round", "Only by a Handicap Medal round"]], CARRY = [["series", "Each series starts again at 0"], ["season", "From the boat's last handicap race this season"], ["last_race", "From the boat's last handicap race ever"]];
 const DROPS = { max: 40, hint: "4,8,16 drops one from the 4th, two from the 8th and three from the 16th. End with +8 to drop one more for every 8 after that. Empty: none are dropped." };
@@ -62,11 +63,11 @@ async function oneSetup(o, id) {
 }
 /** The standings, and what can be done with them. */
 export async function series(o, id) {
-  const mine = runsResults(o), [[s], t, formats, seasons, [st]] = await Promise.all([run(db.from("series").select("*,series_events(event_id,races)").eq("id", id)), rpc("series_table", { p_id: id }), run(db.from("racing_formats").select("id,name").or(`org_id.is.null,org_id.eq.${o.id}`)),
+  const mine = runsResults(o), [[s], saved, formats, seasons, [st]] = await Promise.all([run(db.from("series").select("*,series_events(event_id,races)").eq("id", id)), rpc("series_table", { p_id: id }), run(db.from("racing_formats").select("id,name").or(`org_id.is.null,org_id.eq.${o.id}`)),
     run(db.from("seasons").select("id,label,start_date,end_date").eq("org_id", o.type === "club" ? o.state_id : o.id)), o.type === "club" ? run(db.from("states_public").select("slug").eq("id", o.state_id)) : []]);
   if (!s) throw new AppError("This series was not found, or your role does not open it.");
   const format = formats.find((f) => f.id === s.format_id);
-  const season = seasons.find((x) => x.id === s.season_id), done = t.days.filter((d) => d.status), done2 = t.lines[0]?.days ?? [], provisional = done.some((d) => d.status !== "published");
+  const season = seasons.find((x) => x.id === s.season_id);
   const cell = (l, d) => { const x = l.days.find((y) => y.event === d.event); if (!x) return ""; return x.dropped ? h("s", null, num(x.nett)) : num(x.nett); };
   const pickDays = async () => {
     const rows = await every(() => { const q = db.from("events").select("id,name,start_date,end_date").gte("start_date", season.start_date).lte("start_date", season.end_date).neq("status", "withdrawn").order("start_date").order("id"); return o.type === "club" ? q.eq("org_id", o.id) : o.type === "state" ? q.eq("state_id", o.id).neq("tier", "club") : q.eq("tier", "national"); });
@@ -75,10 +76,25 @@ export async function series(o, id) {
       const ids = new FormData(el).getAll("day"); await rpc("save_series", { p_org_id: o.id, p_id: s.id, p: { ...s, events: ids.map((x) => ({ id: x, races: v.races })) } }); b.close(); toast("Saved"); refresh(); } }));
   };
   const page = st ? `${base}/${st.slug}/c/${o.slug}/results/${season?.label}/${s.slug}/` : null;
-  return [subhead(s.name, season?.label ?? "", badge(s.status === "completed" ? "Final" : provisional ? "Under way, provisional" : "Under way"), h("p", null, `${format?.name ?? ""}. `, sys(`${done.length} of ${t.days.length}`), " race days have results. ", page && t.lines.length > 0 && h("a", { href: page }, "See the public page")),
+  const show = (t, away, note) => {
+    const done = t.days.filter((d) => d.status), done2 = t.lines[0]?.days ?? [], provisional = done.some((d) => d.status !== "published" && !away.has(d.id));
+    return [subhead(s.name, season?.label ?? "", badge(s.status === "completed" ? "Final" : provisional ? "Under way, provisional" : "Under way"), h("p", null, `${format?.name ?? ""}. `, sys(`${done.length} of ${t.days.length}`), " race days have results. ", page && saved.lines.length > 0 && h("a", { href: page }, "See the public page")),
       mine && right(small(h("a", { class: "btn", href: `#/org/${o.id}/series/${s.id}/setup` }, "Settings for this series")), h("button", { type: "button", class: "btn", onclick: pickDays }, s.club_series_id ? "Add other race days" : "Choose race days"), action(s.status === "completed" ? "Open it again" : "Finish the series", async () => { await rpc("finish_series", { p_id: s.id, p_done: s.status !== "completed" }); toast("Saved"); refresh(); }, { confirm: s.status === "completed" ? null : `Is ${s.name} over? Helms with fewer than ${s.min_races} races lose their place in the table.` }))),
+    note, t.lines.length > 0 && !t.members_known && s.restrictions.members_only && h("p", { class: "notice" }, `Everyone is in the standings. This series is for members of ${o.short_name ?? o.name} only, and the Portal has no members for this season yet.`),
     t.lines.length ? h("div", { class: "sheet", tabindex: "0", role: "region", "aria-label": "Standings" }, h("table", null, h("thead", null, h("tr", null, ["Place", "Sail", "Helm"].map((x) => h("th", { scope: "col" }, x)), done2.map((d) => { const e = t.days.find((x) => x.id === d.event); return h("th", { scope: "col" }, h("a", { href: `#/org/${o.id}/results/${d.event}`, title: e?.name }, date(e?.date).replace(/^\w+,? /, "").replace(/ \d{4}$/, ""))); }), ["Races", "Total", "Nett"].map((x) => h("th", { scope: "col" }, x)))),
-      h("tbody", null, t.lines.map((l) => h("tr", null, h("td", null, sys(l.rank || "")), h("td", null, l.sail_no), h("th", { scope: "row" }, l.helm, !l.qualified && h("small", null, ` fewer than ${s.min_races} races`)), done2.map((d) => h("td", null, cell(l, d))), h("td", null, sys(l.sailed)), h("td", null, sys(num(l.gross))), h("td", null, sys(num(l.nett)))))))) : h("p", { class: "empty" }, "No results yet. Post the results of a race day and it appears here."),
+      h("tbody", null, t.lines.map((l) => h("tr", null, h("td", null, sys(l.rank || "")), h("td", null, l.sail_no), h("th", { scope: "row" }, l.helm, !l.qualified && h("small", null, ` fewer than ${s.min_races} races`)), done2.map((d) => h("td", null, cell(l, d))), h("td", null, sys(l.sailed)), h("td", null, sys(num(l.gross))), h("td", null, sys(num(l.nett)))))))) : !note && h("p", { class: "empty" }, "No results yet. Post the results of a race day and it appears here."),
     t.left_out.length > 0 && h("details", null, h("summary", null, `Not in this series (${t.left_out.length})`), table([["Helm", (x) => x.helm], ["Why", (x) => x.why]], t.left_out)),
-    h("details", null, h("summary", null, `Race days (${t.days.length})`), table([["Date", (d) => date(d.date)], ["Event", (d) => h("a", { href: `#/org/${o.id}/results/${d.id}` }, d.name)], ["Results", (d) => (d.status ? resultsBadge(d.status) : "None yet")]], t.days))];
+    h("details", null, h("summary", null, `Race days (${t.days.length})`), table([["Date", (d) => date(d.date)], ["Event", (d) => h("a", { href: `#/org/${o.id}/results/${d.id}` }, d.name)], ["Results", (d) => (away.has(d.id) ? "On mySailingResults" : d.status ? resultsBadge(d.status) : "None yet")]], t.days))];
+  };
+  // Results that stay on mySailingResults are read from there each time, and the database adds them up with the others. It keeps no copy.
+  const there = saved.days.filter((d) => !d.status && msrId(d.url)), n = (k) => `${k} race ${k === 1 ? "day" : "days"}`; if (!there.length) return show(saved, new Set());
+  const box = h("div", { class: "stack" }, show(saved, new Set(), h("p", { role: "status" }, `Reading ${n(there.length)} from mySailingResults.`)));
+  (async () => {
+    const answers = await Promise.all(there.map((d) => askMsr(msrId(d.url)).then((x) => ({ event: d.id, ...fromMsr(x) })).catch(() => ({ event: d.id, lost: true })))), days = answers.filter((x) => x.entries).map(({ check, ...x }) => x);
+    try {
+      const t = days.length ? await rpc("series_preview", { p_id: s.id, p_days: days }) : { ...saved, failed: [] }, out = [...answers.filter((x) => x.lost).map((x) => x.event), ...t.failed.map((x) => x.event)], bad = there.filter((d) => out.includes(d.id));
+      box.replaceChildren(...show(t, new Set(days.map((d) => d.event).filter((x) => !out.includes(x))), bad.length > 0 && h("p", { class: "notice" }, `${n(bad.length)} could not be read from mySailingResults and ${bad.length === 1 ? "is" : "are"} not counted: ${bad.map((d) => date(d.date)).join(", ")}. Try again in a few minutes.`)).flat(9).filter(Boolean));
+    } catch (e) { box.replaceChildren(...show(saved, new Set(), problem(e)).flat(9).filter(Boolean)); }
+  })();
+  return box;
 }

@@ -546,7 +546,14 @@ test("results kept on mySailingResults open beside the list, or there in a new t
   assert.deepEqual(await p.locator(".chosen .sheet tbody tr").allInnerTexts(), ["1\t10\tAway Helm1\t1\t3\t4\t2", "2\t20\tAway Helm2\t2\t1\t4\t2"]); assert.equal(await p.locator(".chosen .sheet s").innerText(), "3"); assert.equal(sql(`select count(*) from public.result_sets where event_id = '${own}'`), "0", "no copy is kept");
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/results-open.png` });
   await newTab(p.getByRole("link", { name: "See them on mySailingResults (opens in a new tab)" }), here);
-  answer = null; await go(p, `/org/${club}/results`); await go(p, here); await p.getByText("mySailingResults did not answer").waitFor();
+  // A series counts them too, and they are still not kept.
+  const four = (list) => ({ ok: true, results: list.map((n, i) => ({ ...boat(n, { r1: `${i + 1}.0` }), nettScore: `${i + 1}.0` })) }); answer = four([3, 1, 2, 4]);
+  const sum = sql(`insert into public.series (org_id, season_id, name, slug, format_id, min_races, restrictions) select '${club}', n.id, 'Away series ${run}', 'away-${run}', f.id, 1, '{}' from public.seasons n, public.racing_formats f where n.org_id = '${nsw}' and current_date between n.start_date and n.end_date and f.org_id is null and f.name = 'Scratch' returning id`).split("\n")[0];
+  sql(`insert into public.series_events (series_id, event_id) values ('${sum}', '${own}')`);
+  await go(p, `/org/${club}/series/${sum}`); await p.locator(".chosen .sheet tbody tr").nth(3).waitFor(); 
+  assert.deepEqual((await p.locator(".chosen .sheet tbody tr").allInnerTexts()).map((x) => x.split("\t").slice(0, 3).join(" ")), ["1 30 Away Helm3", "2 10 Away Helm1", "3 20 Away Helm2", "4 40 Away Helm4"]); assert.equal(sql(`select count(*) from public.result_sets where event_id = '${own}'`), "0");
+  answer = null; await go(p, `/org/${club}/results`); await go(p, `/org/${club}/series/${sum}`); await p.getByText("1 race day could not be read").waitFor();
+  await go(p, `/org/${club}/results`); await go(p, here); await p.getByText("mySailingResults did not answer").waitFor();
   await p.context().close();
 });
 test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
