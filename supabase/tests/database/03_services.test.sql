@@ -211,6 +211,7 @@ select is((select count(*)::int from ticket_messages), 1, 'the raiser does not s
 select pg_temp.logout();
 
 -- ------------------------------------------------------------ access recovery
+update app_settings set value = '"send"' where key = 'email_mode'; update feature_flags set enabled = true where key = 'email';
 select pg_temp.login('official');
 select is(request_club_access(pg_temp.t('svc-b')), 'cooling_off', 'a listed official starts the 72 hours');
 select is((select count(*)::int from my_roles()), 0, 'without access yet');

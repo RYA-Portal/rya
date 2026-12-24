@@ -43,10 +43,11 @@ export async function officials(o) {
 
 // ------------------------------------------------------------ access
 export async function access(o) {
-  const [rows, roles] = await Promise.all([rpc("org_access", { p_org_id: o.id }), rpc("grantable_roles", { p_org_id: o.id })]);
+  const [rows, roles, sends] = await Promise.all([rpc("org_access", { p_org_id: o.id }), rpc("grantable_roles", { p_org_id: o.id }), rpc("sends_email", { p_org_id: o.id })]);
   const admins = rows.filter((r) => r.kind === "role" && r.role === "club_admin").length;
   const give = () => { const box = modal("Give access", form([{ name: "p_email", label: "Email address", type: "email", required: true, wide: true }, { name: "p_role", label: "Role", type: "select", required: true, options: roles.map((r) => [r.code, r.label]) }], null, { label: "Give access", submit: async (v) => { await rpc("grant_role", { ...v, p_org_id: o.id }); box.close(); toast(`${v.p_email} now has this role, or gets it at first sign in`); refresh(); } })); };
   return [title(o, "Access"), h("p", null, "Who can work in the Portal here. Someone without an account gets the role when they first sign in with that address."),
+    !sends && h("p", { class: "notice" }, "Email is switched off, so nobody is told when you give them access. Tell them yourself, and ask them to create an account with the same address."),
     o.type === "club" && admins < 2 && h("p", { class: "notice" }, "Keep at least two club admins, so the club is never locked out."),
     table([["Email", (r) => r.email], ["Role", (r) => r.label], ["Status", (r) => (r.kind === "role" ? `Since ${date(r.since)}` : badge("Invited"))],
       ["", (r) => (r.kind === "role" ? action("End role", async () => { await rpc("end_role", { p_id: r.id }); toast("Role ended"); refresh(); }, { confirm: `End ${r.label} for ${r.email}? It stops at once.` }) : action("Withdraw invitation", async () => { await rpc("revoke_invite", { p_id: r.id }); refresh(); }))]], rows, "Nobody has access yet."),

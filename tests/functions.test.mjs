@@ -32,12 +32,12 @@ before(async () => {
   });
   await new Promise((r) => resend.listen(9798, "0.0.0.0", r));
   // Old emails are parked, so these tests only send their own.
-  sql(`update email_outbox set status = 'logged' where status in ('pending','sending'); update app_settings set value = '"send"' where key = 'email_mode';
+  sql(`update email_outbox set status = 'logged' where status in ('pending','sending'); update app_settings set value = '"send"' where key = 'email_mode'; update feature_flags set enabled = true where key = 'email';
        update app_settings set value = '"notify@mail.example"' where key = 'email_from'; update app_settings set value = '"https://site.example/rya/"' where key = 'site_url'; delete from rate_limits where bucket like 'help-%' or bucket like 'error-%';`);
 });
 after(() => {
   msr.close(); resend.close();
-  sql(`update app_settings set value = '"log"' where key = 'email_mode'; update app_settings set value = '""' where key in ('email_from','site_url');
+  sql(`update app_settings set value = '"log"' where key = 'email_mode'; update app_settings set value = '""' where key in ('email_from','site_url'); update feature_flags set enabled = false where key = 'email';
        delete from tickets where raised_by_email like '%-${tag}@mail.example'; delete from ticket_requests where email like '%-${tag}@mail.example'; delete from client_errors where message like '%${tag}%';
        delete from email_suppressions where email like '%-${tag}@mail.example'; delete from email_outbox where recipient like '%-${tag}@mail.example';delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
        delete from events where org_id = '${club}'; delete from inbound_tokens where token_hash = '${sha(token)}';
@@ -268,10 +268,12 @@ test("public: unsubscribe from the email and from the page", async () => {
   assert.equal((await pub("unsubscribe", { token: token.replace(/.$/, (c) => (c === "0" ? "1" : "0")) })).status, 404, "a changed token is refused");
 });
 test("public: a question goes from the form to the State and back", async () => {
-  assert.deepEqual(await (await pub("help")).json(), { open: true });
+  assert.deepEqual(await (await pub("help")).json(), { open: true, off: [] });
   const q = { org: club, email: mail("asks"), category: "other", subject: `When ${tag}`, body: "Which days?" };
   assert.equal((await pub("help", { ...q, website: "http://spam" })).status, 202); assert.equal((await pub("help", { ...q, org: "x" })).status, 422);
   assert.equal(sql(`select count(*) from ticket_requests where email = '${mail("asks")}'`), "0", "robots and bad forms leave nothing");
+  const state = (await sql(`select state_id from orgs where id = '${club}'`)).trim(), email = (on) => sql(`update feature_flags set enabled = ${on} where key = 'email' and scope_org_id = '${state}'`);
+  email(false); assert.deepEqual((await (await pub("help")).json()).off, [state]); assert.deepEqual(await (await pub("help", q)).json(), { error: "EMAIL_OFF" }, "a State without email takes no questions"); email(true);
   assert.equal((await pub("help", q)).status, 202); await send();
   const token = sent.find((m) => m.to[0] === mail("asks")).text.match(/help\/ticket\/#(\S+)/)[1], ticket = async (more) => (await pub("ticket", { token, ...more })).json();
   assert.equal((await ticket({ action: "view" })).state, "unconfirmed"); assert.equal((await ticket({ action: "confirm" })).state, "open");

@@ -7,7 +7,7 @@ const AUDIENCE = { members: "Members", clubs: "Clubs and their admins", owners: 
 const people = (n) => `${n} ${n === 1 ? "person" : "people"}`;
 
 export async function notices(o) {
-  const rows = await rpc("notice_list", { p_org_id: o.id }), count = h("p", { class: "notice", "aria-live": "polite" }), only = o.type === "club" ? "members" : o.type === "class" ? "owners" : null;
+  const [rows, sends] = await Promise.all([rpc("notice_list", { p_org_id: o.id }), rpc("sends_email", { p_org_id: o.id })]), count = h("p", { class: "notice", "aria-live": "polite" }), only = o.type === "club" ? "members" : o.type === "class" ? "owners" : null;
   const args = (v) => { const audience = only ?? v.audience, narrow = audience !== "clubs"; return { p_org_id: o.id, p_audience: audience, p_types: narrow ? v.types ?? [] : [], p_class_id: narrow ? v.class_id ?? null : null }; };
   const who = (n) => [AUDIENCE[n.audience], n.types.length ? n.types.map(words).join(", ") : null, state.classes.find((c) => c.id === n.class_id)?.code].filter(Boolean).join(", ");
   let asked = 0, last;
@@ -36,9 +36,10 @@ export async function notices(o) {
   const open = (n) => { const b = modal(n.subject, h("div", null, h("p", null, `${who(n)}. Written by ${n.by ?? "someone who has left"}, ${when(n.at)}.`), h("pre", { class: "mail" }, n.body),
     n.status === "waiting" && h("p", { class: "actions" }, !n.mine && action("Agree and send", async () => { const c = await rpc("decide_notice", { p_id: n.id, p_send: true }); b.close(); toast(`On its way to ${people(c)}`); refresh(); }, { kind: "primary" }),
       action(n.mine ? "Take it back" : "Do not send", async () => { await rpc("decide_notice", { p_id: n.id, p_send: false }); b.close(); toast("It will not be sent"); refresh(); })))); };
-  const how = (n) => (n.status === "waiting" ? badge("Waits for a second admin", "b-provisional") : n.status === "refused" ? "Not sent" : [`${n.gone} of ${n.recipients} sent`, n.waiting > 0 && `${n.waiting} still to go`, n.failed > 0 && `${n.failed} not delivered`].filter(Boolean).join(", "));
+  const how = (n) => (n.status === "waiting" ? badge("Waits for a second admin", "b-provisional") : n.status === "refused" ? "Not sent" : [`${n.gone} of ${n.recipients} ${sends ? "sent" : "written"}`, n.waiting > 0 && `${n.waiting} still to go`, n.failed > 0 && `${n.failed} not delivered`].filter(Boolean).join(", "));
   return [h("h1", null, "Notices", h("small", null, o.name)),
     h("p", null, "For news about racing, meetings and membership. You can send two in 7 days. Replies go to the contact email in Details, and everyone can stop notices with a link in the email."),
+    !sends && h("p", { class: "notice" }, "Email is switched off. A notice goes to the Inbox of people who have an account, and nobody gets an email."),
     panel("Write a notice", el),
     panel("Sent notices", table([["When", (n) => when(n.at)], ["Subject", (n) => h("button", { type: "button", class: "linkish", onclick: () => open(n) }, n.subject)], ["To", who], ["Sent", how]], rows, "No notices yet."))];
 }

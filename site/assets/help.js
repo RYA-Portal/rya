@@ -3,6 +3,7 @@ const $ = (s) => document.querySelector(s), api = $("meta[name=rya-api]")?.conte
 const SAY = {
   EMAIL: "Check the email address.", FIELDS: "Fill in every field. The text can be up to 5,000 characters.", ORG: "Choose your club or State.",
   TOO_MANY: "That is the most we can take for now. Try again later.", CLOSED: "The form is closed right now. You can still sign in to the Portal and raise a ticket.",
+  EMAIL_OFF: "This State takes questions in the Portal only. Sign in and raise a ticket.",
   GONE: "This link does not work any more. Links to confirm a question last 7 days.",
 };
 async function call(path, body) {
@@ -23,7 +24,7 @@ async function during(btn, box, work) {
 
 const ask = $("[data-ask]");
 if (ask && api) {
-  call("help").then((r) => { ask.hidden = !r.open; }, () => {});
+  call("help").then((r) => { for (const g of ask.querySelectorAll("optgroup")) if (r.off?.includes(g.querySelector("option")?.value)) g.remove(); ask.hidden = !r.open; }, () => {});
   const q = new URLSearchParams(location.search); if (q.has("for")) ask.elements.org.value = q.get("for");
   ask.addEventListener("submit", (e) => {
     e.preventDefault();

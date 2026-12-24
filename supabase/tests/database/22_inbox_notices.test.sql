@@ -84,7 +84,7 @@ select pg_temp.login('adm'); select is(pg_temp.try(format('select decide_notice(
 
 -- ------------------------------------------------------------ the daily limit
 select pg_temp.logout(); delete from email_outbox where code <> 'NOTICE';
-update app_settings set value = '"send"' where key = 'email_mode'; update app_settings set value = '"p@test.example"' where key = 'email_from'; update app_settings set value = '"https://x.example/"' where key = 'site_url'; update app_settings set value = '2' where key = 'notices_a_day';
+update app_settings set value = '"send"' where key = 'email_mode'; update feature_flags set enabled = true where key = 'email'; update app_settings set value = '"p@test.example"' where key = 'email_from'; update app_settings set value = '"https://x.example/"' where key = 'site_url'; update app_settings set value = '2' where key = 'notices_a_day';
 update email_outbox set status = 'pending'; update email_outbox set status = 'sent', sent_at = now() where id in (select id from email_outbox limit 2);
 select app.queue_email('ROLE_GRANTED', pg_temp.t('note-a'), 'adm@test.example', '{}', 'test', null);
 select is((select string_agg(x ->> 'to', ' ') from jsonb_array_elements(svc_email_claim(5)) x), 'adm@test.example', 'past the daily number, notices wait and other emails go');

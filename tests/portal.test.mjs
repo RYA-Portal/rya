@@ -355,7 +355,7 @@ test("a club sends a notice, and a member reads it in the inbox", async () => {
       insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select m.id, '${nsw}', '${one}', s.id, 'active' from m, public.seasons s where s.org_id = '${nsw}' and current_date between s.start_date and s.end_date`);
     await send.getByLabel("Social").check(); await send.getByLabel("Social").uncheck(); await c.reload(); await c.getByText("Goes to 1 person.").waitFor();
     await send.locator("[name=subject]").fill("Working bee"); await send.locator("[name=body]").fill("Come on <b>Sunday</b>.\n\nSee https://example.org/map."); await press(c, "Send the notice");
-    await press(c.locator("dialog").last(), "Send it"); await toast(c, "On its way to 1 person"); await c.getByText("1 of 1 sent").waitFor();
+    await press(c.locator("dialog").last(), "Send it"); await toast(c, "On its way to 1 person"); await c.getByText("1 of 1 written").waitFor();
     if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/notices.png`, fullPage: true });
     const m = await open(mail("nmem")); await m.locator("#usernav .count", { hasText: "1" }).waitFor(); await go(m, "/inbox"); await m.getByText("Working bee").click();
     await m.getByText("Come on <b>Sunday</b>.").waitFor(); assert.equal(await m.locator(".message a[href^=http]").getAttribute("href"), "https://example.org/map"); await m.locator("#usernav .count").waitFor({ state: "detached" });
@@ -525,6 +525,11 @@ test("a visitor asks for help with no sign-in, and a system admin runs email", a
   const s = await open(mail("root")); await twoStep(s); await go(s, `/org/${id("arya")}/system`); const box = s.locator("section", { hasText: "Email sending" });
   await box.locator("[name=p_from]").fill("notify@mail.example"); await box.locator("[name=p_on]").check(); await press(box, "Save"); await toast(s, "Saved"); await s.getByText("Emails are sent from notify@mail.example").waitFor();
   try {
+    await go(s, `/org/${club}/access`); await s.getByText("Email is switched off, so nobody is told").waitFor(); await go(s, `/org/${id("arya")}/system`);
+    await v.goto(SITE + "help/"); await v.getByText("Something else").waitFor(); assert.equal(await v.locator("[data-ask]").isVisible(), false, "and while every State is off");
+    const line1 = s.locator("tr", { hasText: "New South Wales" }).filter({ hasText: "Switch on" }); await press(line1, "Switch on"); await press(s.locator("dialog").last(), "Switch on"); await toast(s, "Saved");
+    assert.equal(sql("select string_agg(o.slug, ' ') from public.feature_flags f join public.orgs o on o.id = f.scope_org_id where f.key = 'email' and f.enabled"), "nsw");
+    if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/system.png` });
     assert.equal(sql("select value #>> '{}' from public.app_settings where key = 'site_url'"), SITE);
     await press(s, "Send me a test"); await toast(s, "Test on its way");
     const sw = s.locator("section", { hasText: "Send event reminders" }); assert.equal(await sw.locator("[name=on]").isChecked(), false, "event reminders start switched off");
@@ -543,7 +548,7 @@ test("a visitor asks for help with no sign-in, and a system admin runs email", a
     await v.goto(`${SITE}help/ticket/#wrong`); await v.reload(); await v.getByText("does not work any more").waitFor();
     sql(`update public.email_outbox set status = 'failed', last_error = 'Test failure' where recipient = '${mail("root")}'`);
     await go(s, `/org/${id("arya")}/emails`); const line = s.locator("tr", { hasText: "Test failure" }); await press(line, "Send again"); await toast(s, "It goes out"); assert.match(sql(`select status || generation from public.email_outbox where recipient = '${mail("root")}'`), /1$/);
-  } finally { sql(`update public.app_settings set value = '"log"' where key = 'email_mode'; update public.email_outbox set status = 'logged' where status = 'pending'`); }
+  } finally { sql(`update public.app_settings set value = '"log"' where key = 'email_mode'; update public.feature_flags set enabled = false where key = 'email'; update public.email_outbox set status = 'logged' where status = 'pending'`); }
 });
 
 test("a script error on a page reaches the System screen", async () => {
