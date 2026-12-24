@@ -531,16 +531,22 @@ test("cards: a judge gives one with no signal, the scores follow, and the race o
   sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 
-test("results kept on another site open in a new tab, and the Portal stays where it was", async () => {
+test("results kept on mySailingResults open beside the list, or there in a new tab", async () => {
   const url = "https://mysailingresults.com/results/1", own = sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status, results_url) values ('${club}', '${nsw}', 'Away day ${run}', current_date - 3, current_date - 3, 'club', 'completed', '${url}') returning id`).split("\n")[0];
   await makeUser(mail("away"), "smmc", "club_admin");
-  const p = await open(mail("away")), link = p.getByRole("link", { name: "Open results (opens in a new tab)" });
-  await p.context().route("https://mysailingresults.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>Their results</title>" }));
-  for (const [path, spot] of [[`/org/${club}/results`, p.locator("tr", { hasText: `Away day ${run}` })], [`/org/${club}/event/${own}`, p.locator("#main")], [`/org/${club}/results/${own}`, p.locator("#main")]]) {
-    await go(p, path); assert.equal(await p.getByText("On another site").count(), 0);
-    const [tab] = await Promise.all([p.waitForEvent("popup"), spot.locator(link).click()]); await tab.waitForLoadState(); assert.equal(tab.url(), url); await tab.close(); await at(p, path);
-  }
-  if (process.env.SHOTS) { await go(p, `/org/${club}/results`); await p.screenshot({ path: `${process.env.SHOTS}/results-list.png` }); }
+  const p = await open(mail("away"));
+  const boat = (n, results) => ({ comppos: String(n), compsailno: String(n * 10), compname: `Away Helm${n}`, compclubname: "", fleet: "", grossScore: "4.0", nettScore: "2.0", results, racecodes: {}, compemail: "x@example.test" });
+  let answer = { ok: true, results: [boat(1, { r1: "1.0", r2: "(3.0)" }), boat(2, { r1: "2.0", r2: "1.0" })] };
+  await p.context().route("https://mysailingresults.com/**", (r) => (r.request().url().includes("/api/") ? (answer ? r.fulfill({ json: answer, headers: { "access-control-allow-origin": "*" } }) : r.abort()) : r.fulfill({ contentType: "text/html", body: "<title>Their results</title>" })));
+  const newTab = async (link, path) => { const [tab] = await Promise.all([p.waitForEvent("popup"), link.click()]); await tab.waitForLoadState(); assert.equal(tab.url(), url); await tab.close(); await at(p, path); };
+  await go(p, `/org/${club}/event/${own}`); await newTab(p.getByRole("link", { name: "Open results (opens in a new tab)" }), `/org/${club}/event/${own}`);
+  // From the list they open beside it, as mySailingResults has them.
+  const here = `/org/${club}/results/${own}`, line = p.locator(".lists tr", { hasText: `Away day ${run}` });
+  await go(p, `/org/${club}/results`); await line.getByRole("link", { name: "Open results" }).click(); await at(p, here); await p.locator(".lists tr.on", { hasText: `Away day ${run}` }).waitFor();
+  assert.deepEqual(await p.locator(".chosen .sheet tbody tr").allInnerTexts(), ["1\t10\tAway Helm1\t1\t3\t4\t2", "2\t20\tAway Helm2\t2\t1\t4\t2"]); assert.equal(await p.locator(".chosen .sheet s").innerText(), "3"); assert.equal(sql(`select count(*) from public.result_sets where event_id = '${own}'`), "0", "no copy is kept");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/results-open.png` });
+  await newTab(p.getByRole("link", { name: "See them on mySailingResults (opens in a new tab)" }), here);
+  answer = null; await go(p, `/org/${club}/results`); await go(p, here); await p.getByText("mySailingResults did not answer").waitFor();
   await p.context().close();
 });
 test("a race officer enters results, posts them, reads a file and runs a series, and the State approves a State event", async () => {
@@ -550,7 +556,7 @@ test("a race officer enters results, posts them, reads a file and runs a series,
   await makeUser(race, "smmc", "race_officer"); await makeUser(mail("results-state"), "nsw", "results_approver");
   const c = await open(race), box = c.locator("dialog").last(); await go(c, page + own); await c.getByText("Results are not open in this State yet").waitFor();
   sql(`update public.feature_flags set enabled = true where key = 'results' and scope_org_id = '${nsw}'`);
-  await go(c, `/org/${club}/results`); await c.getByRole("link", { name: `Club day ${run}` }).click(); await at(c, page + own); await press(c, "Add a race");
+  await go(c, `/org/${club}/results`); await c.getByRole("link", { name: `Club day ${run}` }).click(); await at(c, page + own); await c.getByRole("link", { name: "Enter the results" }).click(); await press(c, "Add a race");
   const cells = [["1", "2"], ["2", "1"], ["3", "DNF"], ["4", "3"]];
   for (const [i, n] of helms.entries()) { await c.getByLabel(`Helm, line ${i + 1}`, { exact: true }).fill(n); await c.locator(".sheet.edit tbody tr").nth(i).locator("[aria-label^='Sail number']").fill(String(i + 10)); for (const r of [1, 2]) await c.locator(".sheet.edit tbody tr").nth(i).locator(`[aria-label^='Race ${r},']`).fill(cells[i][r - 1]); }
   await c.locator(".sheet.edit tbody tr").nth(3).locator("[aria-label^='Race 1,']").fill("4th"); await press(c, "Save draft"); await c.locator(".error", { hasText: 'race 1: "4th" is not a place or a code' }).waitFor();
@@ -562,7 +568,7 @@ test("a race officer enters results, posts them, reads a file and runs a series,
   await go(c, `/org/${club}/series/new`); await c.locator("[name=name]").fill(`Series ${run}`); await press(c, "Add series"); await toast(c, "Saved"); await press(c, "Choose race days"); await box.getByLabel(`Club day ${run}`).check(); await press(box, "Save"); await c.getByRole("row", { name: helms[1] }).first().waitFor();
   assert.equal(sql(`select count(*) from public.series_lines_public l join public.series_public s on s.id = l.series_id where s.name = 'Series ${run}'`), "4");
 
-  await go(c, page + big); await c.locator("input[type=file]").setInputFiles({ name: "results.csv", mimeType: "text/csv", buffer: Buffer.from(["Sail no,Skipper,Club,R1,R2", ...helms.map((n, i) => `${i + 10},${n},Lake,${i + 1},${4 - i}`)].join("\n")) });
+  await go(c, page + big); await c.getByRole("link", { name: "Enter the results" }).click(); await c.locator("input[type=file]").setInputFiles({ name: "results.csv", mimeType: "text/csv", buffer: Buffer.from(["Sail no,Skipper,Club,R1,R2", ...helms.map((n, i) => `${i + 10},${n},Lake,${i + 1},${4 - i}`)].join("\n")) });
   await toast(c, "4 boats and 2 races read"); await press(c, "Save draft"); await toast(c, "Draft saved"); await press(c, "Mark the unmatched as guests"); await toast(c, "Marked as guests"); await press(c, "Finish and send to New South Wales"); await press(box, "Finish and send to New South Wales"); await toast(c, "Sent"); await c.getByText("Being checked").first().waitFor();
   const s = await open(mail("results-state")), dialog = s.locator("dialog").last(); await twoStep(s); await go(s, "/"); await go(s, `/org/${nsw}/approvals`); await s.getByRole("link", { name: `State day ${run}` }).click(); await at(s, `/org/${nsw}/results/${big}`);
   await press(s, "Send back"); await dialog.locator("[name=note]").fill("Race 2 looks reversed"); await press(dialog, "Send back"); await toast(s, "Done");
@@ -582,10 +588,30 @@ test("a club says how many races its rankings count, and sees who is left out", 
     update public.result_entries set person_id = (select id from public.people where family_name = 'Rank${run}') where set_id = s and helm like 'Ida%'; perform app.publish_results(s); end $$`);
   await makeUser(mail("ranker"), "smmc", "race_officer"); const p = await open(mail("ranker")), rank = p.locator(".panel", { has: p.getByRole("heading", { name: "Class rankings" }) });
   await go(p, `/org/${club}/results`); assert.equal(await p.getByLabel("Best races of the season").count(), 0);
-  await rank.getByRole("button", { name: "Settings for class rankings" }).click(); const box = p.getByRole("dialog"); await box.getByLabel("Best races of the season").fill("12"); assert.equal(await box.getByLabel("General").count(), 0); await box.getByLabel("Dragonflite 65").fill("0"); await press(box, "Save"); await toast(p, "Saved"); assert.equal(rule(), "all 12, DF65 0");
-  await rank.locator("section", { hasText: "IOM" }).getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); assert.deepEqual(await rank.locator("h3 a").allTextContents(), ["IOM", "DF95", "SOL"]);
-  await rank.getByRole("link", { name: "IOM" }).click(); await at(p, `/org/${club}/ranking/${iom}`); await p.getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); await p.locator("tr", { hasText: `Jon Rank${run}` }).getByText(/Not (matched to|on|a member)/).waitFor();
+  await rank.getByRole("link", { name: "Settings for class rankings" }).click(); await at(p, `/org/${club}/ranking/settings`); const box = p.locator(".chosen"); await box.getByLabel("Best races of the season").fill("12"); assert.equal(await box.getByLabel("General").count(), 0); await box.getByLabel("Dragonflite 65").fill("0"); await press(box, "Save"); await toast(p, "Saved"); assert.equal(rule(), "all 12, DF65 0");
+  await rank.locator("tr", { hasText: "IOM" }).getByRole("cell", { name: /^Ida Rank/ }).waitFor(); assert.deepEqual(await rank.locator("td a").allTextContents(), ["IOM", "DF95", "SOL"]);
+  await rank.getByRole("link", { name: "IOM" }).click(); await at(p, `/org/${club}/ranking/${iom}`); await p.locator(".chosen").getByRole("cell", { name: `Ida Rank${run}` }).waitFor(); await p.locator(".chosen tr", { hasText: `Jon Rank${run}` }).getByText(/Not (matched to|on|a member)/).waitFor();
   await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390); sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
+});
+test("the Results page: lists on the left, and the race, series or class that is open on the right", async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `Long list ${i} ${run}`), iom = sql("select id from public.classes where code = 'IOM'");
+  sql(`insert into public.events (org_id, state_id, name, start_date, end_date, tier, status) values ${names.map((n) => `('${club}', '${nsw}', '${n}', current_date - 20, current_date - 20, 'club', 'completed')`).join(",")}`);
+  const own = sql(`insert into public.series (org_id, season_id, name, slug, format_id) select '${club}', s.id, 'Beside ${run}', 'beside-${run}', f.id from public.seasons s, public.racing_formats f where s.org_id = '${nsw}' and current_date between s.start_date and s.end_date and f.org_id is null and f.name = 'Scratch' returning id`).split("\n")[0];
+  await makeUser(mail("columns"), "smmc", "race_officer"); const p = await open(mail("columns")), lists = p.locator(".lists"), chosen = p.locator(".chosen"), box = (l) => l.boundingBox();
+  await go(p, `/org/${club}/results`); await chosen.getByText("Choose a race, a series or a class").waitFor(); assert.deepEqual(await lists.locator("header h2").allInnerTexts(), ["Race results", "Series", "Class rankings"]);
+  assert.equal(await p.getByText("Handicap start times").count() + (await p.getByRole("heading", { name: "Formats" }).count()), 0);
+  // A click anywhere on a line opens it, and the list stays where it was.
+  const row = lists.locator("tr", { hasText: "Long list" }).last(), name = await row.locator("td a").first().innerText(); await row.scrollIntoViewIfNeeded(); const down = () => p.locator(".long").evaluate((el) => el.scrollTop), y = await down(); await row.locator("td").first().click(); await chosen.getByRole("heading", { name }).waitFor();
+  assert.ok(y > 0); assert.equal(await down(), y); await lists.getByRole("heading", { name: "Class rankings" }).waitFor(); assert.ok((await box(chosen)).x > (await box(lists)).x + (await box(lists)).width - 1); await chosen.getByRole("heading", { name }).click({ trial: true }); assert.equal(await lists.locator("tr.on").count(), 1);
+  await lists.getByRole("link", { name: `Beside ${run}` }).click(); await at(p, `/org/${club}/series/${own}`); await chosen.getByRole("heading", { name: `Beside ${run}` }).waitFor(); await chosen.getByText("No results yet. Post the results of a race day").waitFor();
+  await lists.getByRole("link", { name: "Settings for series" }).click(); await at(p, `/org/${club}/series/setup`); const times = p.locator(".panel", { has: p.getByRole("heading", { name: "Handicap start times" }) });
+  await times.locator("[name=recalc]").selectOption("per_event"); await press(times, "Save"); await toast(p, "Saved"); assert.equal(sql(`select recalc from public.club_handicap_settings where club_id = '${club}'`), "per_event"); sql(`delete from public.club_handicap_settings where club_id = '${club}'`);
+  await p.getByRole("link", { name: `Beside ${run}` }).click(); await at(p, `/org/${club}/series/${own}/setup`); await p.locator("[name=min_races]").fill("7"); await press(p, "Save"); await toast(p, "Saved"); await at(p, `/org/${club}/series/${own}`); assert.equal(sql(`select min_races from public.series where id = '${own}'`), "7");
+  if (process.env.SHOTS) for (const [n, path] of [["none", "results"], ["series", `series/${own}`], ["setup", "series/setup"], ["ranks", "ranking/settings"]]) { await go(p, `/org/${club}/${path}`); await p.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); }
+  // On a phone it is one or the other.
+  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await lists.isVisible(), false); await chosen.getByRole("link", { name: "Back to the lists" }).click(); await at(p, `/org/${club}/results`); assert.equal(await chosen.isVisible(), false);
+  for (const path of ["results", "series/setup", `series/${own}`, `series/${own}/setup`, "ranking/settings", `ranking/${iom}`]) { await go(p, `/org/${club}/${path}`); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390, path); }
+  sql(`delete from public.series where id = '${own}'; delete from public.events where name like 'Long list % ${run}'`);
 });
 test("a ticket goes to the State and back", async () => {
   await makeUser(mail("asker"), "smmc", "club_admin"); await makeUser(mail("helper"), "nsw", "state_admin");

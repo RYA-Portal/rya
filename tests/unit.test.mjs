@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
-import { fromJurySheet, fromMsr, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
+import { fromJurySheet, fromMsr, fromMsrTable, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
 import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
@@ -114,6 +114,9 @@ test("results file: an answer from mySailingResults", () => {
   const x = fromMsr({ ok: true, event: { clubBank: "123" }, results: [boat(1, { r1: "1.0", r2: "(2.0)", r10: "1.0" }), boat(2, { r1: "2.0", r2: "1.0", r10: "(3.0)" }, { r10: "DNF" })] });
   assert.deepEqual(x.entries, [{ sail_no: "10", helm: "Helm 1" }, { sail_no: "20", helm: "Helm 2" }], "nothing else is kept"); assert.deepEqual(x.check, [4, 4]); assert.deepEqual(x.races.map((r) => r.no), [1, 2, 10]);
   assert.deepEqual(x.races[2].results, [{ e: 0, place: 1 }, { e: 1, code: "DNF" }]); assert.equal(fromMsr({ ok: true, results: [] }), null);
+  const look = fromMsrTable({ results: [boat(1, { r1: "1.0", r2: "(2.0)", r10: "1.5" }, [], { grossScore: "4.5" }), boat(2, { r1: "2.0", r10: "(3.0)" }, { r10: "DNF" })] });
+  assert.deepEqual(look.races, ["1", "2", "10"]); assert.deepEqual(look.lines[0], { fleet: "", place: "1", sail_no: "10", helm: "Helm 1", club: "", scores: [{ text: "1", dropped: false }, { text: "2", dropped: true }, { text: "1.5", dropped: false }], total: "4.5", nett: "4" });
+  assert.deepEqual(look.lines[1].scores.slice(1), [{ text: "", dropped: false }, { text: "3 DNF", dropped: true }]); assert.equal(fromMsrTable({ error: "none" }), null);
 });
 test("results file: a table from Sailwave, TopYacht or a spreadsheet", () => {
   const rows = [["State Championship"], ["Rank", "Fleet", "SailNo", "HelmName", "Club", "R1", "R2", "R3", "Total", "Nett"], ["1st", "", "12", "Ann Able", "Lake", "1.0", "(2.5)", "1", "4.5", "2"], ["2nd", "", "7", "Bob Baker", "Lake", "3.4 SCP", "2.5", "2", "7.9", "4.5"], ["3rd", "", "9", "Cat Cole", "Bay", "3.0", "1.0", "(6.0 DNF)", "10", "4"], ["4th", "", "10", "Dan Dee", "Bay", "4", "4", "RDG 3.5", "11.5", "7.5"]];

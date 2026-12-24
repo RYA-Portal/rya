@@ -71,6 +71,14 @@ export function fromMsr(answer) {
   return { entries, races, check };
 }
 
+/** The same answer as a table to look at, with the places, totals and dropped races as mySailingResults has them. */
+export function fromMsrTable(answer) {
+  const list = Array.isArray(answer?.results) ? answer.results : [], races = [...new Set(list.flatMap((c) => Object.keys(c.results ?? {})))].filter((k) => /^r\d{1,2}$/i.test(k)).map((k) => k.slice(1)).sort((a, b) => a - b), num = (v) => { const t = String(v ?? "").trim(); return t && !Number.isNaN(Number(t)) ? String(Number(t)) : t; };
+  if (!list.length || !races.length) return null;
+  const score = (c, no) => { const t = String(c.results?.[`r${no}`] ?? "").trim(), n = t.replace(/[()]/g, "").trim(); return { text: [num(n), c.racecodes?.[`r${no}`]].filter(Boolean).join(" "), dropped: t.startsWith("(") }; };
+  return { races, lines: list.map((c) => ({ fleet: String(c.fleet ?? ""), place: String(c.comppos ?? ""), sail_no: String(c.compsailno ?? ""), helm: String(c.compname ?? ""), club: String(c.compclubname ?? ""), scores: races.map((no) => score(c, no)), total: num(c.grossScore), nett: num(c.nettScore) })) };
+}
+
 /** text: the whole file. csv: splits text into rows. */
 export function readResults(text, csv) {
   if (/^\s*\{/.test(text)) { let f; try { f = JSON.parse(text); } catch { fail("The file is damaged. Make it again and try once more."); } return fromRaceDay(f); }
