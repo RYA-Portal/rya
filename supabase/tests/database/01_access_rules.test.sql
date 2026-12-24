@@ -83,6 +83,8 @@ select is(pg_temp.try('select key_hash from sync_keys'), '42501', 'key hashes ca
 select is(pg_temp.try('update app_settings set value = ''"send"'''), '0', 'club admin cannot change settings');
 select pg_temp.logout();
 
+insert into club_msr_config (club_id, enabled, msr_club_id) values (pg_temp.o('test-a'), false, 990001);
+
 -- ------------------------------------------------------------ club without a role, and a race officer
 select pg_temp.login('nobody');
 select is((select count(*)::int from orgs) + (select count(*)::int from events) + (select count(*)::int from officials) + (select count(*)::int from user_roles), 0, 'a login with no role reads nothing');
@@ -90,6 +92,8 @@ select pg_temp.logout();
 select pg_temp.login('race');
 select is(pg_temp.try(format('insert into events (org_id, name, start_date, end_date, tier) values (%L, %L, %L, %L, %L)', pg_temp.o('test-a'), 'Race officer day', '2027-03-06', '2027-03-06', 'club')), '1', 'race officer adds a club event');
 select is(pg_temp.try(format('insert into officials (org_id, person_name, title) values (%L, %L, %L)', pg_temp.o('test-a'), 'Cy Cole', 'Treasurer')), '42501', 'race officer cannot add officials');
+select is(msr_club_number(pg_temp.o('test-a')), 990001, 'race officer reads the club''s number on mySailingResults');
+select is((select count(*)::int from club_msr_config), 0, 'but not the settings that name its key');
 select pg_temp.logout();
 
 -- ------------------------------------------------------------ state admin and two-step login
@@ -286,5 +290,6 @@ select isnt((select count(*)::int from calendar_public where host_slug = 'test-a
 -- ------------------------------------------------------------ audit never copies key values
 select is((select count(*)::int from audit_log where table_name = 'sync_keys' and (old is not null or new is not null)), 0, 'audit log holds no key values');
 
+select is(has_function_privilege('anon', 'public.msr_club_number(uuid)', 'execute'), false, 'visitors cannot ask for a club''s number');
 select * from finish();
 rollback;
