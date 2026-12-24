@@ -70,9 +70,22 @@ select pg_temp.day('Club day', 'club', 15, array['Pip Ann Quy Bob Cat Dan','Bob 
 select is(pg_temp.why('club'), 'Club day: yes, Three boats: No scratch races that count, Handicap day: No scratch races that count', 'only scratch races with enough boats');
 select is(app.rank_org(pg_temp.t('club')), 0, 'no ranking until someone says how many races count');
 select is(pg_temp.as('stateU', $$ select public.save_ranking_rules(pg_temp.t('nsw'), 'club', '[{"best":1}]') $$), '0', 'the State can say it for every club'); select app.run_rankings(true);
-select is(pg_temp.now('club'), '1 Bob 1, 2 Ann 1, 3 Cat 3, 4 Dan 4', 'by place in the class, whoever else was in the race');
+select is(pg_temp.now('club'), '1 Bob 100, 2 Ann 75, 3 Cat 50, 4 Dan 25', 'by place in the class on the day, whoever else was in the race');
 select is(pg_temp.as('clubU', $$ select public.save_ranking_rules(pg_temp.t('club'), 'club', '[{"best":20}]') $$), '1', 'or the club for itself');
-select is(pg_temp.now('club'), '1(1) Bob 3, 2(2) Ann 3, 3(3) Cat 6, 4(4) Dan 9', 'all its races when there are fewer');
+select is(pg_temp.now('club'), '1(1) Bob 100, 2(2) Ann 75, 3(3) Cat 50, 4(4) Dan 25', 'all its rounds when there are fewer');
+-- 100 x (boats - place + 1) / boats. Eight boats, and Cat finishes no race
+select pg_temp.day('Big day', 'club', 12, array['Ann Ga Gb Gc Bob Gd Eve / Cat']) as big \gset
+create function pg_temp.rules(p text) returns text language sql as $f$ select pg_temp.as('clubU', format('select public.save_ranking_rules(pg_temp.t(''club''), ''club'', %L)', p)) || ' ' || pg_temp.now('club') $f$;
+select is(pg_temp.rules('[{"best":1}]'), '1 1(2) Ann 100, 2(1) Bob 100, 3(3) Cat 50, 4(4) Dan 25, 5 Eve 25', 'the best round. A tie goes to more wins, then seconds and so on, and then to the latest round');
+select is(pg_temp.rules('[{"best":8}]'), '1 1(1) Ann 175, 2(2) Bob 150, 3(3) Cat 50, 4(4) Dan 25, 5(5) Eve 25', 'the rounds are added up. A missed round is 0, and so is one with no race finished');
+select is(pg_temp.rules('[{"best":8,"dnf_last":true}]'), '1 1(1) Ann 175, 2(2) Bob 150, 3(3) Cat 62.5, 4(4) Dan 25, 5(5) Eve 25', 'or the points for last place, for turning up');
+select is(pg_temp.rules('[{"best":8,"weighted":true}]'), '1 1(1) Ann 153, 2(2) Bob 120.7, 3(3) Cat 35.4, 4(5) Eve 25, 5(4) Dan 17.7', 'big rounds can be worth more: 4 boats of 8 is the square root of a half');
+select is((select r.weighted::text || r.dnf_last from rankings_public r where r.org_id = pg_temp.t('club') and r.class = 'IOM'), 'truefalse', 'and the public page can say how it is scored');
+select is((select x ->> 'points' || ' ' || (x ->> 'place') || ' ' || (x ->> 'field') from ranking_lines_public l join rankings_public r on r.id = l.ranking_id and r.org_id = pg_temp.t('club'), jsonb_array_elements(l.scores) x where l.name = 'Bob Rank' and x ->> 'event' = :'big'), '50 5 8', 'with each round');
+select pg_temp.rules('[{"best":8}]'); select pg_temp.day('Tied day', 'club', 11, array['Ann Bob Cat Dan']) as tied \gset
+update results t set place = 2 from result_entries n join result_sets q on q.id = n.set_id where n.id = t.entry_id and q.event_id = :'tied' and n.helm = 'Cat Rank';
+select is((select string_agg(helm || ' ' || trim_scale(place) || ' ' || trim_scale(points), ', ' order by helm) from app.ranking_scores(pg_temp.t('club'), pg_temp.t('IOM')) where event_id = :'tied' and place between 1.1 and 3), 'Bob Rank 2.5 62.5, Cat Rank 2.5 62.5', 'a tie on the day shares the points of its places');
+update result_sets set status = 'withdrawn' where event_id in (:'big', :'tied');
 select is(pg_temp.as('clubU', format('select public.save_ranking_rules(pg_temp.t(''club''), ''club'', ''[{"best":20},{"class_id":"%s","best":0}]'')', pg_temp.t('IOM'))), '1', 'a class can have none');
 select is((select count(*)::int from rankings_public where level = 'club'), 0, 'then nothing shows'); select pg_temp.as('clubU', $$ select public.save_ranking_rules(pg_temp.t('club'), 'club', '[{"best":2}]') $$);
 

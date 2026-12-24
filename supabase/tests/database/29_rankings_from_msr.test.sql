@@ -35,7 +35,7 @@ select is(pg_temp.as('raceU', $$ select string_agg(x ->> 'url', ' ') from jsonb_
 select is(app.ranking_away(pg_temp.t('club'), pg_temp.t('DF65')), '[]', 'a class the club does not rank has none');
 create temp table kept as select array[(select count(*) from result_sets), (select count(*) from result_entries), (select count(*) from people), (select count(*) from state_members), (select count(*) from memberships), (select count(*) from ranking_snapshots), (select count(*) from audit_log), (select count(*) from email_outbox)] as n;
 select jsonb_build_array(pg_temp.day('day1', array['Ann Bob Cat Dan','Bob Ann Cat Dan']), pg_temp.day('day2', array['Bob Ann Cat Dan Eve']), pg_temp.day('hcp', array['Dan Cat Bob Ann']), pg_temp.day('late', array['Dan Cat Bob Ann'])) as days \gset
-select is(pg_temp.lines(pg_temp.preview('raceU', :'days')), '1 Bob 2, 2 Ann 3, 3 Cat 6, 4 Dan 8, 5 Eve 11', 'the best two scratch races of each helm. A missing score is one more than those ranked. Handicap races, and a day that is not final yet, do not count');
+select is(pg_temp.lines(pg_temp.preview('raceU', :'days')), '1 Bob 200, 2 Ann 155, 3 Cat 110, 4 Dan 65, 5 Eve 20', 'the points of two rounds, one of 4 boats and one of 5. A missed round is 0. Handicap races, and a day that is not final yet, do not count');
 select is(pg_temp.preview('raceU', :'days') -> 'members_known', 'false', 'with no members in the Portal everyone counts, and the screen can say so');
 select is((select string_agg((x ->> 'name') || ': ' || coalesce(x ->> 'note', 'yes'), ', ') from jsonb_array_elements(pg_temp.preview('raceU', :'days') -> 'events') x), 'IOM Scratch: yes, iom scratch: yes, IOM Handicap: No scratch races that count', 'and it says which days count');
 select is((select array[(select count(*) from result_sets), (select count(*) from result_entries), (select count(*) from people), (select count(*) from state_members), (select count(*) from memberships), (select count(*) from ranking_snapshots), (select count(*) from audit_log), (select count(*) from email_outbox)]), (select n from kept), 'nothing is kept: no results, people, members, ranking, log or email');
@@ -45,7 +45,7 @@ select matches(pg_temp.preview('raceU', '{}') #>> '{}', '^22023', 'only a list o
 
 insert into people (id, given_name, family_name, dob) values (pg_temp.t('Ann'), 'Ann', 'Away', '1970-01-01'); insert into state_members (person_id, state_id, parent_club_id) values (pg_temp.t('Ann'), pg_temp.t('nsw'), pg_temp.t('club'));
 insert into memberships (state_member_id, club_id, season_id, state_id, status) select id, pg_temp.t('club'), pg_temp.t('season'), pg_temp.t('nsw'), 'active' from state_members where person_id = pg_temp.t('Ann');
-select is(pg_temp.lines(pg_temp.preview('raceU', :'days')), '1 Ann 3', 'once there are members, the ranking is theirs only');
+select is(pg_temp.lines(pg_temp.preview('raceU', :'days')), '1 Ann 155', 'once there are members, the ranking is theirs only');
 select is((select string_agg(distinct x ->> 'why', ', ') from jsonb_array_elements(pg_temp.preview('raceU', :'days') -> 'out') x), 'Not matched to a member', 'and the others are named with the reason');
 select * from finish();
 rollback;
