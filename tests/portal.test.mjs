@@ -34,7 +34,8 @@ async function twoStep(page) {
 }
 const at = (page, path) => page.locator(`#main[data-path="${path}"]`).waitFor();
 const go = async (page, path) => { await page.goto(PORTAL + "#" + path); await at(page, path); };
-const toast = (page, text) => page.locator("#toast.on", { hasText: text }).waitFor();
+/** Waits for the message, then takes it away, so the next wait cannot find this one. It stays for 5 seconds. */
+const toast = async (page, text) => { const t = page.locator("#toast.on", { hasText: text }); await t.waitFor(); await page.locator("#toast").evaluate((el) => el.classList.remove("on")); };
 const press = (at, name) => at.getByRole("button", { name, exact: true }).click();
 
 test("a club admin runs the club", async () => {
