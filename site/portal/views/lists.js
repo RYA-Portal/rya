@@ -1,5 +1,5 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
-import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError } from "../lib.js";
+import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, readDay, keepsMembers, AppError, sys, head } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
 const yesNo = (t) => { const v = t.toLowerCase(); if (YES.includes(v)) return true; if (NO.includes(v)) return false; throw new AppError("must be Yes or No"); };
@@ -142,9 +142,9 @@ export async function recentUploads(o, area) {
     const { removed, kept, back } = await rpc("undo_import", { p_id: r.id });
     toast([`${count(removed, L.one)} removed.`, back > 0 && `${count(back, "membership")} given back.`, kept > 0 && `${kept} stay${kept === 1 ? "s" : ""}, because the State has approved them or they are in use.`].filter(Boolean).join(" ")); refresh();
   }, { confirm: `${r.created ? `Remove the ${count(r.created, L.one)} this upload added? Anyone the State has approved stays.` : "Undo this upload?"}${r.ended ? ` The ${count(r.ended, "membership")} it ended come${r.ended === 1 ? "s" : ""} back.` : ""} Details it changed stay changed.` });
-  return rows.length > 0 && panel("Uploads in the last 7 days", table([["When", (r) => when(r.at)], ...(area === "boats" ? [] : [["Season", (r) => r.season]]), ["Result", (r) => `${r.created} added, ${r.updated} changed${r.ended ? `, ${r.ended} ended` : ""}`], ["", (r) => (r.undone ? "Undone" : r.created + r.ended > 0 && undo(r))]], rows));
+  return rows.length > 0 && panel("Uploads in the last 7 days", table([["When", (r) => sys(when(r.at))], ...(area === "boats" ? [] : [["Season", (r) => r.season]]), ["Result", (r) => `${r.created} added, ${r.updated} changed${r.ended ? `, ${r.ended} ended` : ""}`], ["", (r) => (r.undone ? "Undone" : r.created + r.ended > 0 && undo(r))]], rows));
 }
 export async function downloadLog(o) {
   const rows = await rpc("export_list", { p_org_id: o.id });
-  return panel("Downloads", h("p", null, "Who downloaded a list with personal details."), table([["When", (r) => when(r.at)], ["Who", (r) => r.who ?? "Someone whose sign-in is gone"], ...(o.type === "club" ? [] : [["List of", (r) => r.org]]), ["List", (r) => [words(r.list), r.season].filter(Boolean).join(", ")], ["Rows", (r) => String(r.row_count)]], rows, "Nobody has downloaded a list yet."));
+  return panel("Downloads", h("p", null, "Who downloaded a list with personal details."), table([["When", (r) => sys(when(r.at))], ["Who", (r) => r.who ?? "Someone whose sign-in is gone"], ...(o.type === "club" ? [] : [["List of", (r) => r.org]]), ["List", (r) => [words(r.list), r.season].filter(Boolean).join(", ")], ["Rows", (r) => String(r.row_count)]], rows, "Nobody has downloaded a list yet."));
 }

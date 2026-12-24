@@ -1,5 +1,5 @@
 // The words of the emails a club or a State sends. The rules are in 20261229000100_email_wording.sql.
-import { h, rpc, form, panel, table, action, modal, toast, badge, refresh, none } from "../lib.js";
+import { h, rpc, form, panel, table, action, modal, toast, badge, refresh, none, head } from "../lib.js";
 
 const SOURCE = { standard: ["Standard", "plain"], state: ["The State's", "b-provisional"], own: ["Your own", "b-postponed"] };
 const tag = (f) => `{{${f}}}`;
@@ -21,10 +21,10 @@ export async function wording(o) {
       h("p", null, "The Portal adds a button, your name and a link to the privacy policy."), e.own && h("details", null, h("summary", null, "Without your own wording"), h("div", { class: "preview" }, h("p", null, h("strong", null, e.back.subject)), h("p", null, e.back.body)))));
   };
   const areas = [...new Set(emails.map((e) => e.area))];
-  return [h("h1", null, "Email wording", h("small", null, o.name)),
+  return [head("Email wording"),
     h("p", null, club ? "The emails the Portal sends for your club. Without your own wording, an email uses the State's, or the standard one." : "The emails the Portal sends in your State. Clubs use your wording unless they write their own."),
     feed && h("p", { class: "notice" }, "Your members are kept in the club's own system, so the Portal does not send these emails for you."),
-    areas.length ? areas.map((a) => panel(a, table([["Email", (e) => h("span", null, h("strong", null, e.name), h("small", null, h("br"), e.about))], ["Subject", (e) => e.subject],
-      ["Wording", (e) => h("span", null, badge(...SOURCE[e.own ? "own" : e.source]), e.clubs?.length > 0 && h("small", null, h("br"), `Own wording: ${e.clubs.join(", ")}`))],
+    areas.length ? areas.map((a) => panel(a, table([["Email", (e) => h("span", null, h("strong", null, e.name), h("small", { class: "aft" }, e.about))], ["Subject", (e) => e.subject],
+      ["Wording", (e) => h("span", null, badge(...SOURCE[e.own ? "own" : e.source]), e.clubs?.length > 0 && h("small", { class: "aft" }, `Own wording: ${e.clubs.join(", ")}`))],
       ["", (e) => h("button", { type: "button", class: "btn", onclick: () => open(e) }, "Change")]], emails.filter((e) => e.area === a)))) : none("There are no emails to change.")];
 }

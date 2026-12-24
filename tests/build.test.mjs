@@ -53,7 +53,7 @@ test("a club chooses its theme, its sections and their order, and its pages", as
   const make = (more) => { Object.assign(site.published, more); return pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out; };
   const heads = (h) => [...h.matchAll(/<h2>([^<]+)/g)].map(([, t]) => t);
   let out = make({ mode: "full" });
-  assert.match(out[`${path}index.html`], /<body class="clubsite" data-theme="harbour" data-appearance="dark" data-font="saira"/, "a club that has not chosen keeps the standard look");
+  assert.match(out[`${path}index.html`], /<body class="clubsite" data-theme="harbour" data-appearance="dark" data-font="kedebideri"/, "a club that has not chosen keeps the standard look");
   assert.deepEqual(heads(out[`${path}index.html`]), ["Next on the water", "Membership"]);
   out = make({ theme: "clubhouse", appearance: "light", font: "serif", home_sections: ["venue", "events"], pages: ["about"] });
   assert.match(out[`${path}index.html`], /data-theme="clubhouse" data-appearance="light" data-font="serif"/);

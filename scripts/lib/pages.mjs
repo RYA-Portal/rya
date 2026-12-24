@@ -1,7 +1,7 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
 import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
-import { look } from "../../site/assets/theme.js";
+import { CLASS_HUES, look } from "../../site/assets/theme.js";
 import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
@@ -10,7 +10,6 @@ const LONG = ["January", "February", "March", "April", "May", "June", "July", "A
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const TIERS = { national: "National", state: "State", regional: "Regional", club: "Club" };
 const STATUS = { provisional: "Provisional", reschedule_pending: "Date under review", postponed: "Postponed", withdrawn: "Cancelled" };
-const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN"];
 
 const parts = (d) => ({ y: +d.slice(0, 4), m: +d.slice(5, 7) - 1, d: +d.slice(8), w: new Date(d + "T00:00:00Z").getUTCDay() });
 export const longDate = (d) => { const p = parts(d); return `${DAYS[p.w]} ${p.d} ${LONG[p.m]} ${p.y}`; };
@@ -92,7 +91,7 @@ ${(noindex || cfg.preview) && html`<meta name="robots" content="noindex">`}
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'${cfg.api && " " + new URL(cfg.api).origin}; base-uri 'self'; form-action 'self'">
 ${cfg.api && html`<meta name="rya-api" content="${cfg.api}">`}<meta name="referrer" content="same-origin"><meta name="theme-color" content="${t ? t.vars.deep : "#071b2c"}">
 <link rel="icon" href="${u("/assets/icon.svg")}" type="image/svg+xml">
-<link rel="preload" href="${u(`/assets/fonts/${{ atkinson: "atkinson", serif: "source-serif" }[t?.font] ?? "saira"}.woff2`)}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${u(`/assets/fonts/${{ kedebideri: "kedebideri-400", atkinson: "atkinson", serif: "source-serif" }[t?.font] ?? "saira"}.woff2`)}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>${script && html`<script type="module" src="${u(script)}?v=${cfg.version}"></script>`}
 </head><body${t && html` class="clubsite" data-theme="${t.theme}" data-appearance="${t.appearance}" data-font="${t.font}" style="${t.style}"`}>
 <a class="skip" href="#main">Skip to content</a>

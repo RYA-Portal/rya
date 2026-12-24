@@ -1,5 +1,6 @@
 // Starts the Portal: sign in, menu and page address (#/org/<id>/<screen>).
-import { db, state, h, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go } from "./lib.js";
+import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go } from "./lib.js";
+import { forTitle } from "./icons.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
 import { details, officials, access, clubData, website } from "./views/club.js";
@@ -27,7 +28,7 @@ import { notices, maySend } from "./views/notices.js";
 import { reports, seesReports } from "./views/reports.js";
 import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 
-const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav");
+const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav"), picker = document.getElementById("pick"), menuButton = document.getElementById("menu");
 const SCREENS = {
   calendar: ["Calendar", calendar, () => true],
   season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
@@ -58,6 +59,9 @@ const SCREENS = {
   audit: ["Change log", audit, (o) => o.type !== "club" && (isSystem() || (o.type === "state" && has(o.id, "state_admin")))],
   system: ["System", system, (o) => o.type === "national" && isNational("arya_admin")],
 };
+/** The menu, in groups. A screen that is in none of them goes in the last group, which is about the club, State or class itself. */
+const GROUPS = [["Racing", ["calendar", "season", "season-nor", "schedules", "keydates", "msr", "results"]], ["People", ["members", "applications", "boats", "officials", "access"]], ["Money", ["fees", "reports"]], ["Messages", ["notices", "wording", "emails"]]];
+const GROUPED = new Set(GROUPS.flatMap(([, l]) => l)), ITSELF = { club: "Club", state: "State", national: "ARYA", class: "Class" };
 let started = false, turn = 0, known;
 
 async function loadAccount() {
@@ -78,28 +82,39 @@ function tooOld() {
   return age > (state.roles.some((r) => r.mfa_required || r.role === "club_admin") ? 12 : 720) * 36e5;
 }
 
+const opened = (on) => { document.body.classList.toggle("menuopen", on); menuButton.setAttribute("aria-expanded", String(on)); };
+menuButton.append(icon("menu")); menuButton.addEventListener("click", () => opened(!document.body.classList.contains("menuopen")));
+addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menuopen")) { opened(false); menuButton.focus(); } });
+const noMenu = (...kids) => { nav.replaceChildren(...kids); side.replaceChildren(); picker.replaceChildren(); };
+
 function menu(current, screen, look) {
-  const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, text);
-  const mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join or renew", screen === "join")] : []), link("#/inbox", "Inbox", screen === "inbox"), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"), h("button", { type: "button", class: "btn", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, "Sign out"));
+  // On a narrow window the words of the account links hide, and the title still names them.
+  const mark = (text) => [icon(forTitle(text)), h("span", { class: "t" }, text)], mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
+  const link = (href, text, on) => h("a", { href, title: text, "aria-current": on && "page" }, mark(text));
+  nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join or renew", screen === "join")] : []), link("#/inbox", "Inbox", screen === "inbox"), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"),
+    h("button", { type: "button", title: "Sign out", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, mark("Sign out")));
   unread();
-  if (!mine.length) return side.replaceChildren();
+  if (!mine.length) { side.replaceChildren(); return picker.replaceChildren(); }
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
   const pick = h("select", { "aria-label": "Working in", onchange: (e) => go(e.target.value ? `/org/${e.target.value}/calendar` : "/") }, h("option", { value: "" }, "Home"), list.map((o) => h("option", { value: o.id }, o.name)));
   pick.value = current?.id ?? "";
   const logo = current && logoAddress(look?.logo_url);
-  side.replaceChildren(...(logo ? [h("img", { class: "clublogo", src: logo, alt: "" })] : []), h("label", { class: "pick" }, h("span", null, "Working in"), pick), ...(current ? [h("ul", null, Object.entries(SCREENS).filter(([, s]) => s[2](current)).map(([k, s]) => h("li", null, link(`#/org/${current.id}/${k}`, s[0], k === screen))))] : []));
+  picker.replaceChildren(h("div", { class: "club" }, logo ? h("img", { class: "clublogo", src: logo, alt: "" }) : icon(current ? "flag" : "house"), pick));
+  if (!current) return side.replaceChildren();
+  const open = Object.entries(SCREENS).filter(([, s]) => s[2](current)), item = ([k, [text]]) => h("li", null, h("a", { href: `#/org/${current.id}/${k}`, "aria-current": k === screen && "page" }, icon(forTitle(text)), text));
+  side.replaceChildren(...[...GROUPS.map(([name, keys]) => [name, open.filter(([k]) => keys.includes(k))]), [ITSELF[current.type], open.filter(([k]) => !GROUPED.has(k))]].filter(([, l]) => l.length).flatMap(([name, l]) => [h("h2", null, name), h("ul", null, l.map(item))]));
 }
 
 /** The number of new messages, beside Inbox in the menu. The menu does not wait for it. */
 async function unread() {
   const a = nav.querySelector('a[href="#/inbox"]');
-  try { const n = await rpc("my_unread"); a?.replaceChildren(...(n ? ["Inbox ", h("span", { class: "count" }, n > 99 ? "99+" : String(n), h("span", { class: "sr" }, " new"))] : ["Inbox"])); } catch { /* the next screen asks again */ }
+  try { const n = await rpc("my_unread"); a?.querySelector(".count")?.remove(); if (n) a?.append(h("span", { class: "count sys" }, n > 99 ? "99+" : String(n), h("span", { class: "sr" }, " new"))); } catch { /* the next screen asks again */ }
 }
 
 async function route() {
   const me = ++turn, path = location.hash.replace(/^#/, "").split("?")[0] || "/", bits = path.split("/").filter(Boolean);
-  const show = (el, title) => { if (me !== turn) return; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${title ?? main.querySelector("h1")?.textContent ?? "Portal"} | RYA Portal`; if (started) { main.focus({ preventScroll: true }); scrollTo(0, 0); } started = true; };
+  const show = (el, title) => { if (me !== turn) return; main.replaceChildren(...[el].flat(9).filter(Boolean)); main.dataset.path = path; document.title = `${[title ?? main.querySelector("h1")?.textContent ?? "Portal", bits[0] === "org" && org(bits[1])?.name].filter(Boolean).join(", ")} | RYA Portal`; if (started) { main.focus({ preventScroll: true }); scrollTo(0, 0); } started = true; };
+  opened(false);
   for (const d of document.querySelectorAll("dialog")) d.close();
   try {
     // A club's screens, and its form to join, take the look the club has published.
@@ -108,8 +123,8 @@ async function route() {
     wear(look);
     // Someone who comes from a club's page to join signs in first, perhaps through an email, and then carries on.
     if (bits[0] === "join" && !state.user) localStorage.setItem("rya-next", path);
-    if (!state.user) { nav.replaceChildren(); side.replaceChildren(); return show(signIn(bits[0] === "join" ? "To join a club, first create an account, or sign in if you have one. The club writes to this email address." : null)); }
-    if (state.aal?.nextLevel === "aal2" && state.aal.currentLevel !== "aal2") { nav.replaceChildren(h("button", { type: "button", class: "btn", onclick: () => db.auth.signOut({ scope: "local" }) }, "Sign out")); side.replaceChildren(); return show(await secondStep()); }
+    if (!state.user) { noMenu(); return show(signIn(bits[0] === "join" ? "To join a club, first create an account, or sign in if you have one. The club writes to this email address." : null)); }
+    if (state.aal?.nextLevel === "aal2" && state.aal.currentLevel !== "aal2") { noMenu(h("button", { type: "button", onclick: () => db.auth.signOut({ scope: "local" }) }, icon("log-out"), "Sign out")); return show(await secondStep()); }
     if (state.recovering) return show(newPassword(() => { state.recovering = false; go("/account"); }));
     const next = localStorage.getItem("rya-next"); localStorage.removeItem("rya-next");
     if (next && !bits.length) return go(next);

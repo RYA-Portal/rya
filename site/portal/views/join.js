@@ -1,5 +1,5 @@
 // Joining a club and renewing: the application form, the renewals, and the person's own applications. The rules are in 20261224000100_join.sql and 20261227000100_renew.sql.
-import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, today, words, refresh, go, none, base, AppError } from "../lib.js";
+import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, today, words, refresh, go, none, base, AppError, head, sail } from "../lib.js";
 
 export const money = (n) => `$${Number(n ?? 0).toFixed(2).replace(/\.00$/, "")}`;
 export const FEE = { joining: "Joining fee", club: "Club fee", state: "State fee" };
@@ -56,7 +56,7 @@ export async function join(clubId, appId) {
     ["draft", "submitted", "more_info", "awaiting_payment"].includes(a.status) && h("p", { class: "actions" },
       a.status !== "awaiting_payment" && a.kind !== "renewal" && h("a", { class: `btn ${a.status === "submitted" ? "" : "primary"}`, href: `#/join/${a.club_id}/${a.id}` }, { draft: "Continue", more_info: "Answer and send again" }[a.status] ?? "Change"),
       action(a.status === "draft" ? "Delete draft" : "Withdraw", async () => { await rpc("withdraw_application", { p_id: a.id }); toast(a.status === "draft" ? "Draft deleted" : "Application withdrawn"); refresh(); }, { confirm: a.status === "draft" ? "Delete this draft?" : a.kind === "renewal" ? `Withdraw this renewal at ${a.club}? You can start it again until the last day.` : `Withdraw your application to ${a.club}? You can apply again later.` })));
-  return [h("h1", null, "Join or renew"), renew.map(renewPanel), mine.map(card),
+  return [head("Join or renew"), renew.map(renewPanel), mine.map(card),
     panel(mine.length ? "Apply to another club" : "Clubs that take applications here", table([["Club", (c) => h("strong", null, c.name)], ["State", (c) => c.state], ["", (c) => h("a", { class: "btn", href: `#/join/${c.club_id}` }, "Apply")]], clubs, "No club takes applications here yet. Ask your club how to join."),
       h("p", null, "Is your club not listed? It has its own form. Look for it on ", h("a", { href: `${base}/` }, "the club's page"), "."))];
 }
@@ -69,7 +69,7 @@ const show = (el, name, on) => { const f = el.querySelector(`[name=${name}]`)?.c
 
 async function apply(clubId, a, wanted) {
   const info = await rpc("join_info", { p_club_id: clubId });
-  if (!info) return [h("h1", null, "Join a club"), none("This club is not listed.")];
+  if (!info) return [head("Join a club"), none("This club is not listed.")];
   const heading = h("h1", null, `Join ${info.club}`), back = h("p", null, h("a", { href: "#/join" }, "See your applications"));
   if (info.closed) return [heading, h("p", { class: "notice" }, `${info.closed}. Contact the club to join.`), back];
   if (!info.tiers.length) return [heading, h("p", { class: "notice" }, "The club has not set up its memberships yet. Contact the club to join."), back];
