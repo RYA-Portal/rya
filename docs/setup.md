@@ -110,7 +110,7 @@ Gmail allows about 500 emails a day. Everyone sees the address, replies go to it
 
 ### On or off for each State
 
-Each State has its own switch in **ARYA > System > Email sending**, and it starts off. Both switches have to be on for an email about a State, its clubs or its class branches to go out. While it is off:
+Each State has its own switch in **ARYA > System > Email sending**, and it starts off. Both switches have to be on for an email about a State, its clubs or its class branches to go out. New South Wales was switched on on 27 December 2026. While a State's switch is off:
 
 - Emails are still written to the Email log, and people read them in their **Inbox** in the Portal.
 - Nothing that was held back is sent when you switch it on.
