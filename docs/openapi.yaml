@@ -101,7 +101,7 @@ components:
       properties:
         website_url: { type: string }
         location: { type: string }
-        contact_email: { type: string, format: email, description: Never shown in public }
+        contact_email: { type: string, format: email, description: The address of the club's Primary Contact. A new one takes its place. Never shown in public }
     Official:
       type: object
       required: [ext_id, name, title]

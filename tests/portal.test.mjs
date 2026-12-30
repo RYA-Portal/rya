@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { makeUser, PASSWORD, sql, stack } from "./stack.mjs";
 
@@ -41,8 +42,8 @@ const press = (at, name) => at.getByRole("button", { name, exact: true }).click(
 test("a club admin runs the club", async () => {
   await makeUser(mail("club"), "smmc", "club_admin");
   const p = await open(mail("club")), dialog = p.locator("dialog").last();
-  await go(p, `/org/${club}/officials`); await press(p, "Add an official");
-  await dialog.locator("[name=person_name]").fill(`Test Person ${run}`); await dialog.locator("[name=title]").fill("Commodore"); await press(dialog, "Save");
+  await go(p, `/org/${club}/officials`); await press(p, "Add a person");
+  await dialog.locator("[name=person_name]").fill(`Test Person ${run}`); await dialog.locator("[name=position_code]").selectOption("president"); await dialog.locator("[name=title]").fill("Commodore"); await press(dialog, "Save");
   await p.getByRole("cell", { name: `Test Person ${run}` }).waitFor();
 
   await go(p, `/org/${club}/event/new`);
@@ -344,6 +345,35 @@ test("someone joins a club online: fees, application, approval, payment and the 
     assert.equal(sql(`select string_agg(m.status, ' ') from public.memberships m join public.seasons s on s.id = m.season_id where m.club_id = '${one}' and s.label = '${next}'`), "active active active");
     for (const [p, path] of [[a, "/join"], [c, `/org/${one}/applications`]]) { await p.setViewportSize({ width: 390, height: 844 }); await go(p, path); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits a phone`); }
   } finally { sql(`delete from public.membership_dates where org_id = '${nsw}'; update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
+});
+
+test("a club keeps its contacts and committee, and the State has them in one list", async () => {
+  await makeUser(mail("keeper"), "smmc", "club_admin"); await makeUser(mail("overview"), "nsw", "state_admin");
+  sql(`delete from public.org_contacts where org_id = '${club}' and not is_primary; update public.orgs set contact_email = null where id = '${club}'; delete from public.org_contacts where org_id = '${club}'`);
+  const p = await open(mail("keeper")), dialog = p.locator("dialog").last(), line = (at, name) => at.locator("tr", { hasText: name });
+  const add = async (v) => { await press(p, "Add a contact"); for (const [k, x] of Object.entries(v)) await (k === "purpose" ? dialog.locator(`[name=${k}]`).selectOption(x) : dialog.locator(`[name=${k}]`).fill(x)); await press(dialog, "Save"); };
+  await go(p, `/org/${club}/contacts`); await p.getByText("There is no Primary Contact yet").waitFor();
+  await add({ name: `Ann ${run}` }); await dialog.getByText("Add an email or a phone number.").waitFor();
+  await dialog.locator("[name=email]").fill(mail("ann").toUpperCase()); await press(dialog, "Save"); await toast(p, "Saved"); await line(p, `Ann ${run}`).getByText("Primary Contact").waitFor();
+  await add({ name: `Bob ${run}`, email: mail("bob"), phone: "0400 000 001", purpose: "money" }); await toast(p, "Saved");
+  await press(line(p, `Bob ${run}`), "Make primary"); await press(dialog, "Make primary"); await toast(p, "is the Primary Contact"); await line(p, `Bob ${run}`).getByText("Primary Contact").waitFor();
+  assert.equal(sql(`select contact_email from public.orgs where id = '${club}'`), mail("bob"), "the club's emails go to the new one");
+  await press(line(p, `Bob ${run}`), "Change"); assert.equal(await dialog.getByRole("button", { name: "Delete" }).count(), 0, "the Primary Contact stays until there is another"); await press(dialog, "Close");
+
+  // The email of a committee member is the one with a phone number in the contacts, and the role that goes with the position is one press away.
+  await go(p, `/org/${club}/officials`); await press(p, "Add a person"); await dialog.locator("[name=person_name]").fill(`Bob ${run}`); await dialog.locator("[name=position_code]").selectOption("treasurer"); await dialog.locator("[name=email]").fill(mail("bob")); await press(dialog, "Save"); await toast(p, "Saved");
+  const bob = line(p.locator("section", { hasText: "Committee" }).first(), `Bob ${run}`); assert.match(await bob.innerText(), /Treasurer/, "an empty title takes the position's name");
+  await press(bob, "Give access"); await press(dialog, "Give access"); await toast(p, "has the role Treasurer"); await bob.getByText("Treasurer, invited").waitFor();
+  const [file] = await Promise.all([p.waitForEvent("download"), press(p, "Download")]); assert.match(await readFile(await file.path(), "utf8"), new RegExp(`Bob ${run},Treasurer,Treasurer,${mail("bob")},0400 000 001`));
+  await go(p, `/org/${club}/details`); assert.equal(await p.locator("[name=contact_email]").count(), 0); await p.locator("[name=location]").fill(`Lake ${run}`); await press(p, "Save"); await toast(p, "Details saved");
+
+  const s = await open(mail("overview")); await twoStep(s);
+  await go(s, `/org/${nsw}/contacts`); const clubs = s.locator("section", { hasText: "Contacts of the clubs" }); await line(clubs, `Ann ${run}`).waitFor();
+  await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
+  await go(s, `/org/${nsw}/officials`); await line(s.locator("section", { hasText: "Committees of the clubs" }), `Bob ${run}`).getByText("0400 000 001").waitFor();
+  await go(s, `/org/${nsw}/clubs`); await s.locator("tr", { hasText: mail("bob") }).getByText(`Bob ${run}`).waitFor();
+  await s.getByRole("button", { name: /^No Primary Contact/ }).click(); assert.equal(await s.locator("tr", { hasText: mail("bob") }).count(), 0);
+  await Promise.all([s.waitForEvent("download"), press(s, "Download")]); assert.equal(sql(`select string_agg(list, ',' order by id desc) from (select id, list from public.export_log where org_id = '${nsw}' order by id desc limit 1) x`), "clubs", "the download is logged");
 });
 
 test("a club writes its own email wording over the State's", async () => {

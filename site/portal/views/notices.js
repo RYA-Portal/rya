@@ -38,7 +38,7 @@ export async function notices(o) {
       action(n.mine ? "Take it back" : "Do not send", async () => { await rpc("decide_notice", { p_id: n.id, p_send: false }); b.close(); toast("It will not be sent"); refresh(); })))); };
   const how = (n) => (n.status === "waiting" ? badge("Waits for a second admin", "b-provisional") : n.status === "refused" ? "Not sent" : sys([`${n.gone} of ${n.recipients} ${sends ? "sent" : "written"}`, n.waiting > 0 && `${n.waiting} still to go`, n.failed > 0 && `${n.failed} not delivered`].filter(Boolean).join(", ")));
   return [head("Notices"),
-    h("p", null, "For news about racing, meetings and membership. You can send two in 7 days. Replies go to the contact email in Details, and everyone can stop notices with a link in the email."),
+    h("p", null, "For news about racing, meetings and membership. You can send two in 7 days. Replies go to the Primary Contact in Contacts, and everyone can stop notices with a link in the email."),
     !sends && h("p", { class: "notice" }, "Email is switched off. A notice goes to the Inbox of people who have an account, and nobody gets an email."),
     panel("Write a notice", el),
     panel("Sent notices", table([["When", (n) => sys(when(n.at))], ["Subject", (n) => h("button", { type: "button", class: "linkish", onclick: () => open(n) }, n.subject)], ["To", who], ["Sent", how]], rows, "No notices yet."))];
