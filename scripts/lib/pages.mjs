@@ -5,6 +5,8 @@ import { CLASS_HUES, look, SECTIONS } from "../../site/assets/theme.js";
 import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
+// Who owns the RYA Portal and the data entered in it (John, 31 Dec 2026).
+const OWNER = "New South Wales Radio Yachting Association Inc";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -103,7 +105,8 @@ ${club && c?.mode === "full"
 <nav aria-label="Main">${menu}</nav></div></header>
 <main id="main">${body}</main>
 <footer><div class="wrap"><p>${club && c?.mode === "full" ? html`${club.name}. Part of ${link(`/${club.state_slug}/`, stateBy[club.state_slug].name)}.` : html`${link("/", "All of Australia")} ${data.states.map((s) => link(`/${s.slug}/`, s.name))}`}</p>
-<p>${link("/portal/", "Portal sign in")} ${link("/help/", "Help")} ${link("/privacy/", "Privacy")} ${link("/status/", "Site status")}</p></div></footer>
+<p>${link("/portal/", "Portal sign in")} ${link("/help/", "Help")} ${link("/privacy/", "Privacy")} ${link("/status/", "Site status")}</p>
+<p>The RYA Portal is owned by the ${OWNER}.</p></div></footer>
 </body></html>`;
   }
 
@@ -327,7 +330,7 @@ ${norPaper(n.facts, n.details, el, u("/assets/arya-logo.png"))}
   const policyOf = (slug) => data.privacy.filter((p) => p.org_slug === slug && (!p.effective_from || p.effective_from <= cfg.today)).sort((a, b) => (a.effective_from ?? "").localeCompare(b.effective_from ?? "") || a.version.localeCompare(b.version, "en", { numeric: true })).at(-1);
   const policies = data.states.map((s) => [s, policyOf(s.slug)]).filter(([, p]) => p);
   for (const [s, p] of policies) add(`/${s.slug}/privacy/`, { title: `Privacy in ${s.name}`, nav: { state: s.slug }, body: html`${head("Privacy", s.name)}<div class="wrap prose">${raw(md(p.body_md))}</div>` });
-  add("/privacy/", { title: "Privacy", nav: {}, body: html`${head("Privacy")}<div class="wrap prose">${policies.length > 0 ? html`<p>Each State looks after the details its clubs, officials and Portal users give it, and has its own policy.</p><ul>${policies.map(([s]) => html`<li><a href="${u(`/${s.slug}/privacy/`)}">${s.name}</a></li>`)}</ul>` : html`<p>The full privacy policy is being prepared and will be published here before the Portal opens to clubs.</p>`}<p>This site shows club names, venues, events and listed officials. It sets no cookies and has no tracking. Calendar filters are kept in the page address, not on your device.</p></div>` });
+  add("/privacy/", { title: "Privacy", nav: {}, body: html`${head("Privacy")}<div class="wrap prose">${policies.length > 0 ? html`<p>The ${OWNER} owns the RYA Portal and the data entered in it. You can always ask to see, correct or remove what is held about you.</p><p>Each State has its own policy. It says what is held about the State's clubs, officials and Portal users, and who to ask.</p><ul>${policies.map(([s]) => html`<li><a href="${u(`/${s.slug}/privacy/`)}">${s.name}</a></li>`)}</ul>` : html`<p>The full privacy policy is being prepared and will be published here before the Portal opens to clubs.</p>`}<p>This site shows club names, venues, events and listed officials. It sets no cookies and has no tracking. Calendar filters are kept in the page address, not on your device.</p></div>` });
   add("/status/", { title: "Site status", nav: {}, body: html`${head("Site status")}<div class="wrap prose"><p>These pages were last updated on <strong>${longDate(cfg.builtAt.slice(0, 10))} at ${clock(cfg.builtAt.slice(11, 16))}</strong>, Sydney time.</p><p>${cfg.preview ? "They were made from the preview copy. The Portal is not connected yet." : "They are made again every hour, so a change in the Portal can take up to an hour to show here."}</p></div>` });
   out["/404.html"] = layout({ path: "/404", title: "Page not found", nav: {}, noindex: true, body: html`${head("Page not found", "The page may have moved, or the event may have been removed.")}<div class="wrap"><p class="actions"><a class="btn primary" href="${u("/events/")}">See the calendar</a> <a class="btn" href="${u("/clubs/")}">Find a club</a></p></div>` });
   return { out, major, clubPath };

@@ -290,8 +290,24 @@ where key = 'results' and scope_org_id = (select id from public.orgs where type 
 Queensland, South Australia, Tasmania, Victoria and Western Australia are set up with their clubs, and visitors do not see them. When a State agrees:
 
 1. In the Portal, open **ARYA > States** and give the State an admin, who turns on two-step login.
-2. The State admin checks the clubs, the calendar and the officials, and publishes a privacy policy under **Help and privacy**.
-3. An ARYA admin chooses **Put on the site**. The State shows with the next hourly build. **Take off the site** undoes it, and deletes nothing.
-4. A system admin switches on the State's email (section 5).
+2. The State agrees in writing that NSWRYA owns the system and the data entered in it (section 12).
+3. The State admin checks the clubs, the calendar and the officials, and publishes a privacy policy under **Help and privacy**. It says that NSWRYA owns the system and the data.
+4. An ARYA admin chooses **Put on the site**. The State shows with the next hourly build. **Take off the site** undoes it, and deletes nothing.
+5. A system admin switches on the State's email (section 5).
 
 To set up a State that is not in the list, add a migration that calls `app.set_up_state` and `app.load_club`, like `20270115000100_more_states.sql`.
+
+## 12. Accounts that belong to NSWRYA
+
+NSWRYA owns the system and the data entered in it, so it owns the accounts they run on. Each account needs two NSWRYA people who can open it. Add the new owner first, check that they can sign in, and only then remove the old one.
+
+| Account | What to do |
+|---|---|
+| **Supabase** (database, sign-in, functions) | In the organisation's **Team**, invite NSWRYA's address as **Owner**. NSWRYA adds its own card under **Billing** |
+| **GitHub organisation** (code and public site) | Under **People**, invite NSWRYA's account as **Owner**. The web address does not change |
+| **Gmail** (sends all email) | NSWRYA makes its own Google account. Then repeat section 5, "Gmail, for the pilot", with that address, send a test, and delete the old app password |
+| **Tokens** | From NSWRYA's accounts, make a new site build token (section 4) and a new `SUPABASE_ACCESS_TOKEN` (section 2). Revoke the old ones |
+| **mySailingResults key for the Portal** | Ask for it in NSWRYA's name |
+| **System admins** | NSWRYA names at least two. They can see every State's records, so this is its decision |
+
+Keep the passwords and recovery codes in a password manager that NSWRYA holds. Never put them in this repository.
