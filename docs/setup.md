@@ -190,7 +190,7 @@ A club keeps its members in the Portal unless its own system sends them. To swit
 
 A club that keeps its members in the Portal can bring them in from a spreadsheet, saved as CSV:
 
-1. In **Members**, choose the season, then **Upload a list**. **Get an empty file** gives the right headings. Other headings work too: the club says once which column is which.
+1. In **Members**, choose the season, then **Upload a list**. **Get a spreadsheet to fill in** gives an Excel file with the right headings, lists to pick from, a guide and an example. Fill it in and save its Members sheet as CSV. **Get an empty file** gives the headings alone as CSV. Other headings work too: the club says once which column is which.
 2. The Portal shows what each row does, and asks about anyone who may already be recorded. Nothing is saved until the club presses **Save**. A file has up to 300 rows.
 3. New members wait for the State as usual. Do **Boats** second, so that each boat finds its owner.
 
