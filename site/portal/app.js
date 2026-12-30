@@ -3,8 +3,9 @@ import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNati
 import { forTitle } from "./icons.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
-import { details, officials, access, clubData, website } from "./views/club.js";
+import { details, access, clubData, website } from "./views/club.js";
 import { calendar, event, eventNew } from "./views/calendar.js";
+import { contacts, officials, seesContacts } from "./views/registers.js";
 import { nor } from "./views/nor.js";
 import { seasonNor, writesSeason } from "./views/season-nor.js";
 import { results, seesResults } from "./views/results.js";
@@ -48,7 +49,8 @@ const SCREENS = {
   reports: ["Reports", reports, seesReports],
   website: ["Website", website, (o) => o.type === "club" && canEdit(o)],
   details: ["Details", details, (o) => canEdit(o)],
-  officials: ["Officials", officials, (o) => o.type !== "class" && canEdit(o)],
+  contacts: ["Contacts", contacts, seesContacts],
+  officials: ["Committee and roles", officials, (o) => o.type !== "class" && canEdit(o)],
   access: ["Access", access, (o) => canEdit(o)],
   data: ["Data and keys", clubData, (o) => o.type === "club" && canEdit(o)],
   help: ["Help and privacy", help, (o) => o.type !== "club" && canEdit(o)],
@@ -58,7 +60,7 @@ const SCREENS = {
   system: ["System", system, (o) => o.type === "national" && isNational("arya_admin")],
 };
 /** The menu, in groups. A screen that is in none of them goes in the last group, which is about the club, State or class itself. */
-const GROUPS = [["Racing", ["calendar", "season", "season-nor", "schedules", "keydates", "msr", "results"]], ["People", ["members", "applications", "boats", "officials", "access"]], ["Money", ["fees", "reports"]], ["Messages", ["notices", "wording", "emails"]]];
+const GROUPS = [["Racing", ["calendar", "season", "season-nor", "schedules", "keydates", "msr", "results"]], ["People", ["members", "applications", "boats", "contacts", "officials", "access"]], ["Money", ["fees", "reports"]], ["Messages", ["notices", "wording", "emails"]]];
 const GROUPED = new Set(GROUPS.flatMap(([, l]) => l)), ITSELF = { club: "Club", state: "State", national: "ARYA", class: "Class" };
 let started = false, turn = 0, known;
 

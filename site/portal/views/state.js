@@ -1,6 +1,7 @@
 // Approvals, the State's club list, and key dates.
-import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, when, dates, words, refresh, org, isSystem, has, classOptions, classCodes, none, head, sys, right, icon } from "../lib.js";
+import { db, state, h, run, rpc, save, form, panel, table, action, modal, toast, badge, when, dates, words, refresh, org, isSystem, has, classOptions, classCodes, none, head, sys, right, icon, chips } from "../lib.js";
 import { clashList } from "./calendar.js";
+import { downloadRegister, seesContacts, seesRegister } from "./registers.js";
 import { decidesNor } from "./nor.js";
 import { decidesResults } from "./results.js";
 
@@ -30,12 +31,16 @@ export async function approvals(o) {
 
 export async function clubs(o) {
   const list = state.orgs.filter((c) => c.type === "club" && (o.type === "national" || c.state_id === o.id)), boss = isSystem() || has(o.id, "state_admin");
-  const status = (c, s, q) => action(words(s === "active" ? "Make active" : s === "lapsed" ? "Mark as lapsed" : "Suspend"), async () => { await save(db.from("orgs").update({ status: s }).eq("id", c.id)); toast("Saved"); dispatchEvent(new Event("rya:reload")); }, { confirm: q });
+  const status = (c, s, q) => action(words(s === "active" ? "Make active" : s === "lapsed" ? "Mark as lapsed" : "Suspend"), async () => { await save(db.from("orgs").update({ status: s }).eq("id", c.id), "id"); toast("Saved"); dispatchEvent(new Event("rya:reload")); }, { confirm: q });
   const manage = (c) => { modal(c.name, h("div", null, h("p", null, `Status: ${words(c.status)}`), h("p", { class: "actions" }, c.status !== "active" && c.status !== "pending" && status(c, "active", `Make ${c.name} active?`), c.status === "active" && status(c, "lapsed", `Mark ${c.name} as lapsed? It stays in the list with a note.`), ["active", "lapsed"].includes(c.status) && status(c, "suspended", `Suspend ${c.name}? It leaves the public site and its keys stop working.`)))); };
-  const body = h("div"), find = h("input", { type: "search", placeholder: "Name or suburb", "aria-label": "Find a club" });
-  const draw = () => body.replaceChildren(table([["Club", (c) => h("a", { href: `#/org/${c.id}/details` }, c.name)], ...(o.type === "national" ? [["State", (c) => org(c.state_id)?.short_name]] : []), ["Status", (c) => badge(words(c.status), c.status === "active" ? "plain" : "b-provisional")], ["", (c) => boss && h("button", { type: "button", class: "btn", onclick: () => manage(c) }, "Change status")]], list.filter((c) => c.name.toLowerCase().includes(find.value.trim().toLowerCase())), "No clubs match."));
+  const register = seesRegister(o) ? new Map((await rpc("club_register", { p_state_id: o.id })).map((r) => [r.club_id, r])) : null, reg = (c) => register.get(c.id) ?? {}, count = (k) => (c) => sys(reg(c)[k]), shown = seesContacts(o);
+  const reach = (c) => { const r = reg(c); return r.contact ? [r.contact, h("br"), h("a", { href: `mailto:${r.contact_email}` }, r.contact_email), r.contact_phone && [h("br"), r.contact_phone]] : r.contacts && !shown ? "Added" : badge("None yet", "b-provisional"); };
+  const kinds = { all: () => true, contact: (c) => (shown ? !reg(c).contact : !reg(c).contacts), admin: (c) => !reg(c).admins }; let kind = "all";
+  const body = h("div"), find = h("input", { type: "search", placeholder: "Name", "aria-label": "Find a club" });
+  const draw = () => body.replaceChildren(table([["Club", (c) => h("a", { href: `#/org/${c.id}/details` }, c.name)], ...(o.type === "national" ? [["State", (c) => org(c.state_id)?.short_name]] : []), ["Status", (c) => badge(words(c.status), c.status === "active" ? "plain" : "b-provisional")], ...(register ? [["Primary Contact", reach], ["Committee and roles", count("committee"), "opt"], ["Club admins", (c) => (reg(c).admins ? count("admins")(c) : badge("None yet", "b-provisional"))], ["Members", count("members"), "opt"], ["Boats", count("boats"), "opt"]] : []), ["", (c) => boss && h("button", { type: "button", class: "btn", onclick: () => manage(c) }, "Change status")]], list.filter((c) => kinds[kind](c) && c.name.toLowerCase().includes(find.value.trim().toLowerCase())), "No clubs match."));
   find.addEventListener("input", draw); draw();
-  return [head("Clubs", h("span", { class: "find" }, icon("search"), find), h("p", null, sys(list.filter((c) => c.status === "active").length), " active clubs.")), body];
+  return [head("Clubs", h("span", { class: "find" }, icon("search"), find), h("p", null, sys(list.filter((c) => c.status === "active").length), " active clubs."), right(register && downloadRegister(o, "clubs"))),
+    register && chips("Show", [["all", "All", list.length], ["contact", "No Primary Contact", list.filter(kinds.contact).length], ["admin", "No club admin", list.filter(kinds.admin).length]], (k) => { kind = k; draw(); }), body];
 }
 
 /** Days before an event for each reminder. A State without its own uses ARYA's. */

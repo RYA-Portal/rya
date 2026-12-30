@@ -1,23 +1,23 @@
-// Club settings: details, venues, officials, access, keys and links, and the club website.
+// Club settings: details, venues, access, keys and links, and the club website.
 import { icon, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right } from "../lib.js";
 import { downloadLog } from "./lists.js";
 import { forgetLook, sectionPicker, sitePreview, styleGuide } from "./look.js";
 import { APPEARANCES, DEFAULTS, FONTS, ICON_STYLES, LAYOUTS, PAGES, SPACINGS, THEMES, settings } from "../../assets/theme.js";
 
-const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
-const fromFeed = (what) => h("p", { class: "notice" }, `Your club's own system sends ${what}. Change them there. The State admin can switch this back to the Portal in Data and keys.`);
+export const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
+export const fromFeed = (what) => h("p", { class: "notice" }, `Your club's own system sends ${what}. Change them there. The State admin can switch this back to the Portal in Data and keys.`);
 /** Opens a form in a box, and closes it when the save works. */
-function edit(name, fields, values, submit, extra) { const box = modal(name, form(fields, values, { submit: async (v) => { await submit(v); box.close(); toast("Saved"); refresh(); }, extra: extra?.(() => box.close()) })); }
+export function edit(name, fields, values, submit, extra) { const box = modal(name, form(fields, values, { submit: async (v) => { await submit(v); box.close(); toast("Saved"); refresh(); }, extra: extra?.(() => box.close()) })); }
 
 // ------------------------------------------------------------ details and venues
 export async function details(o) {
-  const [[row], venues, picked] = await Promise.all([run(db.from("orgs").select("*").eq("id", o.id)), run(db.from("venues").select("*").eq("org_id", o.id).order("name")), run(db.from("org_classes").select("class_id").eq("org_id", o.id))]);
+  const [[row], venues, picked] = await Promise.all([run(db.from("orgs").select("name,short_name,legal_name,location,website_url").eq("id", o.id)), run(db.from("venues").select("*").eq("org_id", o.id).order("name")), run(db.from("org_classes").select("class_id").eq("org_id", o.id))]);
   const canRename = isSystem() || (o.type === "club" ? has(o.state_id, "state_admin") : isNational("arya_admin")), have = picked.map((p) => p.class_id);
   const VENUE = [{ name: "name", label: "Venue name", required: true, max: 120 }, { name: "address", label: "Address", max: 300 }, { name: "waterway", label: "Lake or waterway", max: 120 }, { name: "lat", label: "Latitude", type: "number", step: "any", min: "-90", maxValue: "90", hint: "Optional. Right-click the spot in an online map to copy it." }, { name: "lng", label: "Longitude", type: "number", step: "any", min: "-180", maxValue: "180" }, { name: "active", label: "In use", type: "checkbox" }];
   return [head("Details"),
     form([{ name: "name", label: "Name", required: true, max: 120, disabled: !canRename, hint: canRename ? null : "The level above you can change this." }, { name: "short_name", label: "Short name", max: 20 }, o.type === "state" && { name: "legal_name", label: "Full name of the association", max: 160, wide: true, hint: "Used in each Notice of Race." }, { name: "location", label: "Where you sail", max: 200, wide: true, hint: "Shown in the club list, such as Rowland Reserve, Bayview." },
-      { name: "website_url", label: "Own website", type: "url", placeholder: "https://" }, { name: "contact_email", label: "Contact email", type: "email", hint: "For State and ARYA only. Never public." }], row,
-      { done: "Details saved", submit: (v) => save(db.from("orgs").update(v).eq("id", o.id)) }),
+      { name: "website_url", label: "Own website", type: "url", placeholder: "https://" }, h("p", null, "Email addresses and phone numbers are in ", h("a", { href: `#/org/${o.id}/contacts` }, "Contacts"), ".")], row,
+      { done: "Details saved", submit: (v) => save(db.from("orgs").update(v).eq("id", o.id), "id") }),
     o.type === "club" && panel("Classes you sail", form([{ name: "ids", label: "Classes", type: "checks", options: classOptions() }], { ids: have }, { label: "Save classes", done: "Classes saved", submit: async ({ ids }) => {
       const add = ids.filter((i) => !have.includes(i)), drop = have.filter((i) => !ids.includes(i));
       if (add.length) await run(db.from("org_classes").insert(add.map((class_id) => ({ org_id: o.id, class_id }))));
@@ -25,18 +25,6 @@ export async function details(o) {
       refresh();
     } })),
     panel(["Venues", h("button", { type: "button", class: "btn", onclick: () => edit("Add a venue", VENUE, { active: true }, (x) => save(db.from("venues").insert({ ...x, org_id: o.id }))) }, "Add a venue")], table([["Name", (v) => v.name], ["Address", (v) => v.address ?? ""], ["Status", (v) => (v.active ? "In use" : "Not in use")], ["", (v) => h("button", { type: "button", class: "btn", onclick: () => edit("Change venue", VENUE, v, (x) => save(db.from("venues").update(x).eq("id", v.id))) }, "Change")]], venues, "Add the places you sail, so events can use them."))];
-}
-
-// ------------------------------------------------------------ officials
-export async function officials(o) {
-  const [rows, src] = await Promise.all([run(db.from("officials").select("*").eq("org_id", o.id).order("sort").order("person_name")), areaSource(o, "officials")]);
-  const F = [{ name: "person_name", label: "Name", required: true, max: 120 }, { name: "title", label: "Position", required: true, max: 80, placeholder: "Such as Commodore" }, { name: "email", label: "Email", type: "email", hint: "Private. It also lets this person recover access to the club." }, { name: "show_public", label: "Show name and position on the public site", type: "checkbox" }, { name: "sort", label: "Order in the list", type: "number", min: "0", required: true }, { name: "from_date", label: "From", type: "date", required: true }, { name: "to_date", label: "Until", type: "date", hint: "Leave empty while they hold the position." }];
-  const open = src === "portal", now = rows.filter((r) => !r.to_date || r.to_date >= today()), past = rows.filter((r) => !now.includes(r));
-  const lowEmail = (v) => ({ ...v, email: v.email?.toLowerCase() ?? null });
-  const list = (l, blank) => table([["Name", (r) => r.person_name], ["Position", (r) => r.title], ["Public", (r) => (r.show_public ? "Yes" : "No")], ["Term", (r) => `${date(r.from_date)}${r.to_date ? ` to ${date(r.to_date)}` : ""}`], ["", (r) => open && h("button", { type: "button", class: "btn", onclick: () => edit("Change official", F, r, (v) => save(db.from("officials").update(lowEmail(v)).eq("id", r.id)), (close) => action("Delete", async () => { await save(db.from("officials").delete().eq("id", r.id)); close(); refresh(); }, { confirm: `Delete ${r.person_name}? To keep the history, set an Until date instead.` })) }, "Change")]], l, blank);
-  return [head("Officials", right(open && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add an official", F, { show_public: true, sort: now.length, from_date: today() }, (v) => save(db.from("officials").insert({ ...lowEmail(v), org_id: o.id }))) }, "Add an official"))), h("p", null, "Positions shown to the public. They give no access to the Portal. For that, use Access."), !open && fromFeed("the officials"),
-    list(now, "No officials are listed yet."),
-    past.length > 0 && h("details", null, h("summary", null, `Past officials (${past.length})`), list(past))];
 }
 
 // ------------------------------------------------------------ access
@@ -54,12 +42,12 @@ export async function access(o) {
 // ------------------------------------------------------------ where data comes from
 const KEPT = { portal: "Portal", feed: "Club's own system (Feed)", msr: "mySailingResults" };
 const SWITCH = { portal: ["Switch to Portal", (a) => `Switch ${a} to the Portal? Nothing else can then change it.`], feed: ["Switch to Feed", (a) => `Switch ${a} to Feed? It can then no longer be edited here.`], msr: ["Read from mySailingResults", (a) => `Read ${a} from mySailingResults? It can then no longer be edited here.`] };
-const AREAS = { club: "Club details", officials: "Officials", events: "Club events", memberships: "Members", boats: "Boats", results: "Results of club events" };
+const AREAS = { club: "Club details", officials: "Committee and roles", events: "Club events", memberships: "Members", boats: "Boats", results: "Results of club events" };
 export async function clubData(o) {
   const [config, keys, syncs, faults, [msr], queue] = await Promise.all([run(db.from("club_data_config").select("*").eq("club_id", o.id)), run(db.from("sync_keys").select("id,label,prefix,scopes,last_used_at,expires_at,revoked_at").eq("club_id", o.id).is("revoked_at", null).order("created_at")),
     run(db.from("sync_log").select("*").eq("club_id", o.id).order("at", { ascending: false }).limit(20)), rpc("my_club_faults", { p_club_id: o.id }), run(db.from("club_msr_config").select("*").eq("club_id", o.id)), run(db.from("msr_sync_queue").select("status").eq("club_id", o.id).neq("status", "done").limit(1000))]);
   const reads = (a) => config.find((c) => c.area === a)?.source === "msr", src = (a) => config.find((c) => c.area === a)?.source ?? "portal", mayset = isSystem() || has(o.state_id, "state_admin");
-  const newKey = () => { const box = modal("Create a key", form([{ name: "p_label", label: "Name", required: true, max: 60, placeholder: "Such as Club website" }, { name: "p_scopes", label: "What it may send", type: "checks", options: [["club", "Club details"], ["officials", "Officials"], ["events", "Events"], ["memberships", "Members"], ["boats", "Boats"], ["results", "Results"], ["status", "Read status"]] }, { name: "p_expires_months", label: "Expires after", type: "select", required: true, options: [[12, "12 months"], [6, "6 months"], [24, "24 months"]] }], { p_scopes: ["events", "status"] }, { label: "Create key", submit: async (v) => { if (!v.p_scopes.length) throw new AppError("Choose at least one thing the key may send."); const r = await rpc("issue_sync_key", { ...v, p_club_id: o.id, p_expires_months: Number(v.p_expires_months) }); box.close(); refresh(); setTimeout(() => showOnce("Your new key", r.key, "Copy it now and keep it in your own system's settings. It is not shown again.")); } })); };
+  const newKey = () => { const box = modal("Create a key", form([{ name: "p_label", label: "Name", required: true, max: 60, placeholder: "Such as Club website" }, { name: "p_scopes", label: "What it may send", type: "checks", options: [["club", "Club details"], ["officials", "Committee and roles"], ["events", "Events"], ["memberships", "Members"], ["boats", "Boats"], ["results", "Results"], ["status", "Read status"]] }, { name: "p_expires_months", label: "Expires after", type: "select", required: true, options: [[12, "12 months"], [6, "6 months"], [24, "24 months"]] }], { p_scopes: ["events", "status"] }, { label: "Create key", submit: async (v) => { if (!v.p_scopes.length) throw new AppError("Choose at least one thing the key may send."); const r = await rpc("issue_sync_key", { ...v, p_club_id: o.id, p_expires_months: Number(v.p_expires_months) }); box.close(); refresh(); setTimeout(() => showOnce("Your new key", r.key, "Copy it now and keep it in your own system's settings. It is not shown again.")); } })); };
   return [head("Data and keys"),
     panel("Where each area is kept", h("p", null, mayset ? "Portal means people edit it here. Feed means the club's own system sends it. A club that already sends its events or results to mySailingResults can have them read from there." : "Your State admin can switch an area between the Portal, your own system and mySailingResults."),
       table([["Area", (a) => AREAS[a]], ["Kept in", (a) => KEPT[src(a)]], ["", (a) => mayset && ["portal", "feed", ...(a === "events" || (a === "results" && reads("events")) ? ["msr"] : [])].filter((s) => s !== src(a)).flatMap((s) => [action(SWITCH[s][0], async () => { await save(db.from("club_data_config").upsert({ club_id: o.id, area: a, source: s, effective_from: today() })); refresh(); }, { confirm: SWITCH[s][1](AREAS[a]) }), " "])]], Object.keys(AREAS))),

@@ -4,7 +4,7 @@
 /** Screens and boxes, by their title. */
 const TITLES = {
   Calendar: "calendar-days", Season: "repeat", "Season notice": "file-text", Schedules: "calendar-range", mySailingResults: "refresh-cw", Results: "trophy", "Key dates": "calendar-clock", Series: "list-ordered", Formats: "sliders-horizontal", "Class rankings": "medal", Ranking: "medal", Cards: "square",
-  Members: "users", Applications: "id-card", Boats: "sailboat", Officials: "award", Access: "key-round", Clubs: "flag", States: "map", "Class associations": "ribbon", "State branches": "network",
+  Members: "users", Applications: "id-card", Boats: "sailboat", Contacts: "phone", "Contacts of the clubs": "phone", "Committee and roles": "award", Committee: "award", "Committees of the clubs": "award", Roles: "users", Access: "key-round", Clubs: "flag", States: "map", "Class associations": "ribbon", "State branches": "network",
   "Fees and joining": "wallet", Reports: "chart-column", Notices: "megaphone", "Email wording": "pen-line", "Email log": "mail-check",
   Approvals: "stamp", Website: "globe", Details: "settings-2", "Data and keys": "link", "Help and privacy": "book-open", "Change log": "history", System: "cpu",
   "Details to complete": "list-checks", Racing: "trophy", "Events of the season": "calendar-days", "Take applications online": "ticket", "Stop taking applications": "ticket", "The State": "map", "Write a notice": "pen-line", "Handicap start times": "clock", "How the list is used": "list-checks", "Different there": "circle-alert", "Not on this calendar": "calendar-x", "Clashes in the next year": "triangle-alert", "Find your record": "search", "Your own record": "user-round", "Race report": "pen-line", "Left out": "user-x", "Send it back": "undo-2",

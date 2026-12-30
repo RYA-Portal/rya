@@ -277,6 +277,47 @@ set local role anon;
 select is(pg_temp.try('select 1 from public.nors') || (select count(*) from nor_public where facts ->> 'name' like 'NoR _'), '425010', 'visitors see no NoR that is not published');
 reset role;
 
+-- ------------------------------------------------------------ contacts
+insert into org_contacts (org_id, name, email, phone) select pg_temp.o(k), 'Contact ' || k, k || '@contact.example', '0400 000 000' from (values ('test-a'),('test-b'),('test-w'),('nsw')) x(k);
+-- For clubs A, B and W and the State NSW: whose contacts they read, may add to, and may change. Then the State's lists: how many of its clubs' contacts, and whether the clubs list and the download open.
+create function pg_temp.contacts_of(k text, r text, w text, l text) returns setof text language plpgsql as $$
+declare a text := ''; b text := ''; c text := ''; e text := ''; n text; x text;
+begin
+  perform pg_temp.login(k, 'aal2');
+  foreach n in array array['test-a','test-b','test-w','nsw'] loop
+    a := a || (select count(*) from org_contacts where org_id = pg_temp.o(n) and email = n || '@contact.example');
+    x := pg_temp.try(format('insert into org_contacts (org_id, name, email) values (%L, ''Added'', ''added@contact.example'')', pg_temp.o(n)));
+    b := b || case x when '42501' then '0' when '1' then '1' else '?' end;
+    x := pg_temp.try(format('update org_contacts set phone = ''0400 111 111'' where org_id = %L and email = %L', pg_temp.o(n), n || '@contact.example'));
+    c := c || case when x in ('0','1') then x else '?' end;
+    perform pg_temp.try(format('delete from org_contacts where org_id = %L and name = ''Added''', pg_temp.o(n)));
+  end loop;
+  e := (select count(*) from contact_list(pg_temp.o('nsw')) where email in ('test-a@contact.example','test-b@contact.example','test-w@contact.example'))
+    || case pg_temp.try(format('select club_register(%L)', pg_temp.o('nsw'))) when '42501' then '0' else '1' end
+    || case pg_temp.try(format('select export_register(%L, ''contacts'')', pg_temp.o('nsw'))) when '42501' then '0' else '1' end;
+  return next is(a, r, k || ' reads contacts: ' || r);
+  return next is(b, w, k || ' adds contacts: ' || w);
+  return next is(c, w, k || ' changes contacts: ' || w);
+  return next is(e, l, k || ' opens the State''s lists: ' || l);
+  return next is(pg_temp.try('update org_contacts set is_primary = false') || pg_temp.try('insert into positions (code, label, kind) values (''x'', ''X'', ''role'')'), '4250142501', k || ' marks no Primary Contact directly, and adds no position');
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('sys','1111','1111','210'), ('arya','0001','0001','000'), ('nsw','1101','1101','211'), ('regNsw','1101','0000','211'), ('officer','1101','0000','210'), ('wa','0010','0010','000'),
+  ('clubA','1000','1000','000'), ('secA','1000','0000','000'), ('race','0000','0000','000'), ('clubB','0100','0100','000'), ('clubW','0010','0010','000'), ('class','0000','0000','000'), ('nobody','0000','0000','000')) v(k, r, w, l), pg_temp.contacts_of(v.k, v.r, v.w, v.l) x;
+select pg_temp.login('clubA');
+select is(pg_temp.try(format('select export_register(%L, ''committee'')', pg_temp.o('test-b'))), '42501', 'a club admin downloads no other club''s committee');
+select is(pg_temp.try(format('select export_register(%L, ''contacts'')', pg_temp.o('test-a'))), '1', 'a club admin downloads the club''s own contacts');
+select pg_temp.logout();
+select pg_temp.login('nsw', 'aal2');
+select is(pg_temp.try('select contact_email from orgs') || pg_temp.try('update orgs set contact_email = null') || pg_temp.try(format('update orgs set location = ''Lake'' where id = %L', pg_temp.o('test-a'))), '42501425011', 'the address on the club itself opens to nobody, and the rest can still change');
+select pg_temp.logout();
+select pg_temp.login('nsw', 'aal1');
+select is((select count(*)::int from org_contacts) + (select count(*)::int from committee_list(pg_temp.o('nsw'))), 0, 'a State admin without two-step login sees no contacts');
+select pg_temp.logout();
+set local role anon;
+select is(pg_temp.try('select 1 from public.org_contacts') || pg_temp.try('select 1 from public.positions'), '4250142501', 'visitors read no contacts');
+reset role;
+
 -- ------------------------------------------------------------ suspension
 update orgs set status = 'suspended' where id = pg_temp.o('test-a');
 select pg_temp.login('clubA');

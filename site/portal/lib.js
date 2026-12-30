@@ -62,8 +62,8 @@ export async function run(query) {
   return data;
 }
 /** A write that the access rules filter out changes no rows and raises no error, so an empty result is a refusal. */
-export async function save(query) {
-  const rows = await run(query.select("*"));
+export async function save(query, columns = "*") {
+  const rows = await run(query.select(columns));
   if (!rows.length) throw new AppError("Nothing was saved. Your role does not allow that here, or the record has changed.");
   return rows[0];
 }
