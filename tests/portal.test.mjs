@@ -287,6 +287,32 @@ test("a club uploads, undoes and downloads its lists, and the State downloads th
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 
+test("the State uploads one member file for all its clubs", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, status) select 'club', 'State list ' || k || ' ${run}', 'st' || k || '-${run}', '${nsw}', 'active' from unnest(array['a','b','c']) k; update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
+  const [ca, cb, cc] = ["a", "b", "c"].map((k) => id(`st${k}-${run}`)), fam = `State${run}`, who = `select string_agg(o.slug || ' ' || p.given_name || ' ' || m.status, ', ' order by o.slug, p.given_name) from public.memberships m join public.orgs o on o.id = m.club_id join public.state_members s on s.id = m.state_member_id join public.people p on p.id = s.person_id where p.family_name = '${fam}'`;
+  sql(`insert into public.club_data_config (club_id, area, source) values ('${cc}', 'memberships', 'feed')`);
+  await makeUser(mail("stup"), "nsw", "registrar");
+  const box = (p) => p.locator("dialog").last(), choose = (p, lines) => box(p).locator("input[type=file]").setInputFiles({ name: "all.csv", mimeType: "text/csv", buffer: Buffer.from(lines.join("\r\n")) });
+  try {
+    const s = await open(mail("stup")); await twoStep(s); await go(s, `/org/${nsw}/members`); await press(s, "Upload a list");
+    const take = async (what) => { const [d] = await Promise.all([s.waitForEvent("download"), what.click()]); return readFile(await d.path()); };
+    assert.deepEqual(headings(await take(box(s).getByRole("link", { name: "Get a spreadsheet to fill in" }))), (await take(box(s).getByRole("button", { name: "Get an empty file" }))).toString("utf8").replace("\uFEFF", "").trim().split(","));
+    // By name, in any capitals, or web name. A club that is not there, or keeps its own list, stops only its own rows.
+    const file = ["Club,Given name,Family name,Email", `STATE LIST A ${run},Ann,${fam},upload-${run}@example.test`, `stb-${run},Ben,${fam},`, `stb-${run},Bea,${fam},`, `Nowhere ${run},Cam,${fam},`, `stc-${run},Dee,${fam},`, `,Eve,${fam},`, `stb-${run},Ann,${fam},upload-${run}@example.test`];
+    await choose(s, file); await box(s).getByText("4 to add, 0 to change, 0 the same, 0 to answer, 3 that cannot be saved").waitFor();
+    await box(s).getByText(`Nowhere ${run} is not the name of an active club in this State`).waitFor(); await box(s).getByText("own system keeps this list").waitFor(); await box(s).getByText("Needs a club").waitFor();
+    assert.equal(sql(`select count(*) from public.people where family_name = '${fam}'`), "0", "the check saves nothing");
+    await press(box(s), "Save"); await toast(s, "3 members saved"); await box(s).getByText("4 rows not saved").waitFor(); await box(s).getByText("May already be recorded. Upload this row again").waitFor(); await press(box(s), "Close");
+    assert.equal(sql(who), `sta-${run} Ann pending, stb-${run} Bea pending, stb-${run} Ben pending`);
+    // The same file again changes nothing. Someone the Portal knows from another club is a question.
+    await press(s, "Upload a list"); await choose(s, [...file.slice(0, 4), file.at(-1)]); await box(s).getByText("0 to add, 0 to change, 3 the same, 1 to answer").waitFor();
+    await box(s).getByLabel(`Who is Ann ${fam}?`).selectOption({ index: 1 }); await press(box(s), "Save"); await toast(s, "1 member saved"); assert.equal(sql(`select count(*) from public.people where family_name = '${fam}'`), "3", "one person, two clubs");
+    // Each club's part is an upload of that club, and is undone there.
+    await go(s, `/org/${cb}/members`); const uploads = s.locator("section", { hasText: "Uploads in the last 7 days" }); await press(uploads.locator("tbody tr").last(), "Undo"); await press(box(s), "Undo"); await toast(s, "2 members removed.");
+    assert.equal(sql(who), `sta-${run} Ann pending, stb-${run} Ann pending`); assert.equal(sql(`select count(*) from public.sync_log where club_id = '${ca}'`), "1", "a club with nothing new has no extra upload");
+  } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
+});
+
 test("someone joins a club online: fees, application, approval, payment and the State", async () => {
   sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'joinone ${run}', 'joinone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}';
     insert into public.privacy_policies (org_id, version, body_md, status, effective_from) values ('${nsw}', 'join-${run}', 'Policy', 'published', current_date); delete from public.state_fees where org_id = '${nsw}'; delete from public.membership_dates where org_id = '${nsw}'`);

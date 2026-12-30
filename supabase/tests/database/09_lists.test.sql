@@ -221,5 +221,20 @@ select is(pg_temp.up('[{"given_name":"Kay","family_name":"King"}]') ->> 'error',
 select ok(jsonb_array_length(export_members(pg_temp.t('list-a'), pg_temp.t('season'))) > 0, 'but it can download');
 select pg_temp.logout();
 
+-- The State's file is a check and a save for each club, so its limit an hour is higher than a club's.
+update club_data_config set source = 'portal' where club_id = pg_temp.t('list-a') and area = 'memberships';
+delete from rate_limits where bucket like 'list_upload:%';
+insert into rate_limits (bucket, window_start, hits) select 'list_upload:' || pg_temp.t(k), to_timestamp(floor(extract(epoch from now()) / 3600) * 3600), 60 from unnest(array['secA','reg']) k;
+select pg_temp.login('secA');
+select is(pg_temp.up('[{"given_name":"Kay","family_name":"King"}]') ->> 'error', '22023', 'a club has 60 uploads an hour');
+select pg_temp.logout();
+select pg_temp.login('reg');
+select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Kay","family_name":"King"}]')), 'created', 'the State has more, for its clubs');
+select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Kay","family_name":"King"}]', p_club => 'list-b')), 'created', 'for each of them');
+select pg_temp.logout();
+select pg_temp.login('regW');
+select is(pg_temp.up('[{"given_name":"Kay","family_name":"King"}]') ->> 'error', '42501', 'and not for a club of another State');
+select pg_temp.logout();
+
 select * from finish();
 rollback;
