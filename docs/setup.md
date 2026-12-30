@@ -173,14 +173,7 @@ Member records are closed in every State until someone opens them. While a State
 3. Have a second system admin who has accepted.
 4. Ask the clubs to tell their members where their details are going.
 
-Then run this in the Supabase SQL editor, with the State's web name. To close it again, use `false`. Closing stops new members and leaves the records that are there.
-
-```sql
-update public.feature_flags set enabled = true
-where key = 'members' and scope_org_id = (select id from public.orgs where type = 'state' and slug = 'nsw');
-```
-
-**Portal > System > Switches** shows which States are open.
+Then a system admin opens **ARYA > System > Member records** in the Portal, presses **Open records** beside the State, and confirms each check. It cannot be opened without a second system admin and a published privacy policy for the State. **Close records** closes it again: that stops new members and leaves the records that are there. The Change log keeps who did it.
 
 A club keeps its members in the Portal unless its own system sends them. To switch a club, once its State is open:
 
@@ -266,7 +259,7 @@ Results are closed in every State until someone opens them, because they show pe
 1. Do the first three steps of section 8. The privacy policy has to say that results show members' names, and that each member chooses how in My sailing record.
 2. Give a State results approver, or a State admin, two-step login. They approve the results of State and Regional events.
 
-Then run this in the Supabase SQL editor, with the State's web name. For events that ARYA hosts itself use `type = 'national'`. To close it again, use `false`: that takes every result off the site and keeps the records.
+Results have no button yet. Run this in the Supabase SQL editor, with the State's web name. For events that ARYA hosts itself use `type = 'national'`. To close it again, use `false`: that takes every result off the site and keeps the records.
 
 ```sql
 update public.feature_flags set enabled = true
