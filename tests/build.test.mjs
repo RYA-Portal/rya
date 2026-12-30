@@ -36,6 +36,8 @@ test("each State's published privacy policy has its own page", async () => {
   const { out } = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" });
   assert.match(out["/nsw/privacy/index.html"], /Second text/);
   assert.match(out["/privacy/index.html"], /href="\/rya\/nsw\/privacy\/"/);
+  assert.match(out["/privacy/index.html"], /The New South Wales Radio Yachting Association Inc owns the RYA Portal and the data entered in it/);
+  assert.match(out["/index.html"], /<footer>[\s\S]*owned by the New South Wales Radio Yachting Association Inc\./);
   assert.equal(out["/wa/privacy/index.html"], undefined);
 });
 test("a finished event links to its results, from its own page and the club's page", async () => {
