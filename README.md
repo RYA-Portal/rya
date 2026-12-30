@@ -33,7 +33,7 @@ Follow [docs/setup.md](docs/setup.md).
 | `supabase/migrations` | The database: tables, access rules, and the functions the Portal calls |
 | `supabase/functions` | Feed API, mySailingResults links, sending email, and what visitors can do without a sign-in |
 | `supabase/seed.sql` | NSW clubs and events copied from radiosailing.org.au on 22 December 2026, and an example SMMC season |
-| `scripts` | Builds the public pages, calendar files and club forecasts (`lib/weather.mjs`, from Open-Meteo.com) |
+| `scripts` | Builds the public pages, calendar files and club forecasts (`lib/weather.mjs`, from Open-Meteo.com). `member-template.py` makes the spreadsheet clubs fill in to upload members |
 | `site` | Styles, club themes (`assets/theme.js`), the Portal look (`portal/portal.css`) and its icons (`portal/icons.js` picks one from the words on a button, field or box), the standard Notice of Race (`assets/nor-template.js`), reading results files (`assets/results-file.js`), the race day page (`portal/raceday`), the calendar and weather embeds (`embed`) and the Portal |
 | `docs` | Setup guide and the Feed API specification |
 

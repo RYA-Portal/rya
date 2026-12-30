@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { makeUser, PASSWORD, sql, stack } from "./stack.mjs";
@@ -237,6 +238,12 @@ test("members see and change their own record, and the club answers, matches and
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 
+/** The first row of the first sheet in a spreadsheet. */
+function headings(xlsx) {
+  const part = (name) => { for (let at = xlsx.indexOf("PK\x01\x02", 0, "latin1"); at >= 0; at = xlsx.indexOf("PK\x01\x02", at + 4, "latin1")) if (xlsx.toString("utf8", at + 46, at + 46 + xlsx.readUInt16LE(at + 28)) === name) {
+    const from = xlsx.readUInt32LE(at + 42), start = from + 30 + xlsx.readUInt16LE(from + 26) + xlsx.readUInt16LE(from + 28); return inflateRawSync(xlsx.subarray(start, start + xlsx.readUInt32LE(at + 20))).toString("utf8"); } };
+  return [...part("xl/worksheets/sheet1.xml").match(/<row r="1".*?<\/row>/s)[0].matchAll(/<t[^>]*>([^<]*)/g)].map((m) => m[1].replaceAll("&apos;", "'").replaceAll("&amp;", "&"));
+}
 test("a club uploads, undoes and downloads its lists, and the State downloads them all", async () => {
   sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'listone ${run}', 'listone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'`);
   const one = id(`listone-${run}`), fam = `List${run}`;
@@ -246,6 +253,9 @@ test("a club uploads, undoes and downloads its lists, and the State downloads th
   try {
     const a = await open(mail("lsec")); await go(a, `/org/${one}/members`); await press(a, "Upload a list");
     await box(a).locator("input[type=file]").setInputFiles({ name: "list.xlsx", mimeType: "", buffer: Buffer.from("PK..") }); await box(a).getByText("Save it as CSV first").waitFor();
+    // The spreadsheet to fill in has the same headings as the empty file. When this fails, run scripts/member-template.py.
+    const take = async (what) => { const [d] = await Promise.all([a.waitForEvent("download"), what.click()]); return readFile(await d.path()); };
+    assert.deepEqual(headings(await take(box(a).getByRole("link", { name: "Get a spreadsheet to fill in" }))), (await take(box(a).getByRole("button", { name: "Get an empty file" }))).toString("utf8").replace("\uFEFF", "").trim().split(","));
     // The club's own headings, an older alphabet, a lost zero, and columns the Portal does not know.
     await choose(a, ["First name,Clan,Email address,Mobile,DOB,Paid,Shoe size", `Zo\u00eb,${fam},zoe-${run}@example.test,400000001,1/2/1970,Yes,9`, `Max,${fam},zoe-${run}@example.test,,31/2/1970,,9`, `Kim,${fam},,'+61 400 000 002,,No,9`], "latin1");
     await box(a).getByText("Choose which column is family name").waitFor(); await box(a).getByLabel("Clan").selectOption({ label: "Family name" });
