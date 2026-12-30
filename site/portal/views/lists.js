@@ -1,5 +1,6 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
-import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, base, readDay, keepsMembers, AppError, sys } from "../lib.js";
+// A State uploads one file for all its clubs: each club's rows are sent as that club's upload.
+import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, base, state, readDay, keepsMembers, AppError, sys } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
 const yesNo = (t) => { const v = t.toLowerCase(); if (YES.includes(v)) return true; if (NO.includes(v)) return false; throw new AppError("must be Yes or No"); };
@@ -23,6 +24,8 @@ const LISTS = {
     ["model", "Design or model", ["design", "model"]], ["colour", "Hull colour", ["colour", "color"]], ["name", "Boat name", ["name"]], ["owner_no", "Owner's member number", ["owner number", "owner no", "member number"]], ["owner", "Owner", ["owner name", "skipper"]], ["active", "Active", [], yesNo],
     ["ended", "Off the list", [], yesNo], ["registration", "Registration", [], "out", words]] },
 };
+// The State's file: the same columns, after the club.
+LISTS.allclubs = { ...LISTS.memberships, needs: ["club", ...LISTS.memberships.needs], columns: [["club", "Club", ["club name"]], ...LISTS.memberships.columns] };
 const GONE = ["ended", "lapsed", "left", "resigned"];  // no longer in the club, so not part of the list
 const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(), count = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
 
@@ -83,40 +86,59 @@ const DOES = { created: ["New", "plain"], renewed: ["Joins this season", "plain"
 const label = (area, field) => LISTS[area].columns.find(([k]) => k === field)?.[1] ?? words(field);
 const value = (v) => ({ true: "Yes", false: "No", "": "empty" })[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? date(v) : v);
 
-/** Uploads a club's list: choose the file, see what each row does, then save. */
+/** The State's club with this name, short name or web name. Undefined when there is none, or more than one. */
+function clubNamed(o, t) {
+  const found = state.orgs.filter((c) => c.type === "club" && c.state_id === o.id && c.status === "active" && [c.name, c.short_name, c.slug].some((x) => x && plain(x) === plain(t)));
+  return found.length === 1 ? found[0] : undefined;
+}
+/** Sends each club's rows as that club's own upload, one club at a time. A club that is refused keeps its reason on its own rows, and the others go on. */
+async function sendByClub(rows, one) {
+  const clubs = new Map(), out = { rows: [], absent: [], ended: 0 };
+  for (const { club, ...row } of rows) clubs.set(club, [...(clubs.get(club) ?? []), row]);
+  for (const [club, list] of clubs) {
+    try { out.rows.push(...(await one(club, list)).rows); } catch (e) { if (!(e instanceof AppError)) throw e; out.rows.push(...list.map((r) => ({ line: r.line, status: "rejected", reason: e.message }))); }
+  }
+  return out;
+}
+
+/** Uploads a club's list, or the State's list for all its clubs: choose the file, see what each row does, then save. */
 export async function uploadList(o, area, season) {
-  const L = LISTS[area], [config] = await run(db.from("club_data_config").select("csv_mapping").eq("club_id", o.id).eq("area", area));
+  const theState = o.type === "state", kind = theState ? "allclubs" : area, L = LISTS[kind], [config] = theState ? [] : await run(db.from("club_data_config").select("csv_mapping").eq("club_id", o.id).eq("area", area));
   const file = h("input", { type: "file", accept: ".csv,text/csv", "aria-label": "CSV file" }), columnsBox = h("div"), out = h("div", { "aria-live": "polite" });
   let data, fields, turn = 0;
-  const send = (rows, p_save, p_end = []) => rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_end, p_mapping: p_save && fields.join() !== matchColumns(area, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null });
+  const send = (rows, p_save, p_end = []) => (theState ? sendByClub(rows, (p_club_id, p_rows) => rpc("import_list", { p_club_id, p_area: area, p_season_id: season.id, p_rows, p_save })) : rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_end, p_mapping: p_save && fields.join() !== matchColumns(kind, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null }));
   const wrong = (e) => { if (!(e instanceof AppError)) throw e; out.replaceChildren(h("p", { class: "notice error", role: "alert" }, e.message)); };
 
+  const clubColumn = theState ? [["Club", (r) => r.club ?? ""]] : [];
   const check = async () => {
     const me = ++turn, missing = L.needs.filter((k) => !fields.includes(k));
-    if (missing.length) return out.replaceChildren(h("p", { class: "notice error", role: "alert" }, `Choose which column is ${missing.map((k) => label(area, k).toLowerCase()).join(" and which is ")}.`));
+    if (missing.length) return out.replaceChildren(h("p", { class: "notice error", role: "alert" }, `Choose which column is ${missing.map((k) => label(kind, k).toLowerCase()).join(" and which is ")}.`));
     out.replaceChildren(h("p", null, "Checking the file…"));
-    const read = readRows(area, data.body, fields), rows = read.filter((r) => !r.gone), good = rows.filter((r) => !r.bad);
+    const read = readRows(kind, data.body, fields);
+    if (theState) for (const r of read) { const c = r.row.club && clubNamed(o, r.row.club); r.club = c?.name ?? r.row.club; if (c) r.row.club = c.id; else if (r.row.club) r.bad = [r.bad, `${r.row.club} is not the name of an active club in this State`].filter(Boolean).join(". "); }
+    const rows = read.filter((r) => !r.gone), good = rows.filter((r) => !r.bad);
     const answer = good.length ? await send(good.map((r) => r.row), false) : { rows: [], absent: [] };
     if (me !== turn) return;  // another file or column was chosen meanwhile
-    const says = new Map(answer.rows.map((r) => [r.line, r])), all = rows.map((r) => ({ line: r.row.line, name: r.name, ...(r.bad ? { status: "rejected", reason: r.bad } : says.get(r.row.line)), row: r.row })), n = (...s) => all.filter((r) => s.includes(r.status)).length;
+    const says = new Map(answer.rows.map((r) => [r.line, r])), all = rows.map((r) => ({ line: r.row.line, name: r.name, club: r.club, ...(r.bad ? { status: "rejected", reason: r.bad } : says.get(r.row.line)), row: r.row })), n = (...s) => all.filter((r) => s.includes(r.status)).length;
     for (const r of all) if (r.status === "possible") r.pick = h("select", { "aria-label": `Who is ${r.name}?` }, h("option", { value: "" }, "Choose who this is"), r.matches.map((m) => h("option", { value: m.person_id }, `Same person as ${m.name}${m.clubs?.length ? `, ${m.clubs.join(", ")}` : ""} (same ${m.why})`)), h("option", { value: "new" }, "Someone else"));
     const does = (r) => h("span", null, r.reason, r.pick, (r.changes ?? []).map((c, i) => [i > 0 && h("br"), `${label(area, c.field)}: ${value(c.old)} to ${value(c.new)}`]), r.warning && h("small", null, r.changes && h("br"), r.warning));
-    const keep = () => all.filter((r) => !r.reason && (!r.pick || r.pick.value)).map((r) => (r.pick ? { ...r.row, ...(r.pick.value === "new" ? { new: true } : { person_id: r.pick.value }) } : r.row));
+    // The State sends only what changes something, so that a club with nothing new has no upload on its list.
+    const keep = () => all.filter((r) => !r.reason && !(theState && r.status === "unchanged") && (!r.pick || r.pick.value)).map((r) => (r.pick ? { ...r.row, ...(r.pick.value === "new" ? { new: true } : { person_id: r.pick.value }) } : r.row));
     // Offered for members only, and only with every row in order: a row nobody could read may be one of these people.
     const endAll = area === "memberships" && answer.absent.length > 0 && n("rejected") === 0 && rows.length > 0 && h("input", { type: "checkbox", onchange: (e) => { if (e.target.checked) someone.open = true; } });
     const save = async () => {
       const list = keep(), end = endAll?.checked ? answer.absent.map((x) => x.id) : []; if (!list.length) return toast("Nothing in the file can be saved yet");
       if (end.length && list.length < rows.length) throw new AppError("Answer who each person is first, so that nobody in the file loses their membership.");
       if (end.length && !(await confirmBox(`End the membership of ${count(end.length, "member")} not in the file, for ${season.label}? You can undo the upload for 7 days.`, "End and save"))) return;
-      const done = await send(list, true, end), sent = new Set(list.map((r) => r.line)), left = [...all.filter((r) => !sent.has(r.line)).map((r) => ({ ...r, reason: r.reason ?? "Nobody chose who this is" })), ...done.rows.filter((r) => ["rejected", "possible"].includes(r.status)).map((r) => ({ ...r, reason: r.reason ?? "May already be recorded. Upload this row again" }))];
+      const done = await send(list, true, end), sent = new Set(list.map((r) => r.line)), left = [...all.filter((r) => !sent.has(r.line) && r.status !== "unchanged").map((r) => ({ ...r, reason: r.reason ?? "Nobody chose who this is" })), ...done.rows.filter((r) => ["rejected", "possible"].includes(r.status)).map((r) => ({ ...r, reason: r.reason ?? "May already be recorded. Upload this row again" }))];
       const saved = done.rows.filter((r) => ["created", "renewed", "back", "updated"].includes(r.status)).length;
       toast(`${count(saved, L.one)} saved${done.ended ? `, ${count(done.ended, "membership")} ended` : ""}`); refresh();
-      if (left.length) modal(`${count(left.length, "row")} not saved`, h("div", null, h("p", null, "Fix these in the file and upload it again. Rows that are already saved stay as they are."), table([["Line", (r) => String(r.line)], [words(L.one), (r) => r.name], ["Why", (r) => r.reason]], left)));
+      if (left.length) modal(`${count(left.length, "row")} not saved`, h("div", null, h("p", null, "Fix these in the file and upload it again. Rows that are already saved stay as they are."), table([["Line", (r) => String(r.line)], ...clubColumn, [words(L.one), (r) => r.name], ["Why", (r) => r.reason]], left)));
     };
     const someone = h("details", null, h("summary", null, `On the list but not in the file (${answer.absent.length})`), h("ul", null, answer.absent.map((x) => h("li", null, x.name ?? x))));
     const something = endAll || n("created", "renewed", "back", "updated", "possible") > 0;
     out.replaceChildren(...[h("p", null, h("strong", null, "Nothing is saved yet. "), `${n("created", "renewed", "back")} to add, ${n("updated")} to change, ${n("unchanged")} the same, ${n("possible")} to answer, ${n("rejected")} that cannot be saved.${read.length > rows.length ? ` ${count(read.length - rows.length, "row")} left out, because the file says they have left.` : ""}`),
-      all.length > n("unchanged") && table([["Line", (r) => String(r.line)], [words(L.one), (r) => h("strong", null, r.name || "No name")], ["Result", (r) => badge(...DOES[r.status])], ["Details", does]], all.filter((r) => r.status !== "unchanged")),
+      all.length > n("unchanged") && table([["Line", (r) => String(r.line)], ...clubColumn, [words(L.one), (r) => h("strong", null, r.name || "No name")], ["Result", (r) => badge(...DOES[r.status])], ["Details", does]], all.filter((r) => r.status !== "unchanged")),
       answer.absent.length > 0 && [someone, endAll ? h("div", { class: "field check" }, h("label", null, endAll, `End the membership of the ${answer.absent.length} not in the file`), h("small", null, "Leave this empty if the file has only some of your members."))
         : h("p", null, area === "boats" ? "Nothing changes for boats that are not in the file. Take a boat off the list on the Boats screen if it has left the club." : "Nothing changes for members who are not in the file. To end their memberships together, fix the rows that cannot be saved first.")],
       something ? h("p", { class: "actions" }, action("Save", save, { kind: "primary" })) : h("p", null, "There is nothing to save.")].flat().filter(Boolean));
@@ -128,11 +150,12 @@ export async function uploadList(o, area, season) {
   file.addEventListener("change", async () => {
     if (!file.files[0]) return;
     turn++; columnsBox.replaceChildren(); out.replaceChildren();
-    try { data = await readFile(file.files[0]); fields = matchColumns(area, data.head, config?.csv_mapping); showColumns(); await check(); } catch (e) { wrong(e); }
+    try { data = await readFile(file.files[0]); fields = matchColumns(kind, data.head, config?.csv_mapping); showColumns(); await check(); } catch (e) { wrong(e); }
   });
-  const blank = () => saveFile(`${L.name}-template.csv`, toCsv(L.columns.filter(([k, , , read]) => read !== "out" && !["status", "ended"].includes(k)), []));
-  modal(area === "boats" ? "Upload boats" : `Upload members for ${season.label}`, h("div", { class: "upload" }, h("p", null, "Choose a CSV file. You see what each row does before anything is saved. An empty cell never clears what is already recorded."),
-    h("p", { class: "actions" }, file, area === "memberships" && h("a", { class: "btn", href: `${base}/portal/files/members-template.xlsx`, download: "members-template.xlsx" }, "Get a spreadsheet to fill in"), h("button", { type: "button", class: "btn", onclick: blank }, "Get an empty file")), columnsBox, out));
+  const sheet = theState ? "members-template-state.xlsx" : "members-template.xlsx";
+  const blank = () => saveFile(`${L.name}-template${theState ? "-state" : ""}.csv`, toCsv(L.columns.filter(([k, , , read]) => read !== "out" && !["status", "ended"].includes(k)), []));
+  modal(area === "boats" ? "Upload boats" : `Upload ${theState ? "all clubs' members" : "members"} for ${season.label}`, h("div", { class: "upload" }, h("p", null, "Choose a CSV file. You see what each row does before anything is saved. An empty cell never clears what is already recorded.", theState && " The Club column says which club each member belongs to. To undo a club's part, open the club's Members screen within 7 days."),
+    h("p", { class: "actions" }, file, area === "memberships" && h("a", { class: "btn", href: `${base}/portal/files/${sheet}`, download: sheet }, "Get a spreadsheet to fill in"), h("button", { type: "button", class: "btn", onclick: blank }, "Get an empty file")), columnsBox, out));
 }
 
 // ------------------------------------------------------------ undo, and the log of downloads

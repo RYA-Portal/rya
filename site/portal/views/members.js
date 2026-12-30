@@ -133,7 +133,7 @@ async function stateMembers(o) {
 
   const now = seasons.find((s) => s.start_date <= today() && today() <= s.end_date) ?? seasons[0], here = counts.filter((c) => c.season_id === now?.id);
   const clubIds = [...new Set(here.map((c) => c.club_id))].sort((a, b) => (org(a)?.name ?? "").localeCompare(org(b)?.name ?? "")), n = (club, s) => String(here.filter((c) => c.club_id === club && c.status === s).length);
-  const which = h("select", { "aria-label": "Season to download" }, seasons.map((s) => h("option", { value: s.id }, s.label))); if (now) which.value = now.id;
+  const which = h("select", { "aria-label": "Season" }, seasons.map((s) => h("option", { value: s.id }, s.label))); if (now) which.value = now.id;
   return [head("Members"),
     !open && h("p", { class: "notice" }, "Member records are not open in this State yet. A system admin opens them."),
     panel("Waiting for approval", waiting.length > 0 && mayAct && h("div", { class: "field check" }, h("label", null, everyone, `Choose all ${waiting.length}`)),
@@ -143,5 +143,5 @@ async function stateMembers(o) {
     askedPanel(asked, true),
     mayAct && panel("Possible duplicates", h("p", null, "Records with the same name. Merging keeps the first record, fills its gaps from the second, and moves the memberships across."),
       table([["Name", (t) => t.name], ["First record", (t) => facts(t.a)], ["Second record", (t) => facts(t.b)], ["", merge]], twins, "No possible duplicates.")),
-    panel([now ? `Clubs in ${now.label}` : "Clubs", mayAct && clubIds.length > 0 && [which, downloadButton(o, "memberships", () => season(which.value))]], table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => sys(n(c, "active"))], ["Waiting", (c) => sys(n(c, "pending"))], ["Sent back", (c) => sys(n(c, "returned"))], ["Ended", (c) => sys(n(c, "lapsed"))]], clubIds, "No club has sent members yet."))];
+    panel([now ? `Clubs in ${now.label}` : "Clubs", mayAct && now && [which, open && action("Upload a list", () => { const s = season(which.value); return s.end_date < today() ? toast("Choose a season that has not ended") : uploadList(o, "memberships", s); }), clubIds.length > 0 && downloadButton(o, "memberships", () => season(which.value))]], table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => sys(n(c, "active"))], ["Waiting", (c) => sys(n(c, "pending"))], ["Sent back", (c) => sys(n(c, "returned"))], ["Ended", (c) => sys(n(c, "lapsed"))]], clubIds, "No club has sent members yet."))];
 }

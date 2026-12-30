@@ -196,6 +196,8 @@ A club that keeps its members in the Portal can bring them in from a spreadsheet
 
 An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except what the State has approved, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
 
+A State can bring in all its clubs' members from one file. In the State's **Members**, choose the season beside **Clubs in**, then **Upload a list**. The spreadsheet there has a **Club** column first. A club that keeps its own list by Feed, or a name the Portal does not know, stops only its own rows. Each club takes up to 300 rows, and its part is undone on that club's Members screen. The members still wait under **Waiting for approval**. Someone new who is in two clubs goes in with the first one, when both rows have the same email or date of birth. Upload the other row again, and say it is the same person. Without either, they become two records, which show under **Possible duplicates**.
+
 Club admins, membership secretaries, State admins and State registrars can **Download** the lists they see. Each download is recorded: clubs find it in **Data and keys**, States in **Change log**.
 
 Members open **My sailing record** in the Portal once their State is open. They create their own account, and nobody has to invite them.
