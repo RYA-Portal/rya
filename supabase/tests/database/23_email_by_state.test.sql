@@ -46,5 +46,14 @@ select pg_temp.login('off'); select is(request_club_access(pg_temp.t('mail-n')),
 select pg_temp.logout(); update access_requests set cooling_off_until = now() - interval '1 minute' where club_id = pg_temp.t('mail-n'); select app.finish_access_requests();
 select is((select status || ' ' || (ticket_id is not null) from access_requests where club_id = pg_temp.t('mail-n')), 'fallback true', 'with email off, the system admin decides');
 select is((select count(*)::int from user_roles where org_id = pg_temp.t('mail-n')), 0, 'and nobody got in');
+
+-- Opening a State's member records is a system admin's switch, and the change log says for which State.
+select pg_temp.login('sadm'); update feature_flags set enabled = true where key = 'members' and scope_org_id = pg_temp.t('nsw'); select pg_temp.logout();
+select is(app.flag('members', pg_temp.t('nsw')), false, 'a State admin cannot open member records');
+select pg_temp.login('sys'); update feature_flags set enabled = true where key = 'members' and scope_org_id = pg_temp.t('nsw'); select pg_temp.logout();
+select is(app.flag('members', pg_temp.t('nsw')), true, 'a system admin can');
+select pg_temp.login('sadm');
+select is((select new ->> 'enabled' from audit_log where table_name = 'feature_flags' and state_id = pg_temp.t('nsw') and row_id = 'members' order by id desc limit 1), 'true', 'and the State sees it in its change log');
+select pg_temp.logout();
 select * from finish();
 rollback;
