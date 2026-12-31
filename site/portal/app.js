@@ -1,5 +1,5 @@
 // Starts the Portal: sign in, menu and page address (#/org/<id>/<screen>).
-import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go } from "./lib.js";
+import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go, showing } from "./lib.js";
 import { forTitle } from "./icons.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
@@ -30,15 +30,15 @@ import { support, ticket, emails, audit, help, system } from "./views/admin.js";
 const main = document.getElementById("main"), side = document.getElementById("side"), nav = document.getElementById("usernav"), picker = document.getElementById("pick"), menuButton = document.getElementById("menu");
 const SCREENS = {
   calendar: ["Calendar", calendar, () => true],
-  season: ["Season", season, (o) => o.type === "club" && canCalendar(o)],
-  "season-nor": ["Season notice", seasonNor, (o) => o.type === "club" && writesSeason(o)],
+  season: ["Season", season, (o) => o.type === "club" && canCalendar(o) && showing(o, "racing")],
+  "season-nor": ["Season notice", seasonNor, (o) => o.type === "club" && writesSeason(o) && showing(o, "racing")],
   schedules: ["Schedules", schedules, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
   msr: ["mySailingResults", msrCalendar, (o) => ["state", "national"].includes(o.type) && canCalendar(o)],
-  results: ["Results", results, (o) => o.type !== "class" && seesResults(o)],
+  results: ["Results", results, (o) => o.type !== "class" && seesResults(o) && showing(o, "results")],
   approvals: ["Approvals", approvals, (o) => (o.type === "club" ? canEdit(o) : canEdit(o) || has(o.id, "regatta_officer", "results_approver") || (o.type === "national" && isNational("arya_events")))],
   members: ["Members", members, (o) => ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem())],
-  applications: ["Applications", applications, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") || state.approves.has(o.id) : o.type === "state" && keepsMembers(o))],
-  fees: ["Fees and joining", fees, (o) => (o.type === "club" ? has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
+  applications: ["Applications", applications, (o) => (o.type === "club" ? showing(o, "fees") &&  has(o.id, "club_admin", "membership_secretary", "treasurer") || state.approves.has(o.id) : o.type === "state" && keepsMembers(o))],
+  fees: ["Fees and joining", fees, (o) => (o.type === "club" ? showing(o, "fees") &&  has(o.id, "club_admin", "membership_secretary", "treasurer") : o.type === "state" && keepsMembers(o))],
   boats: ["Boats", boats, (o) => (o.type === "class" ? runsClass(o) || isSystem() : ["club", "state"].includes(o.type) && (keepsMembers(o) || isSystem()))],
   clubs: ["Clubs", clubs, (o) => ["state", "national"].includes(o.type) && (canEdit(o) || has(o.id, "regatta_officer", "registrar", "viewer"))],
   states: ["States", states, (o) => o.type === "national" && isNational("arya_admin")],
@@ -47,7 +47,7 @@ const SCREENS = {
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   notices: ["Notices", notices, (o) => o.type !== "national" && maySend(o)],
   reports: ["Reports", reports, seesReports],
-  website: ["Website", website, (o) => o.type === "club" && canEdit(o)],
+  website: ["Website", website, (o) => o.type === "club" && canEdit(o) && showing(o, "website")],
   details: ["Details", details, (o) => canEdit(o)],
   contacts: ["Contacts", contacts, seesContacts],
   officials: ["Committee and roles", officials, (o) => o.type !== "class" && canEdit(o)],
@@ -72,8 +72,8 @@ async function loadAccount() {
   // The sign-in saved in this browser may name a device that has since been reset, so check with the server before asking for a code.
   state.aal = aal && aal.nextLevel !== aal.currentLevel ? (await db.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token)).data ?? aal : aal;
   await rpc("accept_my_invites");
-  const [roles, orgs, classes, open, approves] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone,on_site").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null))]);
-  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0, approves: new Set(approves.map((r) => r.org_id)) });
+  const [roles, orgs, classes, open, approves, modules] = await Promise.all([rpc("my_roles"), all(() => db.from("orgs").select("id,type,name,short_name,slug,state_id,parent_id,region_code,status,time_zone,on_site").order("name").order("id")), run(db.from("classes").select("*").order("sort")), run(db.from("feature_flags").select("key").eq("key", "members").eq("enabled", true).limit(1)), run(db.from("user_roles").select("org_id").eq("auth_user_id", state.user.id).eq("app_approve", true).is("ends_at", null)), all(() => db.from("org_modules").select("org_id,module").order("org_id").order("module"))]);
+  Object.assign(state, { roles, orgs, classes, national: orgs.find((o) => o.type === "national"), membersOpen: open.length > 0, approves: new Set(approves.map((r) => r.org_id)), modules: new Set(modules.map((m) => `${m.org_id}:${m.module}`)) });
 }
 
 /** Admin roles sign in again after 12 hours and everyone else after 30 days (security-privacy.md). */

@@ -10,7 +10,9 @@ export const base = cfg.base ?? "";
 export const apiUrl = cfg.url;
 
 /** Everything the screens share: the signed-in user, their roles, and the lookups. */
-export const state = { user: null, aal: null, roles: [], orgs: [], classes: [], national: null, membersOpen: false, approves: new Set() };
+export const state = { user: null, aal: null, roles: [], orgs: [], classes: [], national: null, membersOpen: false, approves: new Set(), modules: new Set() };
+/** Whether a club has a part of the Portal switched on. A new club has registers and email only. Mirrors org_modules, which the State's admin sets. */
+export const showing = (o, module) => o.type !== "club" || state.modules.has(`${o.id}:${module}`);
 
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);

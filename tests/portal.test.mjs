@@ -332,7 +332,7 @@ test("the State uploads one member file for all its clubs", async () => {
 });
 
 test("someone joins a club online: fees, application, approval, payment and the State", async () => {
-  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'joinone ${run}', 'joinone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}';
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'joinone ${run}', 'joinone-${run}', '${nsw}', 'active'); insert into public.org_modules (org_id, module) select id, 'fees' from public.orgs where slug = 'joinone-${run}'; update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}';
     insert into public.privacy_policies (org_id, version, body_md, status, effective_from) values ('${nsw}', 'join-${run}', 'Policy', 'published', current_date); delete from public.state_fees where org_id = '${nsw}'; delete from public.membership_dates where org_id = '${nsw}'`);
   const one = id(`joinone-${run}`); await makeUser(mail("jadm"), `joinone-${run}`, "club_admin"); await makeUser(mail("jtre"), `joinone-${run}`, "treasurer"); await makeUser(mail("jst"), "nsw", "state_admin"); await makeUser(mail("jann")); await makeUser(mail("jfam"));
   const box = (p) => p.locator("dialog").last(), section = (p, n) => p.locator("section.panel", { has: p.getByRole("heading", { name: n, exact: true }) }), fill = async (at, v) => { for (const [k, x] of Object.entries(v)) await at.locator(`[name=${k}]`).fill(x); };
@@ -430,6 +430,32 @@ test("a club keeps its contacts and committee, and the State has them in one lis
   await Promise.all([s.waitForEvent("download"), press(s, "Download")]); assert.equal(sql(`select string_agg(list, ',' order by id desc) from (select id, list from public.export_log where org_id = '${nsw}' order by id desc limit 1) x`), "clubs", "the download is logged");
 });
 
+test("a State loads its clubs' contacts from a file and invites their first admins, and a new club sees a short menu", async () => {
+  sql(`insert into public.orgs (type, name, slug, state_id, parent_id, status) values ('club', 'Setup ${run}', 'setup-${run}', '${nsw}', '${nsw}', 'active')`);
+  const fresh = id(`setup-${run}`); await makeUser(mail("setstate"), "nsw", "state_admin");
+  const s = await open(mail("setstate")); await twoStep(s); const dialog = s.locator("dialog").last(), line = (at, name) => at.locator("tr", { hasText: name });
+  await go(s, `/org/${nsw}/contacts`); await press(s, "Upload contacts");
+  await dialog.locator("input[type=file]").setInputFiles({ name: "contacts.csv", mimeType: "text/csv", buffer: Buffer.from(["Club,Name,Email,Phone,For", `Setup ${run},Ann ${run},Ann-${run}@example.test,400000001,money`, `No Such Club ${run},Bob,bob@example.test,,`].join("\r\n")) });
+  await dialog.getByText("1 to add, 0 to change, 0 the same, 1 that cannot be saved").waitFor(); await dialog.getByText("No club with this name in this State").waitFor();
+  assert.equal(sql(`select count(*) from public.org_contacts where org_id = '${fresh}'`), "0", "nothing is saved by the check");
+  await press(dialog, "Save"); await toast(s, "Contacts saved");
+  assert.equal(sql(`select name || ' ' || email || ' ' || phone || ' ' || is_primary || ' ' || purpose from public.org_contacts where org_id = '${fresh}'`), `Ann ${run} ann-${run}@example.test 0400000001 true money`, "the first contact is the Primary Contact, in lower case, with its zero");
+  await go(s, `/org/${nsw}/clubs`); await line(s, `Setup ${run}`).getByText(`Ann ${run}`).waitFor();
+  await press(s, "Invite first admins"); await press(dialog, "Invite first admins"); await toast(s, "invited");
+  assert.equal(sql(`select count(*) from public.role_invites where org_id = '${fresh}' and role = 'club_admin' and email = 'ann-${run}@example.test'`), "1", "the Primary Contact is invited");
+  // The club has registers and email only, and a list of what to do.
+  await makeUser(mail("setclub"), `setup-${run}`, "club_admin");
+  const c = await open(mail("setclub")); await go(c, "/");
+  await c.getByRole("heading", { name: `Set up Setup ${run}` }).waitFor(); await c.getByRole("link", { name: "Where you sail" }).waitFor(); assert.equal(await c.getByRole("link", { name: "A Primary Contact" }).count(), 0, "a step that is done is not a link");
+  await go(c, `/org/${fresh}/calendar`); const menu = c.locator("#side"); await menu.getByRole("link", { name: "Contacts" }).waitFor();
+  for (const hidden of ["Season", "Results", "Fees and joining", "Website"]) assert.equal(await menu.getByRole("link", { name: hidden, exact: true }).count(), 0, `${hidden} is not in a new club's menu`);
+  await go(c, `/org/${fresh}/website`); await c.getByRole("heading", { name: "Not available" }).waitFor();
+  // The State switches a part on.
+  await go(s, `/org/${nsw}/clubs`); await press(line(s, `Setup ${run}`), "Manage"); await dialog.getByLabel("Website").check(); await press(dialog, "Save"); await toast(s, "Saved");
+  assert.equal(sql(`select string_agg(module, ',') from public.org_modules where org_id = '${fresh}'`), "website");
+  await go(c, `/org/${fresh}/calendar`); await c.reload(); await at(c, `/org/${fresh}/calendar`); await c.locator("#side").getByRole("link", { name: "Website", exact: true }).waitFor();
+});
+
 test("a club writes its own email wording over the State's", async () => {
   sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'wordone ${run}', 'wordone-${run}', '${nsw}', 'active'); delete from public.email_wording where org_id = '${nsw}'`);
   const one = id(`wordone-${run}`); await makeUser(mail("wadm"), `wordone-${run}`, "club_admin"); await makeUser(mail("wst"), "nsw", "state_admin");
@@ -470,7 +496,7 @@ test("a club sends a notice, and a member reads it in the inbox", async () => {
   } finally { sql(`update public.feature_flags set enabled = false where key = 'members' and scope_org_id = '${nsw}'`); }
 });
 test("the State sends a club a statement, and each level reads its report", async () => {
-  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'repone ${run}', 'repone-${run}', '${nsw}', 'active'); update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'; delete from public.membership_settings where org_id = '${nsw}'`);
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'repone ${run}', 'repone-${run}', '${nsw}', 'active'); insert into public.org_modules (org_id, module) select id, 'fees' from public.orgs where slug = 'repone-${run}'; update public.feature_flags set enabled = true where key = 'members' and scope_org_id = '${nsw}'; delete from public.membership_settings where org_id = '${nsw}'`);
   const one = id(`repone-${run}`), season = sql(`select id from public.seasons where org_id = '${nsw}' and current_date between start_date and end_date`);
   sql(`with p as (insert into public.people (given_name, family_name) values ('Repa', '${run}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id) select id, '${nsw}', '${one}' from p returning id), n as (insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select id, '${nsw}', '${one}', '${season}', 'active' from m returning id)
     insert into public.fees (line, kind, state_id, club_id, season_id, membership_id, amount) select l, k, '${nsw}', '${one}', '${season}', n.id, a from n, (values ('club_state', 'state', 45), ('state_arya', 'arya', 20)) v(l, k, a)`);
@@ -703,7 +729,7 @@ test("a club says how many races its rankings count, and sees who is left out", 
   await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390); sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${nsw}'`);
 });
 test("the Season page lists a club's events as mySailingResults does, for a race officer too", async () => {
-  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'msrclub ${run}', 'msrclub-${run}', '${nsw}', 'active')`);
+  sql(`insert into public.orgs (type, name, slug, state_id, status) values ('club', 'msrclub ${run}', 'msrclub-${run}', '${nsw}', 'active'); insert into public.org_modules (org_id, module) select id, 'racing' from public.orgs where slug = 'msrclub-${run}'`);
   const far = id(`msrclub-${run}`), n = 900000 + Math.floor(Math.random() * 9e4), ev = (i, more) => ({ id: i, title: `Event ${i}`, startDate: "2027-02-06 00:00:00", startTime: "11:00:00", clubId: n, classCode: "IOM", type: "Club Racing (SCR)", venueName: "The Lake", winners: [], ...more });
   sql(`insert into public.club_data_config (club_id, area, source) values ('${far}', 'events', 'msr') on conflict (club_id, area) do update set source = 'msr'`);
   await makeUser(mail("msrlist"), `msrclub-${run}`, "race_officer"); const p = await open(mail("msrlist")), rows = p.locator(".msrmonths details[open] li"), lists = { live: [], upcoming: [ev(2, { startTime: "14:00:00", classCode: "DF95", cancelled: true }), ev(1), ev(3, { startDate: "2027-03-06 00:00:00" }), ev(9, { clubId: 1 })], results: [ev(4, { startDate: "2026-11-28 00:00:00", winners: ["Win Ner"], racesCompleted: 6 }), ev(5, { startDate: "2026-11-21 00:00:00" })] };

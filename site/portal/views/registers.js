@@ -1,5 +1,5 @@
 // The registers a club keeps about itself: contacts, committee and roles. A State has its own, and its clubs' in one list.
-import { db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, today, words, refresh, canEdit, keepsMembers, chips, icon, isSystem, has, AppError, sys, head, right } from "../lib.js";
+import { csv, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, today, words, refresh, canEdit, keepsMembers, chips, icon, isSystem, has, AppError, sys, head, right } from "../lib.js";
 import { saveFile, toCsv } from "./lists.js";
 import { areaSource, edit, fromFeed } from "./club.js";
 
@@ -27,6 +27,41 @@ function narrowed(cols, rows, kinds, text, blank) {
   return [h("div", { class: "pagehead" }, chips("Show", kinds.map((k) => [k[0], k[1], rows.filter(k[2]).length]).filter(([, , n], i) => !i || n), (key) => { kind = kinds.find((k) => k[0] === key); draw(); }), h("span", { class: "find" }, icon("search"), find)), body];
 }
 
+
+// ------------------------------------------------------------ the State's contacts file
+const HEADS = { club: ["club", "club name"], name: ["name", "contact", "contact name", "person"], email: ["email", "email address"], phone: ["phone", "mobile", "phone number", "telephone"], purpose: ["for", "purpose", "about"] };
+const COLUMNS = [["club", "Club"], ["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["purpose", "For"]];
+const RESULT = { created: ["Will add", "good"], updated: ["Will change", "plain"], unchanged: ["The same", "plain"], rejected: ["Not saved", "b-provisional"] };
+/** One file of contacts for all of a State's clubs: choose it, see what each row does, then save. */
+function uploadContacts(o) {
+  const file = h("input", { type: "file", accept: ".csv,text/csv", "aria-label": "CSV file" }), out = h("div", { "aria-live": "polite" });
+  let rows = [], turn = 0;
+  const show = (answer, saved) => {
+    const all = answer.rows, n = (s) => all.filter((r) => r.status === s).length;
+    out.replaceChildren(h("p", null, h("strong", null, saved ? "Saved. " : "Nothing is saved yet. "), `${n("created")} to add, ${n("updated")} to change, ${n("unchanged")} the same, ${n("rejected")} that cannot be saved.`),
+      all.length > n("unchanged") && table([["Line", (r) => String(r.line)], ["Club", (r) => r.club ?? ""], ["Name", (r) => r.name ?? ""], ["Result", (r) => badge(...RESULT[r.status])], ["Why", (r) => r.reason ?? ""]], all.filter((r) => r.status !== "unchanged")),
+      !saved && n("created") + n("updated") > 0 && h("p", { class: "actions" }, action("Save", async () => { const done = await rpc("import_contacts", { p_state_id: o.id, p_rows: rows, p_save: true }); show(done, true); toast("Contacts saved"); refresh(); }, { kind: "primary" })));
+  };
+  file.addEventListener("change", async () => {
+    const me = ++turn; out.replaceChildren();
+    try {
+      const f = file.files[0]; if (!f) return; if (f.size > 2e6) throw new AppError("The file is larger than 2 MB.");
+      const bytes = new Uint8Array(await f.arrayBuffer()); if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new AppError("This is a spreadsheet. Save it as CSV first, then choose the CSV file.");
+      let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("windows-1252").decode(bytes); }
+      const [head = [], ...body] = csv(text), at = Object.fromEntries(Object.entries(HEADS).map(([k, names]) => [k, head.findIndex((t) => names.includes(t.trim().toLowerCase()))]));
+      if (!body.length) throw new AppError("The file has no rows under its headings.");
+      for (const k of ["club", "name"]) if (at[k] < 0) throw new AppError(`The file needs a column headed ${HEADS[k][0]}. Use Get an empty file for the headings.`);
+      if (body.length > 300) throw new AppError("A file has 1 to 300 rows. Split a longer one.");
+      // A spreadsheet drops the zero at the front of a phone number.
+      rows = body.map((r, i) => { const x = Object.fromEntries(Object.keys(HEADS).map((k) => [k, at[k] < 0 ? null : r[at[k]]?.trim() || null])); if (/^[23478]\d{8}$/.test(x.phone ?? "")) x.phone = `0${x.phone}`; return { line: i + 2, ...x }; });
+      out.replaceChildren(h("p", null, "Checking the file…"));
+      const answer = await rpc("import_contacts", { p_state_id: o.id, p_rows: rows, p_save: false }); if (me === turn) show(answer);
+    } catch (e) { if (!(e instanceof AppError)) throw e; out.replaceChildren(h("p", { class: "notice error", role: "alert" }, e.message)); }
+  });
+  modal("Upload contacts for the clubs", h("div", { class: "upload" }, h("p", null, "Choose a CSV file with one row for each contact: Club, Name, Email, Phone, For. You see what each row does before anything is saved. Contacts are matched by email, so uploading a file again changes nothing that is the same. The first contact with an email becomes the club's Primary Contact."),
+    h("p", { class: "actions" }, h("label", { class: "btn" }, "Choose a file", file), action("Get an empty file", async () => saveFile("contacts-template.csv", toCsv(COLUMNS, [])))), out));
+}
+
 // ------------------------------------------------------------ contacts
 export async function contacts(o) {
   const [rows, src] = await Promise.all([rpc("contact_list", { p_org_id: o.id }), areaSource(o, "club")]), mine = rows.filter((r) => r.org_id === o.id), theirs = rows.filter((r) => r.org_id !== o.id), may = canEdit(o);
@@ -35,7 +70,7 @@ export async function contacts(o) {
   const remove = (r, close) => action("Delete", async () => { await save(db.from("org_contacts").delete().eq("id", r.id)); close(); toast("Deleted"); refresh(); }, { confirm: `Delete ${r.name}?` });
   const primary = (r) => action("Make primary", async () => { await rpc("set_primary_contact", { p_id: r.id }); toast(`${r.name} is the Primary Contact`); refresh(); }, { confirm: `Make ${r.name} the Primary Contact? Emails to ${o.name} then go to ${r.email}.` });
   const cols = [["Name", (r) => [r.name, r.is_primary && [" ", badge("Primary Contact", "good")]]], ["Email", (r) => mailto(r.email)], ["Phone", (r) => tel(r.phone)], ["For", (r) => PURPOSE[r.purpose]]];
-  return [head("Contacts", right(downloadRegister(o, "contacts"), may && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a contact", F, { purpose: "general" }, (v) => save(db.from("org_contacts").insert({ ...read(v), org_id: o.id }))) }, "Add a contact"))),
+  return [head("Contacts", right(downloadRegister(o, "contacts"), o.type === "state" && (isSystem() || has(o.id, "state_admin")) && h("button", { type: "button", class: "btn", onclick: () => uploadContacts(o) }, "Upload contacts"), may && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a contact", F, { purpose: "general" }, (v) => save(db.from("org_contacts").insert({ ...read(v), org_id: o.id }))) }, "Add a contact"))),
     h("p", null, o.type === "club" ? "Who the State can call or write to. Your club admins, your membership secretary and the State see this list. It is never public." : o.type === "state" ? "The State's own contacts, and the contacts of every club. They are never public." : "Who to call or write to. This list is never public."), !mine.some((r) => r.is_primary) && h("p", { class: "notice" }, "There is no Primary Contact yet. The first contact with an email becomes it."),
     src === "feed" && h("p", { class: "notice" }, "Your club's own system sends the main email address. When it sends a new one, that address becomes the Primary Contact."),
     table([...cols, ["", (r) => may && h("span", { class: "actions" }, h("button", { type: "button", class: "btn", onclick: () => edit("Change contact", F, r, (v) => save(db.from("org_contacts").update(read(v)).eq("id", r.id)), (close) => !r.is_primary && remove(r, close)) }, "Change"), !r.is_primary && r.email && primary(r))]], mine, "No contacts yet."),
