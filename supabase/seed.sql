@@ -87,4 +87,6 @@ begin
   values (v_smmc, 'full', '/assets/clubs/smmc-logo.png', null, 'Established 1998 · Norwest', 'Season 26/27', 'Radio controlled sailing, competitive yet social.',
     'Sydney Maritime Modellers Club races radio controlled yachts on Norwest Lake in Bella Vista.');
   update public.club_site s set published = to_jsonb(s) - 'published' - 'published_at' - 'updated_at' - 'club_id', published_at = now() where club_id = v_smmc;
+  -- SMMC works in the Portal already, so it keeps every part. A new club starts with registers and email only.
+  insert into public.org_modules (org_id, module) select v_smmc, m from unnest(array['racing','results','fees','website']) m;
 end $$;

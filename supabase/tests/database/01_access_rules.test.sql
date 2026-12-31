@@ -318,6 +318,21 @@ set local role anon;
 select is(pg_temp.try('select 1 from public.org_contacts') || pg_temp.try('select 1 from public.positions'), '4250142501', 'visitors read no contacts');
 reset role;
 
+-- ------------------------------------------------------------ the parts a club sees
+insert into org_modules (org_id, module) values (pg_temp.o('test-a'), 'racing'), (pg_temp.o('test-b'), 'racing');
+-- For clubs A and B: how many club's parts they read, then whether a direct write is refused.
+create function pg_temp.modules_of(k text, r text) returns setof text language plpgsql as $$
+begin
+  perform pg_temp.login(k, 'aal2');
+  return next is((select count(*)::int from org_modules where org_id = pg_temp.o('test-a')) || '' || (select count(*)::int from org_modules where org_id = pg_temp.o('test-b')), r, k || ' reads the parts: ' || r);
+  return next is(pg_temp.try('insert into org_modules (org_id, module) values (pg_temp.o(''test-a''), ''fees'')') || pg_temp.try('delete from org_modules') || pg_temp.try('update org_modules set module = ''fees'''), '425014250142501', k || ' changes no part directly');
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('sys','11'), ('arya','11'), ('nsw','11'), ('wa','00'), ('clubA','10'), ('clubB','01'), ('race','10'), ('nobody','00')) v(k, r), pg_temp.modules_of(v.k, v.r) x;
+set local role anon;
+select is(pg_temp.try('select 1 from public.org_modules'), '42501', 'visitors read no parts');
+reset role;
+
 -- ------------------------------------------------------------ suspension
 update orgs set status = 'suspended' where id = pg_temp.o('test-a');
 select pg_temp.login('clubA');

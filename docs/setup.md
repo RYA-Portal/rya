@@ -286,7 +286,7 @@ Queensland, South Australia, Tasmania, Victoria and Western Australia are set up
 
 1. In the Portal, open **ARYA > States** and give the State an admin, who turns on two-step login.
 2. The State agrees in writing that NSWRYA owns the system and the data entered in it (section 12).
-3. The State admin checks the clubs, the calendar and the officials, and publishes a privacy policy under **Help and privacy**. It says that NSWRYA owns the system and the data, and that the State and its clubs keep contacts, if they do.
+3. The State admin uploads the clubs' contacts (**Contacts > Upload contacts**), invites each club's first admin (**Clubs > Invite first admins**), checks the clubs, the calendar and the committees, and publishes a privacy policy under **Help and privacy**. It says that NSWRYA owns the system and the data, and that the State and its clubs keep contacts, if they do.
 4. An ARYA admin chooses **Put on the site**. The State shows with the next hourly build. **Take off the site** undoes it, and deletes nothing.
 5. A system admin switches on the State's email (section 5).
 
