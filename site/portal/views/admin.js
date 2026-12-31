@@ -53,9 +53,10 @@ export async function help(o) {
 /** The checks before a State opens its member records (setup guide, section 8). What the Portal can see for itself, it checks. The rest a person confirms. */
 async function openMembers(o, done) {
   const [admins, policies] = await Promise.all([run(db.from("user_roles").select("auth_user_id").eq("role", "system_admin").is("ends_at", null)), run(db.from("privacy_policies").select("version,effective_from").eq("org_id", o.id).eq("status", "published").lte("effective_from", today()).order("effective_from", { ascending: false }).order("created_at", { ascending: false }).limit(1))]);
-  const [policy] = policies, wrong = [new Set(admins.map((a) => a.auth_user_id)).size < 2 && "The Portal needs a second system admin who has accepted the invitation.", !policy && `${o.name} needs a published privacy policy.`].filter(Boolean);
-  const box = modal(`Open member records for ${o.name}`, wrong.length ? h("div", null, h("p", null, "This has to be done first:"), h("ul", { class: "todo" }, wrong.map((t) => h("li", null, t))))
+  const [policy] = policies, alone = new Set(admins.map((a) => a.auth_user_id)).size < 2;
+  const box = modal(`Open member records for ${o.name}`, !policy ? h("p", null, `${o.name} needs a published privacy policy first.`)
     : form([h("p", { class: "wide" }, "Clubs can then add their members and boats, and members can open My sailing record. Confirm each of these first."),
+      alone && h("p", { class: "notice wide" }, "There is only one system admin. If they cannot sign in, nobody else can close the records or give access back. Invite a second one when you can."),
       { name: "backup", label: "Supabase is on the Pro plan, and restoring a backup was tested", type: "checkbox", required: true, wide: true },
       { name: "policy", label: `The privacy policy covers member details (version ${policy.version}, from ${date(policy.effective_from)})`, type: "checkbox", required: true, wide: true },
       { name: "told", label: "The clubs have told their members where their details are going", type: "checkbox", required: true, wide: true }], null, { label: "Open member records", submit: async () => { await done(); box.close(); } }));

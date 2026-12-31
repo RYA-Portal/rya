@@ -170,10 +170,10 @@ Member records are closed in every State until someone opens them. While a State
 
 1. Move the Supabase project to **Pro**, and test restoring a backup.
 2. Publish a new version of that State's privacy policy that covers member details.
-3. Have a second system admin who has accepted.
+3. Have a second system admin who has accepted, if you can. The Portal warns when there is only one, and still opens.
 4. Ask the clubs to tell their members where their details are going.
 
-Then a system admin opens **ARYA > System > Member records** in the Portal, presses **Open records** beside the State, and confirms each check. It cannot be opened without a second system admin and a published privacy policy for the State. **Close records** closes it again: that stops new members and leaves the records that are there. The Change log keeps who did it.
+Then a system admin opens **ARYA > System > Member records** in the Portal, presses **Open records** beside the State, and confirms each check. It cannot be opened without a published privacy policy for the State. **Close records** closes it again: that stops new members and leaves the records that are there. The Change log keeps who did it.
 
 A club keeps its members in the Portal unless its own system sends them. To switch a club, once its State is open:
 
