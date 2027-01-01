@@ -180,7 +180,7 @@ A club keeps its members in the Portal unless its own system sends them. To swit
 
 1. A State admin opens the club's **Data and keys** and switches **Members**, and **Boats** if it sends them, to Feed. The Portal stops accepting changes from the club.
 2. A club admin creates a key there with **Members** and **Boats** ticked, and **Read status** so the system hears the State's answer.
-3. The club's system sends to `POST /memberships`, then `POST /boats`, so that each boat finds its owner (see `docs/openapi.yaml`). The State approves in **Members**. Boats need no approval: one is registered when it has a hull number and its owner is approved.
+3. The club's system sends to `POST /memberships`, then `POST /boats`, so that each boat finds its owner (see `docs/openapi.yaml`). Members are active as soon as they arrive, and someone new gets a State number. Boats need no approval: one is registered when it has a hull number and its owner is an active member.
 
 A club that keeps its members in the Portal can bring them in from a spreadsheet, saved as CSV:
 
@@ -188,11 +188,13 @@ A club that keeps its members in the Portal can bring them in from a spreadsheet
 2. The Portal shows what each row does, and asks about anyone who may already be recorded. Nothing is saved until the club presses **Save**. A file has up to 300 rows.
 3. New members wait for the State as usual. Do **Boats** second, so that each boat finds its owner.
 
-An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except what the State has approved, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
+An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except a member who joined or paid online, or whose record is in use, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
 
 A State can bring in all its clubs' members from one file. In the State's **Members**, choose the season beside **Clubs in**, then **Upload a list**. The spreadsheet there has a **Club** column first. A club that keeps its own list by Feed, or a name the Portal does not know, stops only its own rows. Each club takes up to 300 rows, and its part is undone on that club's Members screen. The members still wait under **Waiting for approval**. Someone in more than one club has a row for each, with the same number in the **Person** column. They become one record, even when the rows have different emails or spellings. Without that number, a row that looks like someone else in the file is not saved, and the Portal says which one.
 
-**Home club** is the parent club, which keeps the person's contact details. When the State approves a membership, the person gets a State number, such as NSW-0001. They keep it in every club and every season, and their clubs see it.
+**Home club** is the parent club, which keeps the person's contact details. Someone new to the State gets a State number, such as NSW-0001, as soon as a club adds them. They keep it in every club and every season, and their clubs see it.
+
+The State does not approve members. When a club adds someone who may already be on the State register, the club sees the register's details and says whether it is the same person. The State rejects a person only when they are not in good standing with the State, another State or ARYA: in **Members**, open the person with **Change**, then **Not in good standing**. That rejects all their memberships in the State, and any new one in any State, until the State chooses **In good standing again**. Clubs in the State see the reason. Clubs in other States see only that the person is not in good standing.
 
 Under **Everyone in** the season, the State has one line for each person. A star * beside the parent club means a full member of more than one club. **Change** opens their details, parent club and memberships, and can add them to another club.
 
@@ -223,12 +225,11 @@ What happens to an application:
 | Ask, decline or approve, and say whether the person is already recorded | Club admin, membership secretary, or whoever the club chose | **Applications** |
 | Pay by EFT with the reference | Applicant | Bank |
 | Mark the payment | Club admin, membership secretary or treasurer | **Applications** |
-| Approve the membership | State registrar | **Members** |
 
 - Nobody becomes a member record before the payment is marked. Unpaid applications get two reminders and then end.
 - The State's fee is charged once a season for each person, whichever club they joined first.
 - Only a club admin or treasurer can change the bank account, and both get an email when it changes.
-- **Fees and joining** shows what each club owes the State, and ARYA's part. It covers memberships approved after the State entered its fee, also those from a club's own system.
+- **Fees and joining** shows what each club owes the State, and ARYA's part. It covers memberships that became active after the State entered its fee, also those from a club's own system.
 - Drafts are deleted after 30 days, and finished applications after 7 years.
 
 ### Renewing
@@ -236,7 +237,7 @@ What happens to an application:
 Each season the State and its Portal clubs enter their prices for the new season under **Fees and joining**, before renewals open. **Copy from** takes them over from the season before. Two weeks ahead, the Portal reminds anyone who has not done it. A club needs its prices and a bank account for this. The form for new members may stay closed.
 
 - Members of last season get an email when renewals open, when the season starts, and in the last week. They sign in and press **Renew** under **Join or renew**. A parent renews for a junior, and one person renews a family that applied together.
-- The same kind of membership as last season needs nobody's approval. It is renewed when the club marks the payment. A different kind goes to the club, and then to the State.
+- The same kind of membership as last season needs nobody's approval. It is renewed when the club marks the payment. A different kind goes to the club first.
 - If someone pays the club without signing in, the club renews them under **Applications**, **Still to renew**.
 - Life members with nothing to pay are renewed without doing anything.
 - The day after the last day to renew, anyone who has not paid lapses and gets an email. Last season's record stays as it was. If a club enters its prices after that day, nobody there lapses.

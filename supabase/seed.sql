@@ -8,7 +8,7 @@ select 'club', c.name, c.short, app.slugify(c.short), s.id, s.id, 'active', 'imp
   ('Ballina RYC', 'BRYC', 'Prospect Lake, East Ballina', null),
   ('Brisbane Waters RYS', 'BWRYS', 'Wamberal Lagoon, Remembrance Drive, Wamberal', 'https://bwrys.weebly.com/'),
   ('Carss Park RSC', 'CPRSC', 'Carss Park', null),
-  ('Dobroyd Aquatic Club', 'DAC', 'Rodd Point, Sydney', null),
+  ('Dobroyd RC Laser Club', 'DAC', 'Rodd Point, Sydney', null),
   ('Forster Tuncurry RSC', 'FTRSC', 'Tuncurry', null),
   ('Horizons MYC', 'HMYC', 'Madden Park, Medowie', null),
   ('Illawarra RYC', 'IRYC', 'Illawarra Yacht Club', null),

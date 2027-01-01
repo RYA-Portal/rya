@@ -24,7 +24,7 @@ insert into people (id, given_name, family_name, dob, email, auth_user_id) value
   (pg_temp.t('kid'),'Kid','Renew',current_date - 3000,null,null), (pg_temp.t('teen'),'Teen','Renew',(current_date - interval '18 years')::date + 1,null,null), (pg_temp.t('fi'),'Fi','Fam','1980-02-02','famu@test.example',pg_temp.t('famU')), (pg_temp.t('jo'),'Jo','Fam','1981-02-02','jo@test.example',null), (pg_temp.t('lil'),'Lil','Fam',current_date - 3000,null,null),
   (pg_temp.t('liv'),'Liv','Life','1940-01-01','liv@test.example',null), (pg_temp.t('paper'),'Pat','Paper','1945-01-01',null,null), (pg_temp.t('gone'),'Gus','Gone','1945-01-01','gone@test.example',null), (pg_temp.t('wait'),'Wes','Wait','1945-01-01','wait@test.example',null);
 insert into state_members (person_id, state_id, parent_club_id, guardian_email) select id, pg_temp.t('nsw'), pg_temp.t('renew-a'), case k when 'kid' then 'mumu@test.example' when 'teen' then 'mumu@test.example' when 'lil' then 'famu@test.example' end from t where k in ('ann','bob','cy','kid','teen','fi','jo','lil','liv','paper','gone','wait');
-insert into memberships (state_member_id, state_id, club_id, season_id, type, status, ext_id) select sm.id, sm.state_id, sm.parent_club_id, pg_temp.t('last'), case when t.k in ('kid','teen') then 'junior' when t.k in ('fi','jo','lil') then 'family' when t.k = 'liv' then 'life' else 'senior' end, case t.k when 'gone' then 'lapsed' when 'wait' then 'pending' else 'active' end, case t.k when 'ann' then 'A-7' end from state_members sm join t on t.id = sm.person_id where sm.parent_club_id = pg_temp.t('renew-a');
+insert into memberships (state_member_id, state_id, club_id, season_id, type, status, ext_id) select sm.id, sm.state_id, sm.parent_club_id, pg_temp.t('last'), case when t.k in ('kid','teen') then 'junior' when t.k in ('fi','jo','lil') then 'family' when t.k = 'liv' then 'life' else 'senior' end, case t.k when 'gone' then 'lapsed' when 'wait' then 'returned' else 'active' end, case t.k when 'ann' then 'A-7' end from state_members sm join t on t.id = sm.person_id where sm.parent_club_id = pg_temp.t('renew-a');
 insert into memberships (state_member_id, state_id, club_id, season_id, type, status) select id, state_id, pg_temp.t(c), pg_temp.t('last'), 'senior', 'active' from state_members, unnest(array['renew-b','renew-f']) c where person_id = pg_temp.t('ann');
 -- Last season's family applied together, so Fi speaks for Jo about it.
 with x as (insert into membership_tiers (club_id, season_id, name, type, club_fee) values (pg_temp.t('renew-a'), pg_temp.t('last'), 'Family', 'family', 100) returning id), a as (insert into applications (club_id, state_id, season_id, tier_id, auth_user_id, email, status, closed_at) select pg_temp.t('renew-a'), pg_temp.t('nsw'), pg_temp.t('last'), id, pg_temp.t('famU'), 'famu@test.example', 'approved', now() from x returning id)
@@ -98,7 +98,7 @@ select is((select pg_temp.try(format('select answer_application(%L, ''ask'', ''W
 select is((select pg_temp.try(format('select answer_application(%L, ''approve'')', x ->> 'id')) from l, jsonb_array_elements(j) x where x ->> 'name' = 'Teen Renew'), 'accepted', 'the club approves');
 select is((select pg_temp.try(format('select mark_application_paid(%L, current_date)', x ->> 'id')) from l, jsonb_array_elements(j) x where x ->> 'name' = 'Teen Renew'), '', 'marks the payment');
 select pg_temp.logout();
-select is(pg_temp.now('teen'), 'senior pending t', 'and the State approves');
+select is(pg_temp.now('teen'), 'senior active t', 'and that is enough');
 
 -- ------------------------------------------------------------ a family
 select pg_temp.login('famU');
@@ -117,17 +117,17 @@ select is((select concat_ws(' ', j ->> 'season', j ->> 'renewed', (select string
 select is((select string_agg(x ->> 'name', ', ') from jsonb_array_elements(renewal_list(pg_temp.t('renew-a')) -> 'left') x where not (x ->> 'told')::boolean), 'Pat Paper', 'and who gets no email');
 select is(pg_temp.club_renews('full', array['paper'], current_date - 400), 'Check the date of the payment', 'the payment needs a date');
 select is(pg_temp.club_renews('full', array['paper']), 'approved', 'a member who paid without signing in is renewed');
-select is(pg_temp.club_renews('conc', array['cy']), 'state_review', 'a different membership still goes to the State');
+select is(pg_temp.club_renews('conc', array['cy']), 'approved', 'also into a different membership');
 select is(pg_temp.club_renews('full', array['gone']), 'Someone here was not a member last season, or has renewed already', 'someone who left is not renewed');
 select pg_temp.logout();
-select is(pg_temp.now('paper') || ', ' || pg_temp.now('cy'), 'senior active t, social pending t', 'as recorded');
+select is(pg_temp.now('paper') || ', ' || pg_temp.now('cy'), 'senior active t, social active t', 'as recorded');
 select is((select count(*)::int from consents where person_id = pg_temp.t('paper')), 0, 'and the club does not agree to anything for them');
 
 -- ------------------------------------------------------------ emails
 delete from email_outbox where code like 'RENEWAL%';
 select app.run_renewal_jobs(); select app.run_renewal_jobs();
 select is(pg_temp.mails('RENEWAL_OPEN'), 'bob famu jo', 'everyone who has not renewed is told once, one email for each address');
-select is(pg_temp.now('liv') || ' ' || pg_temp.mails('RENEWED'), 'life active t annu liv', 'a life member with nothing to pay is renewed');
+select is(pg_temp.now('liv') || ' ' || pg_temp.mails('RENEWED'), 'life active t annu cy liv mumu', 'a life member with nothing to pay is renewed');
 update seasons set end_date = current_date + 6 where id = pg_temp.t('last'); update seasons set start_date = current_date + 7 where id = pg_temp.t('next'); update membership_dates set lapses_on = current_date + 7 where season_id = pg_temp.t('next');
 select app.run_renewal_jobs(); select app.run_renewal_jobs();
 select is(pg_temp.mails('RENEWAL_REMINDER'), 'bob famu jo', 'a reminder in the last week');
@@ -147,11 +147,11 @@ select app.run_renewal_jobs(); select is(pg_temp.now('bob'), null, 'nobody lapse
 update membership_dates set lapses_on = current_date - 1 where season_id = pg_temp.t('next'); update applications set due_on = current_date - 1 where id = pg_temp.app('kid'); update membership_tiers set created_at = now() - interval '50 days' where club_id = pg_temp.t('renew-a');
 select app.run_application_jobs(); select app.run_renewal_jobs(); select app.run_renewal_jobs();
 select is(pg_temp.now('bob') || ', ' || pg_temp.now('kid') || ', ' || pg_temp.now('fi'), 'senior lapsed f, junior lapsed f, family lapsed f', 'the day after, everyone who has not paid lapses');
-select is(pg_temp.now('teen') || ', ' || pg_temp.now('ann'), 'senior pending t, senior active t A-7', 'and nobody who has paid');
+select is(pg_temp.now('teen') || ', ' || pg_temp.now('ann'), 'senior active t, senior active t A-7', 'and nobody who has paid');
 select is(pg_temp.mails('RENEWAL_LAPSED') || pg_temp.mails('APP_EXPIRED'), 'bob famu jo mumu', 'each address hears it once');
 select is((select string_agg(m.status, ' ') from memberships m join state_members sm on sm.id = m.state_member_id where sm.person_id = pg_temp.t('bob') and m.season_id = pg_temp.t('last')), 'active', 'last season''s record stays as it was');
 select is(pg_temp.now('ann', 'renew-b'), null, 'a club that set up its prices late has nobody lapse');
-select is((select sum(amount)::int from fees where club_id = pg_temp.t('renew-a') and line = 'club_state' and cancelled_at is null), 120, 'the club owes the State for those it renewed');
+select is((select sum(amount)::int from fees where club_id = pg_temp.t('renew-a') and line = 'club_state' and cancelled_at is null), 240, 'the club owes the State for those it renewed');
 select pg_temp.login('annU'); select is(pg_temp.offered(), null, 'and renewals are closed');
 select * from finish();
 rollback;

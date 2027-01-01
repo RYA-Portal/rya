@@ -155,18 +155,19 @@ select is(pg_temp.paid('ann', current_date + 9), 'Check the date of the payment'
 select is(pg_temp.paid('ann'), '', 'the treasurer marks the payment');
 select is(pg_temp.paid('ann'), 'This application is not waiting for a payment', 'once');
 select pg_temp.logout();
-select is(pg_temp.status('ann'), 'state_review', 'the State is next');
-select is((select concat_ws(' ', p.email, u.email, sm.phone, m.status, m.paid, m.type) from people p join auth.users u on u.id = p.auth_user_id join state_members sm on sm.person_id = p.id join memberships m on m.state_member_id = sm.id where p.family_name = 'Able' and p.given_name = 'Ann'), 'annu@test.example annu@test.example 0400 000 000 pending t senior', 'Ann has a record she can open, and a membership that waits');
+select is(pg_temp.status('ann'), 'approved', 'and that is all');
+select is((select concat_ws(' ', p.email, u.email, sm.phone, m.status, m.paid, m.type) from people p join auth.users u on u.id = p.auth_user_id join state_members sm on sm.person_id = p.id join memberships m on m.state_member_id = sm.id where p.family_name = 'Able' and p.given_name = 'Ann'), 'annu@test.example annu@test.example 0400 000 000 active t senior', 'Ann has a record she can open, and an active membership');
 select is((select string_agg(kind || ':' || given, ' ' order by kind) from consents c join people p on p.id = c.person_id where p.family_name = 'Able' and kind in ('policy','photos','marketing','club_rules')), 'club_rules:true marketing:false photos:true policy:true', 'with her answers');
-select is((select count(*)::int from fees where line <> 'member_club' and club_id = pg_temp.t('join-a')), 0, 'the club owes the State nothing yet');
+select is((select count(*)::int from fees where line <> 'member_club' and club_id = pg_temp.t('join-a') and cancelled_at is null), 2, 'the club owes the State its fee');
 select pg_temp.login('annU'); select is(pg_temp.try(format('select withdraw_application(%L)', pg_temp.v('ann'))), 'This application can no longer be withdrawn. Contact the club', 'too late to withdraw');
 insert into kv select 'annM', id from memberships;
 select pg_temp.login('reg');
-select decide_members(array[pg_temp.v('annM')], false, 'Check the address');
-select pg_temp.login('annU'); select is(pg_temp.mine('ann', '{status}') || pg_temp.mine('ann', '{returned}'), 'state_reviewtrue', 'sent back to the club, and still with the State''s process');
+select set_standing((select id from state_members where person_id = (select id from people where family_name = 'Able' and given_name = 'Ann')), 'state', 'Owes a fine');
+select pg_temp.logout(); select is((select count(*)::int from fees where club_id = pg_temp.t('join-a') and line <> 'member_club' and cancelled_at is null), 0, 'the State''s fee goes when the State rejects her');
+select pg_temp.login('annU'); select is(pg_temp.mine('ann', '{status}') || pg_temp.mine('ann', '{returned}'), 'approvedtrue', 'she sees that something is wrong');
 select pg_temp.login('sec'); select update_member(pg_temp.v('annM'), '{"address":"2 Lake Rd"}');
-select pg_temp.login('reg'); select decide_members(array[pg_temp.v('annM')], true);
-select is((select concat_ws(' ', members, member_paid, owed_to_state, owed_to_arya) from fee_totals(pg_temp.t('nsw'), pg_temp.t('season')) where club = 'Join Club A'), '1 165.00 60.00 35.00', 'the club owes the State 60, of which 35 is for ARYA');
+select pg_temp.login('reg'); select end_standing((select id from state_members where person_id = (select id from people where family_name = 'Able' and given_name = 'Ann')));
+select is((select concat_ws(' ', members, member_paid, owed_to_state, owed_to_arya) from fee_totals(pg_temp.t('nsw'), pg_temp.t('season')) where club = 'Join Club A'), '1 165.00 60.00 35.00', 'in good standing again, the club owes the State 60, of which 35 is for ARYA');
 select pg_temp.login('admB'); select is((select count(*)::int from fee_totals(pg_temp.t('join-a'), pg_temp.t('season'))), 0, 'another club does not see that');
 select pg_temp.logout();
 select is(pg_temp.status('ann') || ' ' || pg_temp.mails('APP_APPROVED', 'ann'), 'approved annu@test.example', 'Ann is a member, and hears it');
@@ -188,7 +189,7 @@ select is(pg_temp.mine('kim', '{total}'), '100.00', 'and learns nothing about a 
 select pg_temp.login('admB');
 select is(pg_temp.answer('annB', 'approve'), 'accepted', 'a member''s own record needs no matching');
 select is(pg_temp.answer('kim', 'approve'), 'Say first whether Kim Known is already recorded', 'but the club has to settle a possible match');
-select is(application_matches(pg_temp.v('kim')) -> (pg_temp.row('join-b', 'kim') #>> '{people,0,id}') -> 0, jsonb_build_object('person_id', pg_temp.t('kim'), 'name', 'Kim Known', 'arya_no', 'K1', 'why', 'name and date of birth', 'clubs', '["Join Club A"]'::jsonb), 'it sees the name, number and club only');
+select is((application_matches(pg_temp.v('kim')) -> (pg_temp.row('join-b', 'kim') #>> '{people,0,id}') -> 0) - 'state_no', jsonb_build_object('person_id', pg_temp.t('kim'), 'name', 'Kim Known', 'arya_no', 'K1', 'why', 'name and date of birth', 'clubs', '["Join Club A"]'::jsonb, 'dob', '1975-05-05', 'email', 'other@test.example', 'phone', '0499 999 999'), 'it sees the details the State has');
 select is(pg_temp.answer('kim', 'approve', null, jsonb_build_object(pg_temp.row('join-b', 'kim') #>> '{people,0,id}', pg_temp.t('old'))), 'That person does not match these details', 'and cannot choose just anyone');
 select is(pg_temp.answer('kim', 'approve', null, jsonb_build_object(pg_temp.row('join-b', 'kim') #>> '{people,0,id}', pg_temp.t('kim'))), 'accepted', 'it chooses the person');
 select is(pg_temp.row('join-b', 'kim') ->> 'total', '40.00', 'and the State''s fee comes off');
@@ -213,11 +214,7 @@ select is(pg_temp.paid('fam'), '', 'one payment covers the family');
 select pg_temp.logout();
 select is((select string_agg(p.given_name || ':' || coalesce(sm.guardian_email, '-') || ':' || coalesce(p.email, '-') || ':' || (p.auth_user_id is not null), ' ' order by p.given_name) from people p join state_members sm on sm.person_id = p.id where p.family_name = 'Fam'), 'Fi:-:famu@test.example:true Jo:-:jo@test.example:false Lil:famu@test.example:-:false', 'each has a record, and the parent speaks for the child');
 select is((select string_agg(p.given_name || ':' || c.given_by, ' ' order by p.given_name) from consents c join people p on p.id = c.person_id where p.family_name = 'Fam' and c.kind = 'photos'), 'Fi:self Lil:guardian', 'one adult does not choose photos for another');
-select pg_temp.login('reg');
-select is(decide_members(array(select m.id from memberships m join state_members sm on sm.id = m.state_member_id join people p on p.id = sm.person_id where p.family_name = 'Fam' and p.given_name <> 'Jo'), true) ->> 'decided', '2', 'the State approves two');
-select pg_temp.logout(); select is(pg_temp.status('fam'), 'state_review', 'and the application waits for the third');
-select pg_temp.login('sec'); select end_membership((select m.id from memberships m join state_members sm on sm.id = m.state_member_id join people p on p.id = sm.person_id where p.given_name = 'Jo' and p.family_name = 'Fam'), true);
-select pg_temp.logout(); select is(pg_temp.status('fam'), 'approved', 'or for the club to end it');
+select is(pg_temp.status('fam'), 'approved', 'the whole family is in');
 
 -- ------------------------------------------------------------ two records of one person
 insert into people (id, given_name, family_name) values (pg_temp.t('old'), 'Kim', 'Known');

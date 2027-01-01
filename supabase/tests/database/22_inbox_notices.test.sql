@@ -24,7 +24,7 @@ declare p uuid; sm uuid; begin
   insert into memberships (state_member_id, state_id, club_id, season_id, type, status) values (sm, pg_temp.t(s), pg_temp.t(c), (select id from seasons where org_id = pg_temp.t(s) and label = '2098'), ty, st); end $$;
 select pg_temp.member('ann','note-a','nsw','senior','active','ann@test.example'); select pg_temp.member('bob','note-a','nsw','social','active','bob@test.example');
 select pg_temp.member('kid','note-a','nsw','junior','active','kid@test.example', current_date - 4000, 'mum@test.example'); select pg_temp.member('late','note-a','nsw','senior','lapsed','late@test.example');
-select pg_temp.member('new','note-a','nsw','senior','pending','new@test.example'); select pg_temp.member('cat','note-b','nsw','senior','active','cat@test.example'); select pg_temp.member('wes','note-w','wa','senior','active','wes@test.example');
+select pg_temp.member('new','note-a','nsw','senior','returned','new@test.example'); select pg_temp.member('cat','note-b','nsw','senior','active','cat@test.example'); select pg_temp.member('wes','note-w','wa','senior','active','wes@test.example');
 select pg_temp.member('fam','note-a','nsw','family','active','ann@test.example');
 insert into boats (class_id, hrn) select id, 'NOTE1' from classes where code = 'IOM'; insert into boats (class_id, hrn) select id, 'NOTE2' from classes where code = 'IOM';
 insert into boat_owners (boat_id, person_id, club_id, status) select b.id, pg_temp.t('p-ann'), pg_temp.t('note-a'), 'current' from boats b where hrn = 'NOTE1';
@@ -39,7 +39,7 @@ create function pg_temp.got(s text) returns text language sql as $$ select strin
 
 -- ------------------------------------------------------------ who may write to whom
 select pg_temp.login('adm');
-select is(pg_temp.n('note-a', 'members'), '3', 'a club writes to its approved members, a junior through a parent, and one address once');
+select is(pg_temp.n('note-a', 'members'), '3', 'a club writes to its active members, a junior through a parent, and one address once');
 select is(pg_temp.n('note-a', 'members', '{social}'), '1', 'or to one kind of membership');
 select is(pg_temp.n('note-a', 'members', '{}', 'IOM'), '1', 'or to the owners of a class');
 select is(pg_temp.n('note-a', 'clubs'), 'Choose who gets the notice', 'a club does not write to other clubs');

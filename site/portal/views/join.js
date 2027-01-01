@@ -3,10 +3,10 @@ import { h, state, rpc, form, panel, table, action, modal, toast, badge, date, t
 
 export const money = (n) => `$${Number(n ?? 0).toFixed(2).replace(/\.00$/, "")}`;
 export const FEE = { joining: "Joining fee", club: "Club fee", state: "State fee" };
-const STATUS = { draft: ["Not sent yet", "b-provisional"], submitted: ["With the club", "b-provisional"], more_info: ["The club has a question", "b-postponed"], awaiting_payment: ["Approved, please pay", "b-postponed"], state_review: ["Paid, with the State", "b-provisional"],
+const STATUS = { draft: ["Not sent yet", "b-provisional"], submitted: ["With the club", "b-provisional"], more_info: ["The club has a question", "b-postponed"], awaiting_payment: ["Approved, please pay", "b-postponed"], state_review: ["Paid, not active yet", "b-provisional"],
   approved: ["You are a member", "plain"], declined: ["Not accepted", "b-withdrawn"], withdrawn: ["Withdrawn", "b-withdrawn"], expired: ["Ended, not paid in time", "b-withdrawn"] };
 const minor = (dob) => { if (!dob) return false; const t = today(); return dob > `${t.slice(0, 4) - 18}${t.slice(4)}`; };
-const RENEW = { submitted: ["Renewal with the club", "b-provisional"], awaiting_payment: ["Please pay to renew", "b-postponed"], state_review: ["Paid, with the State", "b-provisional"], approved: ["Renewed", "plain"], declined: ["Not renewed", "b-withdrawn"] };
+const RENEW = { submitted: ["Renewal with the club", "b-provisional"], awaiting_payment: ["Please pay to renew", "b-postponed"], state_review: ["Paid, not active yet", "b-provisional"], approved: ["Renewed", "plain"], declined: ["Not renewed", "b-withdrawn"] };
 const fullName = (p) => [p.given_name, p.family_name].filter(Boolean).join(" ");
 
 const link = (url, text) => (url ? h("a", { href: url, target: "_blank", rel: "noopener" }, text) : text);
@@ -47,11 +47,11 @@ export async function join(clubId, appId) {
     h("p", null, `${a.tier} for ${a.people.filter((p) => !p.removed).map(fullName).filter(Boolean).join(", ") || "nobody yet"}. ${a.status === "draft" ? "" : `Reference ${a.ref}.`}`),
     a.people.filter((p) => p.removed).map((p) => h("p", { class: "notice" }, `${a.club} took ${fullName(p)} off this application: ${p.removed}`)),
     a.note && ["more_info", "declined"].includes(a.status) && h("p", { class: "notice" }, h("strong", null, `${a.club}: `), a.note),
-    a.returned && h("p", { class: "notice" }, `${a.state} has asked ${a.club} to fix something. The club contacts you if it needs you.`),
+    a.returned && h("p", { class: "notice" }, `${a.state} has not accepted this membership. Contact ${a.club}.`),
     a.pay && [h("p", null, `Pay ${money(a.total)} by EFT by ${date(a.due_on)}. Use the reference, so the club can find your payment. After that date ${a.kind === "renewal" ? "the membership lapses" : "the application ends"}.`),
       h("dl", { class: "pay" }, [["Account name", a.pay.name], ["BSB", a.pay.bsb], ["Account number", a.pay.account], ["Reference", a.ref], ["Amount", money(a.total)]].map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v))))],
     a.status === "submitted" && h("p", null, `${a.club} looks at it next. You pay nothing until the club approves it.`),
-    a.status === "state_review" && !a.returned && h("p", null, `${a.club} has your payment. ${a.state} approves next, and you get an email.`),
+    a.status === "state_review" && !a.returned && h("p", null, `${a.club} has your payment. You get an email when the membership is active.`),
     a.status === "approved" && h("p", null, h("a", { href: "#/record" }, "Open My sailing record")),
     ["draft", "submitted", "more_info", "awaiting_payment"].includes(a.status) && h("p", { class: "actions" },
       a.status !== "awaiting_payment" && a.kind !== "renewal" && h("a", { class: `btn ${a.status === "submitted" ? "" : "primary"}`, href: `#/join/${a.club_id}/${a.id}` }, { draft: "Continue", more_info: "Answer and send again" }[a.status] ?? "Change"),

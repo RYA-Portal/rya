@@ -1,5 +1,6 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
 // A State uploads one file for all its clubs. The database makes each club's rows that club's upload: see 20270127000100_state_numbers.sql.
+import { matchText } from "./members.js";
 import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, base, state, readDay, keepsMembers, AppError, sys } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
@@ -15,7 +16,7 @@ const FROM = { class: ["class association"], personal: ["arya", "arya personal n
 const LISTS = {
   memberships: { name: "members", one: "member", needs: ["given_name", "family_name"], columns: [
     ["ext_id", "Member number", ["member no", "membership number", "membership no", "member id"]], ["given_name", "Given name", ["given names", "first name", "christian name"]], ["family_name", "Family name", ["surname", "last name"]],
-    ["type", "Membership", ["membership type", "member type", "type", "category"], oneOf(TYPES), words], ["status", "Status", [], (t) => t.toLowerCase(), (v) => ({ pending: "Waiting for the State", returned: "Sent back", active: "Approved", lapsed: "Ended" })[v]],
+    ["type", "Membership", ["membership type", "member type", "type", "category"], oneOf(TYPES), words], ["status", "Status", [], (t) => t.toLowerCase(), (v) => ({ pending: "Not active yet", returned: "Rejected", active: "Active", lapsed: "Ended" })[v]],
     ["paid", "Paid", [], yesNo], ["paid_on", "Paid on", ["date paid", "payment date"], day], ["arya_no", "ARYA number", ["arya", "arya no"]], ["dob", "Date of birth", ["dob", "birth date", "birthday"], day], ["email", "Email", ["email address", "e mail"]],
     ["phone", "Phone", ["mobile", "phone number", "mobile phone", "mobile number", "telephone"], phone], ["address", "Address", ["postal address", "street address", "home address"]], ["guardian_name", "Parent or guardian", ["guardian", "parent", "guardian name", "parent name"]],
     ["guardian_email", "Parent or guardian's email", ["guardian email", "parent email"]], ["guardian_phone", "Parent or guardian's phone", ["guardian phone", "parent phone"], phone], ["home_club", "Home club", ["parent club"]], ["state_no", "State number", [], "out"], ["full_at", "Also full member of", [], "out"], ["news", "News by email", [], "out", (v) => (v == null ? "Not asked" : v)]] },
@@ -111,7 +112,7 @@ export async function uploadList(o, area, season) {
     const answer = good.length ? await send(good.map((r) => r.row), false) : { rows: [], absent: [] };
     if (me !== turn) return;  // another file or column was chosen meanwhile
     const says = new Map(answer.rows.map((r) => [r.line, r])), all = rows.map((r) => ({ line: r.row.line, name: r.name, club: r.club, ...(r.bad ? { status: "rejected", reason: r.bad } : says.get(r.row.line)), row: r.row })), n = (...s) => all.filter((r) => s.includes(r.status)).length;
-    for (const r of all) if (r.status === "possible") r.pick = h("select", { "aria-label": `Who is ${r.name}?` }, h("option", { value: "" }, "Choose who this is"), r.matches.map((m) => h("option", { value: m.person_id }, `Same person as ${m.name}${m.clubs?.length ? `, ${m.clubs.join(", ")}` : ""} (same ${m.why})`)), h("option", { value: "new" }, "Someone else"));
+    for (const r of all) if (r.status === "possible") r.pick = h("select", { "aria-label": `Who is ${r.name}?` }, h("option", { value: "" }, "Choose who this is"), r.matches.map((m) => h("option", { value: m.person_id }, `Same person as ${[m.name, m.state_no, matchText(m), ...(m.clubs ?? [])].filter(Boolean).join(", ")} (same ${m.why})`)), h("option", { value: "new" }, "Someone else"));
     const does = (r) => h("span", null, r.reason, r.pick, (r.changes ?? []).map((c, i) => [i > 0 && h("br"), `${label(area, c.field)}: ${value(c.old)} to ${value(c.new)}`]), r.warning && h("small", null, r.changes && h("br"), r.warning));
     // The State sends only what changes something, so that a club with nothing new has no upload on its list.
     const keep = () => all.filter((r) => !r.reason && !(theState && r.status === "unchanged") && (!r.pick || r.pick.value)).map((r) => (r.pick ? { ...r.row, ...(r.pick.value === "new" ? { new: true } : { person_id: r.pick.value }) } : r.row));
@@ -154,8 +155,8 @@ export async function recentUploads(o, area) {
   const rows = await rpc("recent_imports", { p_club_id: o.id, p_area: area }), L = LISTS[area];
   const undo = (r) => action("Undo", async () => {
     const { removed, kept, back } = await rpc("undo_import", { p_id: r.id });
-    toast([`${count(removed, L.one)} removed.`, back > 0 && `${count(back, "membership")} given back.`, kept > 0 && `${kept} stay${kept === 1 ? "s" : ""}, because the State has approved them or they are in use.`].filter(Boolean).join(" ")); refresh();
-  }, { confirm: `${r.created ? `Remove the ${count(r.created, L.one)} this upload added? Anyone the State has approved stays.` : "Undo this upload?"}${r.ended ? ` The ${count(r.ended, "membership")} it ended come${r.ended === 1 ? "s" : ""} back.` : ""} Details it changed stay changed.` });
+    toast([`${count(removed, L.one)} removed.`, back > 0 && `${count(back, "membership")} given back.`, kept > 0 && `${kept} stay${kept === 1 ? "s" : ""}, because they joined online or are in use.`].filter(Boolean).join(" ")); refresh();
+  }, { confirm: `${r.created ? `Remove the ${count(r.created, L.one)} this upload added? Anyone who joined online or whose record is in use stays.` : "Undo this upload?"}${r.ended ? ` The ${count(r.ended, "membership")} it ended come${r.ended === 1 ? "s" : ""} back.` : ""} Details it changed stay changed.` });
   return rows.length > 0 && panel("Uploads in the last 7 days", table([["When", (r) => sys(when(r.at))], ...(area === "boats" ? [] : [["Season", (r) => r.season]]), ["Result", (r) => `${r.created} added, ${r.updated} changed${r.ended ? `, ${r.ended} ended` : ""}`], ["", (r) => (r.undone ? "Undone" : r.created + r.ended > 0 && undo(r))]], rows));
 }
 export async function downloadLog(o) {

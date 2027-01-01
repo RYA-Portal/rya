@@ -46,7 +46,7 @@ select is(pg_temp.save('nsw', 'EVENT_CHANGED', 'State change', '{{event}} {{date
 select pg_temp.logout();
 select is(pg_temp.sent('word-a', 'APP_APPROVED'), E'G''day from the word-a|Welcome!\n\nSee LINK', 'an email uses the club''s wording');
 select is(pg_temp.sent('word-b', 'APP_APPROVED'), 'State welcome|Welcome to the word-b', 'or its State''s');
-select is(pg_temp.sent('word-w', 'APP_APPROVED'), 'Welcome to the word-w|S has approved your membership of the word-w. To see your details, add your boats and set your privacy choices, open LINK.', 'or the standard one, in another State');
+select is(pg_temp.sent('word-w', 'APP_APPROVED'), 'Welcome to the word-w|Your membership of the word-w is active. To see your details, add your boats and set your privacy choices, open LINK.', 'or the standard one, in another State');
 select is(pg_temp.sent('nsw', 'EVENT_CHANGED'), 'State change|Cup D', 'and a State its own');
 
 select pg_temp.login('admB');
