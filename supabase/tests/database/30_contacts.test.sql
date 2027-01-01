@@ -25,6 +25,10 @@ select is(pg_temp.err('delete from org_contacts where name = ''Ann Able'''), 'Ch
 select is(pg_temp.err('update org_contacts set email = null, phone = ''0400 000 002'' where name = ''Ann Able'''), 'The Primary Contact needs an email address', 'and keeps an email');
 select matches(pg_temp.err(format('insert into org_contacts (org_id, name) values (%L, ''No Way'')', pg_temp.t('contact-a'))), 'contact_reachable', 'a contact has an email or a phone');
 
+with x as (insert into orgs (type, name, slug, state_id, parent_id, status) values ('club','Contact Club 3','contact-c',pg_temp.t('nsw'),pg_temp.t('nsw'),'active') returning slug, id) insert into t select slug, id from x;
+insert into org_contacts (org_id, name, email, position_code) select pg_temp.t('contact-c'), 'Two Hats', 'two@club.example', c from unnest(array['secretary','treasurer']) c;
+select is((select string_agg(position_code || ' ' || is_primary, ', ' order by is_primary desc) from org_contacts where org_id = pg_temp.t('contact-c')), 'secretary true, treasurer false', 'someone with two roles, added at once, is the Primary Contact once');
+
 -- ------------------------------------------------------------ another one, chosen by an admin
 insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at) values ('00000000-0000-4000-8000-0000000000c1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin@contact.example', now());
 insert into user_roles (auth_user_id, org_id, role) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.t('contact-a'), 'club_admin');

@@ -1,5 +1,5 @@
 // The registers a club keeps about itself: contacts, committee and roles. A State has its own, and its clubs' in one list.
-import { csv, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, today, words, refresh, canEdit, keepsMembers, chips, icon, isSystem, has, AppError, sys, head, right } from "../lib.js";
+import { all, csv, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, today, words, refresh, canEdit, keepsMembers, chips, icon, isSystem, has, AppError, sys, head, right } from "../lib.js";
 import { saveFile, toCsv } from "./lists.js";
 import { areaSource, edit, fromFeed } from "./club.js";
 
@@ -26,6 +26,19 @@ function narrowed(cols, rows, kinds, text, blank) {
   return [h("div", { class: "pagehead" }, chips("Show", kinds.map((k) => [k[0], k[1], rows.filter(k[2]).length]).filter(([, , n], i) => !i || n), (key) => { kind = kinds.find((k) => k[0] === key); draw(); }), h("span", { class: "find" }, icon("search"), find)), body];
 }
 
+/** The club's members this season, for whoever may see them. */
+async function clubPeople(o) {
+  if (o.type !== "club" || !keepsMembers(o)) return [];
+  const [season] = await run(db.from("seasons").select("id").eq("org_id", o.state_id).lte("start_date", today()).gte("end_date", today()).limit(1));
+  return season ? (await all(() => db.rpc("club_members", { p_club_id: o.id, p_season_id: season.id }))).filter((m) => m.status === "active") : [];
+}
+/** Choosing a member fills in their name and email. They can still be changed, and someone who is not a member is typed in. */
+function memberField(people) {
+  if (!people.length) return null;
+  const pick = h("select", { id: "pick-member", "aria-describedby": "pick-member-hint", onchange: () => { const m = people[pick.value], at = pick.form.elements; if (!m) return; at.person_name.value = m.name; at.email.value = m.email ?? ""; } },
+    h("option", { value: "" }, "Choose a member"), people.map((m, i) => h("option", { value: String(i) }, m.name)));
+  return h("div", { class: "field wide" }, h("label", { for: "pick-member" }, "Member"), pick, h("small", { id: "pick-member-hint" }, "Fills in the name and email. For someone who is not a member, leave this and type them in."));
+}
 
 // ------------------------------------------------------------ the State's contacts file
 const HEADS = { club: ["club", "club name"], name: ["name", "contact", "contact name", "person"], email: ["email", "email address"], phone: ["phone", "mobile", "phone number", "telephone"], role: ["for", "role", "contact role", "position"] };
@@ -78,12 +91,13 @@ export async function contacts(o) {
 
 // ------------------------------------------------------------ committee and roles
 export async function officials(o) {
-  const club = o.type === "club", [rows, src, positions, grants, access, all] = await Promise.all([run(db.from("officials").select("*").eq("org_id", o.id).order("sort").order("person_name")), areaSource(o, "officials"), run(db.from("positions").select("*").order("sort")),
-    club ? rpc("grantable_roles", { p_org_id: o.id }) : [], club ? rpc("org_access", { p_org_id: o.id }) : [], o.type === "state" && seesContacts(o) ? rpc("committee_list", { p_org_id: o.id }) : []]);
+  const club = o.type === "club", [rows, src, positions, grants, access, lists, people] = await Promise.all([run(db.from("officials").select("*").eq("org_id", o.id).order("sort").order("person_name")), areaSource(o, "officials"), run(db.from("positions").select("*").order("sort")),
+    club ? rpc("grantable_roles", { p_org_id: o.id }) : [], club ? rpc("org_access", { p_org_id: o.id }) : [], o.type === "state" && seesContacts(o) ? rpc("committee_list", { p_org_id: o.id }) : [], canEdit(o) ? clubPeople(o) : []]);
   const pos = (code) => positions.find((p) => p.code === code), open = src === "portal", now = rows.filter((r) => !r.to_date || r.to_date >= today()), past = rows.filter((r) => !now.includes(r));
-  const F = [{ name: "person_name", label: "Name", required: true, max: 120 }, { name: "position_code", label: "Position", type: "select", blank: "Something else", options: positions.map((p) => [p.code, p.label]) }, { name: "title", label: "Title your club uses", max: 80, placeholder: "Such as Commodore", hint: "Leave empty to use the name of the position." },
+  const F = (many) => [memberField(people), { name: "person_name", label: "Name", required: true, max: 120 }, many ? { name: "codes", label: "Positions", type: "checks", options: positions.map((p) => [p.code, p.label]), hint: "Tick every position they hold. For something else, tick none and write a title." } : { name: "position_code", label: "Position", type: "select", blank: "Something else", options: positions.map((p) => [p.code, p.label]) }, { name: "title", label: "Title your club uses", max: 80, placeholder: "Such as Commodore", hint: many ? "For one position only. Leave empty to use the name of the position." : "Leave empty to use the name of the position." },
     { name: "email", label: "Email", type: "email", hint: "Private. It also lets this person recover access to the club." }, { name: "show_public", label: "Show name and title on the public site", type: "checkbox" }, { name: "sort", label: "Order in the list", type: "number", min: "0", required: true }, { name: "from_date", label: "From", type: "date", required: true }, { name: "to_date", label: "Until", type: "date", hint: "Leave empty while they hold the position." }];
   const read = (v) => { const title = v.title ?? pos(v.position_code)?.label.split(" or ")[0]; if (!title) throw new AppError("Choose a position, or write a title."); return lowEmail({ ...v, title }); };
+  const addAll = async ({ codes, ...v }) => { if (codes.length > 1 && v.title) throw new AppError("Your own title is for one position. Add that one by itself, or leave the title empty."); await save(db.from("officials").insert((codes.length ? codes : [null]).map((position_code, i) => ({ ...read({ ...v, position_code }), sort: v.sort + i, org_id: o.id })))); };
   // A position gives no access by itself, so the list offers the role that goes with it.
   const portal = (r) => {
     const held = access.filter((a) => r.email && a.email?.toLowerCase() === r.email), role = grants.find((g) => g.code === pos(r.position_code)?.suggested_access);
@@ -91,10 +105,10 @@ export async function officials(o) {
     return role && r.email ? action("Give access", async () => { await rpc("grant_role", { p_email: r.email, p_org_id: o.id, p_role: role.code }); toast(`${r.person_name} has the role ${role.label}, or gets it at first sign in`); refresh(); }, { confirm: `Give ${r.person_name} the role ${role.label} in the Portal?` }) : "None";
   };
   const list = (l, blank, current) => table([["Name", (r) => r.person_name], ["Title", (r) => r.title], ["Position", (r) => pos(r.position_code)?.label ?? "Something else"], ["Public", (r) => (r.show_public ? "Yes" : "No"), "opt"], ["Term", (r) => `${date(r.from_date)}${r.to_date ? ` to ${date(r.to_date)}` : ""}`, "opt"], ...(club && current ? [["Portal access", portal]] : []),
-    ["", (r) => open && h("button", { type: "button", class: "btn", onclick: () => edit("Change this person", F, r, (v) => save(db.from("officials").update(read(v)).eq("id", r.id)), (close) => action("Delete", async () => { await save(db.from("officials").delete().eq("id", r.id)); close(); refresh(); }, { confirm: `Delete ${r.person_name}? To keep the history, set an Until date instead.` })) }, "Change")]], l, blank);
+    ["", (r) => open && h("button", { type: "button", class: "btn", onclick: () => edit("Change this person", F(false), r, (v) => save(db.from("officials").update(read(v)).eq("id", r.id)), (close) => action("Delete", async () => { await save(db.from("officials").delete().eq("id", r.id)); close(); refresh(); }, { confirm: `Delete ${r.person_name}? To keep the history, set an Until date instead.` })) }, "Change")]], l, blank);
   const kind = (r) => pos(r.position_code)?.kind ?? "role", empty = ["president", "secretary", "treasurer"].filter((c) => !now.some((r) => r.position_code === c)).map((c) => pos(c).label.toLowerCase());
-  const theirs = all.filter((r) => r.org_id !== o.id), used = positions.filter((p) => theirs.some((r) => r.position_code === p.code));
-  return [head("Committee and roles", right(downloadRegister(o, "committee", (r) => ({ ...r, position: pos(r.position_code)?.label })), open && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a person", F, { show_public: true, sort: now.length, from_date: today() }, (v) => save(db.from("officials").insert({ ...read(v), org_id: o.id }))) }, "Add a person"))),
+  const theirs = lists.filter((r) => r.org_id !== o.id), used = positions.filter((p) => theirs.some((r) => r.position_code === p.code));
+  return [head("Committee and roles", right(downloadRegister(o, "committee", (r) => ({ ...r, position: pos(r.position_code)?.label })), open && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a person", F(true), { show_public: true, sort: now.length, from_date: today() }, addAll) }, "Add a person"))),
     h("p", null, "Who does what. Names and titles marked public are on the public site. A position gives no access to the Portal by itself."), !open && fromFeed("this list"),
     club && now.length > 0 && empty.length > 0 && h("p", { class: "notice" }, `Not filled in yet: ${empty.join(", ")}.`),
     panel("Committee", list(now.filter((r) => kind(r) === "committee"), "Nobody is on the committee list yet.", true)), panel("Roles", list(now.filter((r) => kind(r) === "role"), "No other roles are listed yet.", true)),
