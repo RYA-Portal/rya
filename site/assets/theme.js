@@ -9,8 +9,8 @@ export const ICON_STYLES = [["filled", "Filled"], ["outline", "Outline"]];
 export const LAYOUTS = [["a", "Large banner, then one section after another"], ["b", "Short banner, with sections side by side"], ["c", "Short banner, with a main column and a narrow column"]];
 export const SECTIONS = [["events", "Next on the water"], ["results", "Latest results"], ["membership", "Membership"], ["weather", "Wind and weather"], ["about", "About the club"], ["classes", "Classes we sail"], ["venue", "Where we sail"], ["officials", "Officials"]];
 export const PAGES = [["events", "Calendar"], ["join", "Join"], ["about", "About"]];
-/** The order of the sail colours, c0 to c8 in site.css. A class keeps its colour at every club. */
-export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN"];
+/** The order of the sail colours, c0 to c11 in site.css. A class keeps its colour at every club. */
+export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN", "EC12", "WW", "1.5M"];
 /** What a club has until it chooses. The same as the defaults in the database. */
 export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "kedebideri", spacing: "compact", icons: "filled", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
 

@@ -125,7 +125,7 @@ components:
         start_time: { type: string, examples: ["13:00"] }
         end_time: { type: string, examples: ["16:30"] }
         venue: { type: string, description: Matched to the club's venues by name }
-        classes: { type: array, items: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN] } }
+        classes: { type: array, items: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, EC12, WW, 1.5M, GEN] } }
         status: { type: string, enum: [scheduled, postponed, cancelled], default: scheduled }
         show_on_state: { type: boolean, default: false, description: Also list it on the State calendar }
         entry_url: { type: string }
@@ -139,7 +139,7 @@ components:
       required: [ext_id, class]
       properties:
         ext_id: { type: string, description: Your club's number for this boat }
-        class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN] }
+        class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, EC12, WW, 1.5M, GEN] }
         hrn: { type: string, description: Hull registration number from the class association }
         sail_no: { type: string }
         sail_no_type: { type: string, enum: [personal, class, club], description: "Left out: class for a boat with a hull number, or club without one" }
@@ -188,7 +188,7 @@ components:
               ref: { type: string, description: "Any short name for this boat, used in races. Left out: the sail number" }
               sail_no: { type: string }
               helm: { type: string, examples: [Jane Citizen] }
-              class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, GEN], description: Not needed when the event has one class }
+              class: { type: string, enum: [IOM, 10R, A, RM, DF65, DF95, RCL, SOL, EC12, WW, 1.5M, GEN], description: Not needed when the event has one class }
               club: { type: string }
               crew: { type: string }
               fleet: { type: string }
