@@ -411,21 +411,19 @@ test("someone joins a club online: fees, application, approval, payment and the 
   } finally { sql(`delete from public.membership_dates where org_id = '${nsw}'; update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 'join-${run}' and not exists (select 1 from public.applications x where x.policy_id = privacy_policies.id)`); }
 });
 
-test("a club keeps its contacts and committee, and the State has them in one list", async () => {
+test("a club keeps its committee, and the State has them as contacts", async () => {
   await makeUser(mail("keeper"), "smmc", "club_admin"); await makeUser(mail("overview"), "nsw", "state_admin");
   sql(`delete from public.org_contacts where org_id = '${club}' and not is_primary; update public.orgs set contact_email = null where id = '${club}'; delete from public.org_contacts where org_id = '${club}'`);
   const p = await open(mail("keeper")), dialog = p.locator("dialog").last(), line = (at, name) => at.locator("tr", { hasText: name });
-  const add = async (v) => { await press(p, "Add a contact"); for (const [k, x] of Object.entries(v)) await (k === "position_code" ? dialog.locator(`[name=${k}]`).selectOption(x) : dialog.locator(`[name=${k}]`).fill(x)); await press(dialog, "Save"); };
-  await go(p, `/org/${club}/contacts`); await p.getByText("There is no Primary Contact yet").waitFor();
-  await add({ name: `Ann ${run}` }); await dialog.getByText("Add an email or a phone number.").waitFor();
-  await dialog.locator("[name=email]").fill(mail("ann").toUpperCase()); await press(dialog, "Save"); await toast(p, "Saved"); await line(p, `Ann ${run}`).getByText("Primary Contact").waitFor();
-  await add({ name: `Bob ${run}`, email: mail("bob"), phone: "0400 000 001", position_code: "race_officer" }); await toast(p, "Saved"); await line(p, `Bob ${run}`).getByText("Race officer").waitFor(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/contacts.png` });
-  await press(line(p, `Bob ${run}`), "Make primary"); await press(dialog, "Make primary"); await toast(p, "is the Primary Contact"); await line(p, `Bob ${run}`).getByText("Primary Contact").waitFor();
+  // A club enters each person once, on its committee page. It has no page of contacts.
+  await go(p, `/org/${club}/officials`); await p.getByText("There is no Primary Contact yet").waitFor(); assert.equal(await p.locator(`a[href="#/org/${club}/contacts"]`).count(), 0, "no Contacts in the menu of a club");
+  const add = async (name, role, email, phone) => { await press(p, "Add a person"); await dialog.locator("[name=person_name]").fill(name); await dialog.getByLabel(role, { exact: true }).check(); await dialog.locator("[name=email]").fill(email); await dialog.locator("[name=phone]").fill(phone); await press(dialog, "Save"); await toast(p, "Saved"); await line(p, name).getByText(role).first().waitFor(); };
+  await add(`Ann ${run}`, "Race officer", mail("ann").toUpperCase(), ""); await line(p, `Ann ${run}`).getByText("Primary Contact").waitFor();
+  await add(`Bob ${run}`, "Treasurer", mail("bob"), "0400 000 001"); await line(p, `Bob ${run}`).getByText("0400 000 001").waitFor();
+  await press(line(p, `Bob ${run}`), "Make primary"); await press(dialog, "Make primary"); await toast(p, "is the Primary Contact"); await line(p, `Bob ${run}`).getByText("Primary Contact").waitFor(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/committee.png` });
   assert.equal(sql(`select contact_email from public.orgs where id = '${club}'`), mail("bob"), "the club's emails go to the new one");
-  await press(line(p, `Bob ${run}`), "Change"); assert.equal(await dialog.getByRole("button", { name: "Delete" }).count(), 0, "the Primary Contact stays until there is another"); await press(dialog, "Close");
 
-  // The email of a committee member is the one with a phone number in the contacts, and the role that goes with the position is one press away.
-  await go(p, `/org/${club}/officials`); await press(p, "Add a person"); await dialog.locator("[name=person_name]").fill(`Bob ${run}`); await dialog.getByLabel("Treasurer", { exact: true }).check(); await dialog.locator("[name=email]").fill(mail("bob")); await press(dialog, "Save"); await toast(p, "Saved");
+  // The role that goes with the position is one press away.
   const bob = line(p.locator("section", { hasText: "Committee" }).first(), `Bob ${run}`); assert.match(await bob.innerText(), /Treasurer/, "an empty title takes the position's name");
   await press(bob, "Give access"); await press(dialog, "Give access"); await toast(p, "has the role Treasurer"); await bob.getByText("Treasurer, invited").waitFor();
   const [file] = await Promise.all([p.waitForEvent("download"), press(p, "Download")]); assert.match(await readFile(await file.path(), "utf8"), new RegExp(`Bob ${run},Treasurer,Treasurer,${mail("bob")},0400 000 001`));
@@ -433,15 +431,15 @@ test("a club keeps its contacts and committee, and the State has them in one lis
 
   // A member is chosen from the club's list, and holds two positions.
   const member = sql(`with p as (insert into public.people (given_name, family_name, email) values ('Mem', 'Two${run}', '${mail("mem")}') returning id), m as (insert into public.state_members (person_id, state_id, parent_club_id, phone) select id, '${nsw}', '${club}', '0400 000 077' from p returning id) insert into public.memberships (state_member_id, state_id, club_id, season_id, status) select m.id, '${nsw}', '${club}', s.id, 'active' from m, public.seasons s where s.org_id = '${nsw}' and current_date between s.start_date and s.end_date returning state_member_id`);
-  await go(p, `/org/${club}/officials`); await press(p, "Add a person"); await dialog.getByLabel("Member", { exact: true }).selectOption({ label: `Mem Two${run}` }); assert.equal(await dialog.locator("[name=email]").inputValue(), mail("mem")); await dialog.getByLabel("Secretary", { exact: true }).check(); await dialog.getByLabel("Measurer", { exact: true }).check();
+  await go(p, `/org/${club}/officials`); await press(p, "Add a person"); await dialog.getByLabel("Member", { exact: true }).selectOption({ label: `Mem Two${run}` }); assert.equal(await dialog.locator("[name=email]").inputValue(), mail("mem")); assert.equal(await dialog.locator("[name=phone]").inputValue(), "0400 000 077"); await dialog.getByLabel("Secretary", { exact: true }).check(); await dialog.getByLabel("Measurer", { exact: true }).check();
   await dialog.locator("[name=title]").fill("Scribe"); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/two-positions.png` }); await press(dialog, "Save"); await dialog.getByText("Your own title is for one position").waitFor(); await p.setViewportSize({ width: 390, height: 800 }); assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), "fits a phone"); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/two-positions-phone.png` }); await p.setViewportSize({ width: 1280, height: 900 });
   await dialog.locator("[name=title]").fill(""); await press(dialog, "Save"); await toast(p, "Saved");
-  assert.equal(sql(`select string_agg(title || ' ' || email, ', ' order by title) from public.officials where person_name = 'Mem Two${run}'`), `Measurer ${mail("mem")}, Secretary ${mail("mem")}`);
+  assert.equal(sql(`select string_agg(title || ' ' || phone, ', ' order by title) from public.officials where person_name = 'Mem Two${run}'`), "Measurer 0400 000 077, Secretary 0400 000 077");
   sql(`delete from public.memberships where state_member_id = '${member.split("\n")[0]}'`);
 
   const s = await open(mail("overview")); await twoStep(s);
-  await go(s, `/org/${nsw}/contacts`); const clubs = s.locator("section", { hasText: "Contacts of the clubs" }); await line(clubs, `Ann ${run}`).waitFor();
-  await clubs.getByRole("button", { name: /^Race officer/ }).click(); await line(clubs, `Bob ${run}`).waitFor(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-contacts.png` }); await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
+  await go(s, `/org/${nsw}/contacts`); const clubs = s.locator("section", { hasText: "Contacts of the clubs" }); await line(clubs, `Ann ${run}`).waitFor(); assert.equal(await line(clubs, `Mem Two${run}`).count(), 2, "a line for each position"); await line(clubs, `Bob ${run}`).getByText("0400 000 001").waitFor();
+  await clubs.getByRole("button", { name: /^Race officer/ }).click(); await line(clubs, `Ann ${run}`).waitFor(); assert.equal(await line(clubs, `Bob ${run}`).count(), 0); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-contacts.png` }); await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
   await go(s, `/org/${nsw}/officials`); await line(s.locator("section", { hasText: "Committees of the clubs" }), `Bob ${run}`).getByText("0400 000 001").waitFor();
   await go(s, `/org/${nsw}/clubs`); await s.locator("tr", { hasText: mail("bob") }).getByText(`Bob ${run}`).waitFor();
   await s.getByRole("button", { name: /^No Primary Contact/ }).click(); assert.equal(await s.locator("tr", { hasText: mail("bob") }).count(), 0);
@@ -465,8 +463,8 @@ test("a State loads its clubs' contacts from a file and invites their first admi
   await makeUser(mail("setclub"), `setup-${run}`, "club_admin");
   const c = await open(mail("setclub")); await go(c, "/");
   await c.getByRole("heading", { name: `Set up Setup ${run}` }).waitFor(); await c.getByRole("link", { name: "Where you sail" }).waitFor(); assert.equal(await c.getByRole("link", { name: "A Primary Contact" }).count(), 0, "a step that is done is not a link");
-  await go(c, `/org/${fresh}/calendar`); const menu = c.locator("#side"); await menu.getByRole("link", { name: "Contacts" }).waitFor();
-  for (const hidden of ["Season", "Results", "Fees and joining", "Website"]) assert.equal(await menu.getByRole("link", { name: hidden, exact: true }).count(), 0, `${hidden} is not in a new club's menu`);
+  await go(c, `/org/${fresh}/calendar`); const menu = c.locator("#side"); await menu.getByRole("link", { name: "Committee and roles" }).waitFor();
+  for (const hidden of ["Contacts", "Season", "Results", "Fees and joining", "Website"]) assert.equal(await menu.getByRole("link", { name: hidden, exact: true }).count(), 0, `${hidden} is not in a new club's menu`);
   await go(c, `/org/${fresh}/website`); await c.getByRole("heading", { name: "Not available" }).waitFor();
   // The State switches a part on.
   await go(s, `/org/${nsw}/clubs`); await press(line(s, `Setup ${run}`), "Manage"); await dialog.getByLabel("Website").check(); await press(dialog, "Save"); await toast(s, "Saved");

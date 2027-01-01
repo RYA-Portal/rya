@@ -67,19 +67,56 @@ select is((select string_agg(position_code, ' ' order by person_name) from offic
 update org_contacts set phone = '0400 000 009' where name = 'Cat Cole';
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated","aal":"aal1"}', true);
 select is((select phone from committee_list(pg_temp.t('contact-a')) where name = 'Fay Feed'), '0400 000 009', 'the committee list has the phone of the contact with the same email');
-select is(jsonb_array_length(export_register(pg_temp.t('contact-a'), 'contacts')), 4, 'a club downloads its contacts');
+select is(jsonb_array_length(export_register(pg_temp.t('contact-a'), 'contacts')), 6, 'a club downloads its contacts, with its committee');
 grant select on t to authenticated;
 select set_config('role', 'authenticated', true);
 select is(pg_temp.err('update org_contacts set position_code = ''race_officer'' where name = ''Cat Cole'''), 'ok', 'a club admin gives a contact a role');
 select is((select position_code from contact_list(pg_temp.t('contact-a')) where name = 'Cat Cole'), 'race_officer', 'and the list has it');
 select matches(pg_temp.err('update org_contacts set position_code = ''money'' where name = ''Cat Cole'''), 'foreign key', 'a role that is not in the list is refused');
 select set_config('role', 'postgres', true);
-select is((select list || ' ' || row_count from export_log where org_id = pg_temp.t('contact-a')), 'contacts 4', 'a download is logged');
+select is((select list || ' ' || row_count from export_log where org_id = pg_temp.t('contact-a')), 'contacts 6', 'a download is logged');
 insert into user_roles (auth_user_id, org_id, role) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.t('nsw'), 'state_admin');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated","aal":"aal2"}', true);
-select is((select concat_ws(' ', contact, contacts, committee, admins, members, boats) from club_register(pg_temp.t('nsw')) where club_id = pg_temp.t('contact-a')), 'Cat Cole 4 2 1 0 0', 'the State sees what each club has filled in');
+select is((select concat_ws(' ', contact, contacts, committee, admins, members, boats) from club_register(pg_temp.t('nsw')) where club_id = pg_temp.t('contact-a')), 'Cat Cole 6 2 1 0 0', 'the State sees what each club has filled in');
 update user_roles set role = 'viewer' where org_id = pg_temp.t('nsw') and auth_user_id = '00000000-0000-4000-8000-0000000000c1';
 update user_roles set ends_at = now() where org_id = pg_temp.t('contact-a');
-select is((select concat_ws(' ', coalesce(contact, '-'), coalesce(contact_email, '-'), contacts) from club_register(pg_temp.t('nsw')) where club_id = pg_temp.t('contact-a')), '- - 4', 'a viewer at the State sees the numbers and not the contact');
+select is((select concat_ws(' ', coalesce(contact, '-'), coalesce(contact_email, '-'), contacts) from club_register(pg_temp.t('nsw')) where club_id = pg_temp.t('contact-a')), '- - 6', 'a viewer at the State sees the numbers and not the contact');
+
+-- ------------------------------------------------------------ a club's committee is what the State has as its contacts
+select set_config('request.jwt.claims', '{}', true);
+with x as (insert into orgs (type, name, slug, state_id, parent_id, status) values ('club','Contact Club 4','contact-d',pg_temp.t('nsw'),pg_temp.t('nsw'),'active') returning slug, id) insert into t select slug, id from x;
+update user_roles set role = 'state_admin' where org_id = pg_temp.t('nsw') and auth_user_id = '00000000-0000-4000-8000-0000000000c1';
+create function pg_temp.seen(k text) returns text language sql as $$
+  select string_agg(concat_ws(' ', name, coalesce(position_code, title), phone, case when is_primary then 'primary' end, case when not on_committee then 'other' end), ', ' order by name, position_code) from contact_list(pg_temp.t('nsw')) where org_id = pg_temp.t(k) $$;
+create function pg_temp.as(who text) returns void language sql as $$ select set_config('request.jwt.claims', case when who = '' then '{}' else '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated","aal":"aal2"}' end, true) $$;
+insert into officials (org_id, person_name, title, position_code, email, phone) values (pg_temp.t('contact-d'), 'Dee Dual', 'Secretary', 'secretary', 'dee@club.example', '0400 000 010'), (pg_temp.t('contact-d'), 'Dee Dual', 'Measurer', 'measurer', 'dee@club.example', '0400 000 010'),
+  (pg_temp.t('contact-d'), 'Eve Email', 'Scribe', null, 'eve@club.example', null), (pg_temp.t('contact-d'), 'Nan Nothing', 'President', 'president', null, null);
+insert into officials (org_id, person_name, title, from_date, to_date) values (pg_temp.t('contact-d'), 'Old Hand', 'Treasurer', '2020-01-01', '2021-01-01');
+select pg_temp.as('state');
+select is(pg_temp.seen('contact-d'), 'Dee Dual measurer 0400 000 010, Dee Dual secretary 0400 000 010 primary, Eve Email Scribe, Nan Nothing president', 'the State has everyone on the committee now, and the first with an email is the Primary Contact once');
+select is((select contacts from club_register(pg_temp.t('nsw')) where club_id = pg_temp.t('contact-d')), 4, 'and counts them');
+select pg_temp.as('');
+update officials set person_name = 'Dee Double', email = 'dd@club.example', phone = '0400 000 011' where org_id = pg_temp.t('contact-d') and position_code = 'secretary';
+select is(pg_temp.main('contact-d') || ' ' || pg_temp.mail('contact-d'), 'Dee Double dd@club.example dd@club.example', 'a change to the Primary Contact on the committee changes where the emails go');
+update officials set person_name = 'Dee Double', email = 'dd@club.example' where org_id = pg_temp.t('contact-d') and position_code = 'measurer';
+update org_contacts set phone = '0400 000 012' where org_id = pg_temp.t('contact-d');
+select is((select string_agg(distinct phone, ',') from officials where org_id = pg_temp.t('contact-d') and person_name = 'Dee Double'), '0400 000 012', 'a new phone number from the State''s file is on each position');
+update officials set phone = null where org_id = pg_temp.t('contact-d') and position_code = 'secretary';
+select is((select phone from org_contacts where org_id = pg_temp.t('contact-d')), null, 'a number that is taken out is gone from the contact');
+select is((select count(phone)::int from officials where org_id = pg_temp.t('contact-d')), 0, 'and from their other position');
+-- chosen on the committee page
+select pg_temp.as('state');
+select is(pg_temp.err(format('select set_primary_official(%L)', (select id from officials where person_name = 'Nan Nothing'))), 'The Primary Contact needs an email address', 'someone without an email cannot be chosen');
+select set_primary_official((select id from officials where person_name = 'Eve Email'));
+select is(pg_temp.main('contact-d') || ' ' || pg_temp.mail('contact-d'), 'Eve Email eve@club.example eve@club.example', 'another one is chosen from the committee');
+update officials set to_date = app.today() - 1, from_date = app.today() - 9 where person_name = 'Eve Email';
+select matches(pg_temp.seen('contact-d'), 'Eve Email primary other', 'the Primary Contact who steps down stays until another is chosen');
+select set_primary_official((select id from officials where person_name = 'Dee Double' and position_code = 'secretary'));
+select is(pg_temp.seen('contact-d'), 'Dee Double measurer, Dee Double secretary primary, Nan Nothing president', 'and then goes');
+select is((select count(*)::int from org_contacts where org_id = pg_temp.t('contact-d')), 1, 'so the club keeps one contact row');
+insert into org_contacts (org_id, name, email, position_code) values (pg_temp.t('contact-d'), 'Zed Other', 'zed@club.example', 'coach'), (pg_temp.t('contact-d'), 'Nan Nothing', 'nan@club.example', 'president');
+select matches(pg_temp.seen('contact-d'), 'Nan Nothing president, Zed Other coach other$', 'someone not on the committee shows too, and nobody shows twice');
+delete from officials where person_name = 'Nan Nothing';
+select is((select string_agg(name, ', ' order by name) from org_contacts where org_id = pg_temp.t('contact-d')), 'Dee Double, Zed Other', 'a contact goes with the position');
 select * from finish();
 rollback;
