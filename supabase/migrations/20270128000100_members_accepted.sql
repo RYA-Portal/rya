@@ -162,9 +162,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- small changes in long functions
--- Each replaces one piece of text and stops if it is not there exactly once.
+-- Each replaces one piece of text and stops if it is not there exactly once. Some functions on the hosted project have Windows line ends, so those go first.
 create function pg_temp.change(p_function regprocedure, p_old text, p_new text) returns void language plpgsql as $$
-declare v_def text := pg_get_functiondef(p_function);
+declare v_def text := replace(pg_get_functiondef(p_function), E'\r', '');
 begin
   if (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old) <> 1 then raise exception '% does not have this text once: %', p_function, p_old; end if;
   execute replace(v_def, p_old, p_new);
