@@ -42,7 +42,7 @@ after(() => {
        delete from email_suppressions where email like '%-${tag}@mail.example'; delete from email_outbox where recipient like '%-${tag}@mail.example';delete from audit_log where org_id in (select id from orgs where slug like '%${tag}'); delete from sync_log where club_id = '${club}';
        delete from events where org_id = '${club}'; delete from inbound_tokens where token_hash = '${sha(token)}';
        delete from email_outbox where entity_id in (select id from orgs where slug like '%${tag}');
-       delete from club_boats where club_id = '${club}'; delete from boats where hrn like '%${tag.toUpperCase()}1'; delete from memberships where club_id = '${club}'; delete from state_members where parent_club_id = '${club}'; delete from people where family_name = 'Person${tag}'; delete from club_data_config where club_id = '${club}';
+       delete from club_boats where club_id = '${club}'; delete from boats where hrn like '%${tag.toUpperCase()}1'; delete from fees where club_id = '${club}' or membership_id in (select id from memberships where club_id = '${club}'); delete from memberships where club_id = '${club}'; delete from state_members where parent_club_id = '${club}'; delete from people where family_name = 'Person${tag}'; delete from club_data_config where club_id = '${club}';
        delete from orgs where slug like '%${tag}';`);
 });
 
