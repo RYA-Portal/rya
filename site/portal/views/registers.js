@@ -3,14 +3,13 @@ import { csv, db, h, run, rpc, save, form, panel, table, action, modal, toast, b
 import { saveFile, toCsv } from "./lists.js";
 import { areaSource, edit, fromFeed } from "./club.js";
 
-const PURPOSE = { general: "General", membership: "Membership", racing: "Racing", money: "Money", safety: "Safety and member protection" };
 const lowEmail = (v) => ({ ...v, email: v.email?.toLowerCase() ?? null }), mailto = (e) => e && h("a", { href: `mailto:${e}` }, e), tel = (t) => t && h("a", { href: `tel:${t.replace(/[^+\d]/g, "")}` }, t);
 /** Mirrors app.can_read_contacts in the database, which has the final say. */
 export const seesContacts = (o) => canEdit(o) || (o.type === "club" ? has(o.id, "membership_secretary") || has(o.state_id, "registrar", "regatta_officer") : o.type === "state" && has(o.id, "registrar", "regatta_officer"));
 /** Mirrors public.club_register. */
 export const seesRegister = (o) => o.type === "state" && (isSystem() || has(o.id, "state_admin", "registrar", "regatta_officer", "viewer"));
 
-const FILES = { contacts: [["org", "Club"], ["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["purpose", "For", , , (v) => PURPOSE[v]], ["is_primary", "Primary Contact"]],
+const FILES = { contacts: [["org", "Club"], ["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["role", "For"], ["is_primary", "Primary Contact"]],
   committee: [["org", "Club"], ["name", "Name"], ["title", "Title"], ["position", "Position"], ["email", "Email"], ["phone", "Phone"], ["from_date", "From"]],
   clubs: [["club", "Club"], ["status", "Status", , , words], ["location", "Where they sail"], ["website_url", "Website"], ["contact", "Primary Contact"], ["contact_email", "Email"], ["contact_phone", "Phone"], ["contacts", "Contacts"], ["committee", "Committee and roles"], ["admins", "Club admins"], ["members", "Members this season"], ["boats", "Boats"]] };
 /** Downloads one of the lists, and the database keeps a record of it. */
@@ -29,8 +28,8 @@ function narrowed(cols, rows, kinds, text, blank) {
 
 
 // ------------------------------------------------------------ the State's contacts file
-const HEADS = { club: ["club", "club name"], name: ["name", "contact", "contact name", "person"], email: ["email", "email address"], phone: ["phone", "mobile", "phone number", "telephone"], purpose: ["for", "purpose", "about"] };
-const COLUMNS = [["club", "Club"], ["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["purpose", "For"]];
+const HEADS = { club: ["club", "club name"], name: ["name", "contact", "contact name", "person"], email: ["email", "email address"], phone: ["phone", "mobile", "phone number", "telephone"], role: ["for", "role", "contact role", "position"] };
+const COLUMNS = [["club", "Club"], ["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["role", "For"]];
 const RESULT = { created: ["Will add", "good"], updated: ["Will change", "plain"], unchanged: ["The same", "plain"], rejected: ["Not saved", "b-provisional"] };
 /** One file of contacts for all of a State's clubs: choose it, see what each row does, then save. */
 function uploadContacts(o) {
@@ -58,23 +57,23 @@ function uploadContacts(o) {
       const answer = await rpc("import_contacts", { p_state_id: o.id, p_rows: rows, p_save: false }); if (me === turn) show(answer);
     } catch (e) { if (!(e instanceof AppError)) throw e; out.replaceChildren(h("p", { class: "notice error", role: "alert" }, e.message)); }
   });
-  modal("Upload contacts for the clubs", h("div", { class: "upload" }, h("p", null, "Choose a CSV file with one row for each contact: Club, Name, Email, Phone, For. You see what each row does before anything is saved. Contacts are matched by email, so uploading a file again changes nothing that is the same. The first contact with an email becomes the club's Primary Contact."),
+  modal("Upload contacts for the clubs", h("div", { class: "upload" }, h("p", null, "Choose a CSV file with one row for each contact: Club, Name, Email, Phone, For. You see what each row does before anything is saved. For is the person's role, such as President, Secretary, Treasurer or Race officer. Someone with two roles has a row for each. Uploading a file again changes nothing that is the same. The first contact with an email becomes the club's Primary Contact."),
     h("p", { class: "actions" }, h("label", { class: "btn" }, "Choose a file", file), action("Get an empty file", async () => saveFile("contacts-template.csv", toCsv(COLUMNS, [])))), out));
 }
 
 // ------------------------------------------------------------ contacts
 export async function contacts(o) {
-  const [rows, src] = await Promise.all([rpc("contact_list", { p_org_id: o.id }), areaSource(o, "club")]), mine = rows.filter((r) => r.org_id === o.id), theirs = rows.filter((r) => r.org_id !== o.id), may = canEdit(o);
-  const F = [{ name: "name", label: "Name", required: true, max: 120 }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel", max: 30 }, { name: "purpose", label: "Contact them about", type: "select", required: true, options: Object.entries(PURPOSE) }];
+  const [rows, src, positions] = await Promise.all([rpc("contact_list", { p_org_id: o.id }), areaSource(o, "club"), run(db.from("positions").select("code,label").order("sort"))]), role = (r) => positions.find((p) => p.code === r.position_code)?.label ?? "", mine = rows.filter((r) => r.org_id === o.id), theirs = rows.filter((r) => r.org_id !== o.id), may = canEdit(o);
+  const F = [{ name: "name", label: "Name", required: true, max: 120 }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel", max: 30 }, { name: "position_code", label: "For", type: "select", blank: "No role yet", options: positions.map((p) => [p.code, p.label]), hint: "Their role in the club. Someone with two roles has a contact for each." }];
   const read = (v) => { if (!v.email && !v.phone) throw new AppError("Add an email or a phone number."); return lowEmail(v); };
   const remove = (r, close) => action("Delete", async () => { await save(db.from("org_contacts").delete().eq("id", r.id)); close(); toast("Deleted"); refresh(); }, { confirm: `Delete ${r.name}?` });
   const primary = (r) => action("Make primary", async () => { await rpc("set_primary_contact", { p_id: r.id }); toast(`${r.name} is the Primary Contact`); refresh(); }, { confirm: `Make ${r.name} the Primary Contact? Emails to ${o.name} then go to ${r.email}.` });
-  const cols = [["Name", (r) => [r.name, r.is_primary && [" ", badge("Primary Contact", "good")]]], ["Email", (r) => mailto(r.email)], ["Phone", (r) => tel(r.phone)], ["For", (r) => PURPOSE[r.purpose]]];
-  return [head("Contacts", right(downloadRegister(o, "contacts"), o.type === "state" && (isSystem() || has(o.id, "state_admin")) && h("button", { type: "button", class: "btn", onclick: () => uploadContacts(o) }, "Upload contacts"), may && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a contact", F, { purpose: "general" }, (v) => save(db.from("org_contacts").insert({ ...read(v), org_id: o.id }))) }, "Add a contact"))),
+  const cols = [["Name", (r) => [r.name, r.is_primary && [" ", badge("Primary Contact", "good")]]], ["Email", (r) => mailto(r.email)], ["Phone", (r) => tel(r.phone)], ["For", role]];
+  return [head("Contacts", right(downloadRegister(o, "contacts", (r) => ({ ...r, role: role(r) })), o.type === "state" && (isSystem() || has(o.id, "state_admin")) && h("button", { type: "button", class: "btn", onclick: () => uploadContacts(o) }, "Upload contacts"), may && h("button", { type: "button", class: "btn primary", onclick: () => edit("Add a contact", F, {}, (v) => save(db.from("org_contacts").insert({ ...read(v), org_id: o.id }))) }, "Add a contact"))),
     h("p", null, o.type === "club" ? "Who the State can call or write to. Your club admins, your membership secretary and the State see this list. It is never public." : o.type === "state" ? "The State's own contacts, and the contacts of every club. They are never public." : "Who to call or write to. This list is never public."), !mine.some((r) => r.is_primary) && h("p", { class: "notice" }, "There is no Primary Contact yet. The first contact with an email becomes it."),
     src === "feed" && h("p", { class: "notice" }, "Your club's own system sends the main email address. When it sends a new one, that address becomes the Primary Contact."),
     table([...cols, ["", (r) => may && h("span", { class: "actions" }, h("button", { type: "button", class: "btn", onclick: () => edit("Change contact", F, r, (v) => save(db.from("org_contacts").update(read(v)).eq("id", r.id)), (close) => !r.is_primary && remove(r, close)) }, "Change"), !r.is_primary && r.email && primary(r))]], mine, "No contacts yet."),
-    o.type === "state" && panel("Contacts of the clubs", narrowed([["Club", (r) => h("a", { href: `#/org/${r.org_id}/contacts` }, r.org)], ...cols], theirs, [["all", "All", () => true], ["primary", "Primary Contacts", (r) => r.is_primary], ...Object.entries(PURPOSE).map(([k, t]) => [k, t, (r) => r.purpose === k])], (r) => `${r.org} ${r.name}`, "No contacts match."))];
+    o.type === "state" && panel("Contacts of the clubs", narrowed([["Club", (r) => h("a", { href: `#/org/${r.org_id}/contacts` }, r.org)], ...cols], theirs, [["all", "All", () => true], ["primary", "Primary Contacts", (r) => r.is_primary], ...positions.map((p) => [p.code, p.label, (r) => r.position_code === p.code])], (r) => `${r.org} ${r.name}`, "No contacts match."))];
 }
 
 // ------------------------------------------------------------ committee and roles

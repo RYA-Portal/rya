@@ -25,20 +25,24 @@ select pg_temp.as('00000000-0000-4000-8000-0000000000d1');
 create function pg_temp.imp(rows jsonb, save boolean) returns text language sql as $$
   select string_agg(coalesce(x ->> 'status', '-') || coalesce(' ' || (x ->> 'reason'), ''), '; ' order by (x ->> 'line')::int) from jsonb_array_elements(public.import_contacts(pg_temp.t('nsw'), rows, save) -> 'rows') x $$;
 create function pg_temp.rows() returns jsonb language sql as $$ select '[
-  {"line":2,"club":"Setup Lake Club","name":"Ann Able","email":"Ann@Setup.example","phone":"0400 000 111","purpose":"general"},
-  {"line":3,"club":"SLC","name":"Bob Best","email":"bob@setup.example","purpose":"money"},
+  {"line":2,"club":"Setup Lake Club","name":"Ann Able","email":"Ann@Setup.example","phone":"0400 000 111","role":"President"},
+  {"line":3,"club":"SLC","name":"Bob Best","email":"bob@setup.example","role":"treasurer"},
   {"line":4,"club":"setup-b","name":"Cat Cole","phone":"0400 000 222"},
   {"line":5,"club":"No Such Club","name":"Dan Dee","email":"dan@setup.example"},
   {"line":6,"club":"Setup Bay Club","name":"Eve Eff"},
   {"line":7,"club":"Setup Bay Club","name":"Fay Gee","email":"fay"},
-  {"line":8,"club":"Setup Bay Club","name":"Gus Hall","email":"gus@setup.example","purpose":"fun"}]'::jsonb $$;
-select is(pg_temp.imp(pg_temp.rows(), false), 'created; created; created; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be general, membership, racing, money or safety', 'the check says what each row does');
+  {"line":8,"club":"Setup Bay Club","name":"Gus Hall","email":"gus@setup.example","role":"fun"}]'::jsonb $$;
+select is(pg_temp.imp(pg_temp.rows(), false), 'created; created; created; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be a role in the list, such as President, Secretary, Treasurer or Race officer', 'the check says what each row does');
 select is((select count(*)::int from org_contacts where org_id in (pg_temp.t('setup-a'), pg_temp.t('setup-b'))), 0, 'and saves nothing');
-select is(pg_temp.imp(pg_temp.rows(), true), 'created; created; created; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be general, membership, racing, money or safety', 'a save does the same');
+select is(pg_temp.imp(pg_temp.rows(), true), 'created; created; created; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be a role in the list, such as President, Secretary, Treasurer or Race officer', 'a save does the same');
 select is((select string_agg(name || ' ' || is_primary::text, ', ' order by name) from org_contacts where org_id = pg_temp.t('setup-a')), 'Ann Able true, Bob Best false', 'the first with an email is the Primary Contact');
 select is((select contact_email from orgs where id = pg_temp.t('setup-a')), 'ann@setup.example', 'and is the club''s contact email, in lower case');
-select is(pg_temp.imp(pg_temp.rows(), true), 'unchanged; unchanged; unchanged; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be general, membership, racing, money or safety', 'the same file again changes nothing');
-select is(pg_temp.imp('[{"line":2,"club":"SLC","name":"Robert Best","email":"bob@setup.example","purpose":"racing"}]', true), 'updated', 'a changed name or purpose is an update');
+select is(pg_temp.imp(pg_temp.rows(), true), 'unchanged; unchanged; unchanged; rejected No club with this name in this State; rejected Add an email or a phone number; rejected The email address is not complete; rejected For must be a role in the list, such as President, Secretary, Treasurer or Race officer', 'the same file again changes nothing');
+select is(pg_temp.imp('[{"line":2,"club":"SLC","name":"Robert Best","email":"bob@setup.example","role":"Treasurer"}]', true), 'updated', 'a changed name is an update');
+select is(pg_temp.imp('[{"line":2,"club":"SLC","name":"Robert Best","email":"bob@setup.example","role":"Race Officer"}]', true), 'created', 'a second role is a second contact');
+select is(pg_temp.imp('[{"line":2,"club":"setup-b","name":"Cat Cole","phone":"0400 000 222","role":"Commodore"}]', true), 'updated', 'a contact with no role takes the one in the file');
+select is(pg_temp.imp('[{"line":2,"club":"setup-b","name":"Cat Cole","phone":"0400 000 222"}]', true), 'unchanged', 'and a row with no role leaves it');
+select is((select string_agg(name || ' ' || position_code, ', ' order by name, position_code) from org_contacts where org_id in (pg_temp.t('setup-a'), pg_temp.t('setup-b'))), 'Ann Able president, Cat Cole president, Robert Best race_officer, Robert Best treasurer', 'the roles are those of the file, and Commodore is the president');
 select is(pg_temp.err(format('select import_contacts(%L, ''[]'', false)', pg_temp.t('nsw'))), 'A file has 1 to 300 rows. Split a longer one', 'an empty file is refused');
 
 -- ------------------------------------------------------------ the first admins
