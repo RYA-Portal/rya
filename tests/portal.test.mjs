@@ -7,7 +7,9 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { makeUser, PASSWORD, sql, stack } from "./stack.mjs";
 
-const PORTAL = process.env.PORTAL_URL ?? "http://127.0.0.1:3000/portal/", run = Date.now().toString(36), mail = (n) => `${n}-${run}@example.test`;
+const PORTAL = process.env.PORTAL_URL ?? "http://127.0.0.1:3000/portal/",
+  // Letters only, and no "r": a sail number or "R2" that a test looks for must not turn up in a name.
+  run = [...String(Date.now()).slice(-9)].map((d) => "bcdfghjkmn"[d]).join(""), mail = (n) => `${n}-${run}@example.test`;
 const id = (slug) => sql(`select id from public.orgs where slug = '${slug}'`), club = id("smmc"), nsw = id("nsw"), faults = [];
 let browser;
 before(async () => { browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {}); });
@@ -535,7 +537,7 @@ test("ARYA adds a class association, which opens a State branch with its own eve
     const c = await open(mail("creg")); await twoStep(c); await go(c, `/org/${cls}/branches`); await press(c, "Open a branch"); await box(c).locator("[name=p_state_id]").selectOption({ label: "New South Wales" }); await press(box(c), "Open branch"); await toast(c, "Branch open");
     if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branches.png` });
     await c.getByRole("link", { name: `${name}, New South Wales` }).click(); await c.getByRole("link", { name: "Add an event" }).click(); assert.equal(await c.getByLabel("SOL").isChecked(), true, "the class is chosen already");
-    await c.locator("[name=name]").fill(`Soling day ${run}`); await c.locator("[name=start_date]").fill("2027-03-17"); await press(c, "Add event"); await c.getByText("Class", { exact: true }).waitFor();
+    await c.locator("[name=name]").fill(`Soling day ${run}`); await c.locator("[name=start_date]").fill("2027-03-17"); await press(c, "Add event"); await toast(c, "Event added"); await c.locator("#main").getByText("Class", { exact: true }).waitFor();
     if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/branch-event.png` });
     assert.equal(sql(`select state_slug || ' ' || show_on_state || ' ' || host_type from public.calendar_public where name = 'Soling day ${run}'`), "nsw true class");
     await go(a, `/org/${id("arya")}/classes`); await a.setViewportSize({ width: 390, height: 844 }); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "fits a phone");
