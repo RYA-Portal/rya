@@ -1,5 +1,5 @@
 // A club's members, and the State's approvals and duplicates. The database decides who sees whom: see 0700_members.sql.
-import { small, chips, db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, date, today, words, refresh, org, has, keepsMembers, none, when, head, sys, right, icon } from "../lib.js";
+import { small, chips, state, db, h, run, rpc, all, form, panel, table, action, modal, toast, badge, date, today, words, refresh, org, has, keepsMembers, none, when, head, sys, right, icon } from "../lib.js";
 import { MEMBERSHIP } from "../icons.js";
 import { changesText } from "./record.js";
 import { downloadButton, uploadList, recentUploads } from "./lists.js";
@@ -19,6 +19,9 @@ const missingText = (list) => { const t = list.join(", "); return t && t.charAt(
 /** One thing is an icon and its name. More than one is their icons, and the names are there to read out. */
 const missingCell = (list) => list.length > 0 && h("span", { class: "iw", title: missingText(list) }, list.map((x) => icon(PICTURE[x])), h("span", list.length > 1 && { class: "sr" }, missingText(list)));
 const typeCell = (t) => h("span", { class: "iw" }, icon(MEMBERSHIP[t]), words(t));
+
+/** A star beside the parent club of someone who is a full member of more than one. */
+const star = (m) => (m.full_at ? " *" : "");
 
 // ------------------------------------------------------------ what members ask for
 /** Changes that a club makes in its own system, or that the State decides. */
@@ -97,8 +100,8 @@ async function clubMembers(o) {
   };
 
   let only = "";
-  const draw = () => { const q = find.value.trim().toLowerCase(), part = list.filter((m) => (!only || m.status === only) && [m.name, m.ext_id, m.arya_no].some((x) => x?.toLowerCase().includes(q)));
-    const grid = table([["Member", (m) => h("span", null, h("strong", null, m.name), m.parent_club !== o.name && h("small", { class: "aft" }, `Parent club: ${m.parent_club}`))], ["Number", (m) => m.ext_id ?? ""], ["Membership", (m) => typeCell(m.type)], ["ARYA number", (m) => m.arya_no ?? "", "opt"], ["Paid", (m) => (m.paid ? h("span", { class: "badge good" }, icon("circle-check"), m.paid_on ? date(m.paid_on).replace(/^\w+,? /, "") : "Yes") : h("span", { class: "badge b-provisional" }, icon("circle-dollar-sign"), "No"))],
+  const draw = () => { const q = find.value.trim().toLowerCase(), part = list.filter((m) => (!only || m.status === only) && [m.name, m.ext_id, m.arya_no, m.state_no].some((x) => x?.toLowerCase().includes(q)));
+    const grid = table([["Member", (m) => h("span", null, h("strong", null, m.name), m.parent_club !== o.name && h("small", { class: "aft" }, `Parent club: ${m.parent_club}${star(m)}`))], ["State number", (m) => sys(m.state_no ?? "")], ["Number", (m) => m.ext_id ?? ""], ["Membership", (m) => typeCell(m.type)], ["ARYA number", (m) => m.arya_no ?? "", "opt"], ["Paid", (m) => (m.paid ? h("span", { class: "badge good" }, icon("circle-check"), m.paid_on ? date(m.paid_on).replace(/^\w+,? /, "") : "Yes") : h("span", { class: "badge b-provisional" }, icon("circle-dollar-sign"), "No"))],
       ["Status", (m) => h("span", null, shown(m.status), why(m) && h("small", { class: "aft" }, why(m)))], ["Missing", (m) => (m.details_hidden || m.status === "lapsed" ? "" : missingCell(missing(m, season)))], ["Last change", (m) => sys(date(changed.get(m.membership_id)).replace(/^\w+,? /, "")), "opt"], ["", (m) => mayAct && h("button", { type: "button", class: "btn", onclick: () => change(m) }, feed && !theState ? "Open" : "Change")]],
       part, list.length ? "No members match." : `No members for ${season.label} yet.`);
     rows.clear(); [...grid.querySelectorAll("tbody tr")].forEach((tr, i) => rows.set(part[i], tr)); body.replaceChildren(grid); };
@@ -112,6 +115,32 @@ async function clubMembers(o) {
 }
 
 // ------------------------------------------------------------ the State's part
+/** Everyone the State has for a season, one row for each person. The State changes their details, parent club and memberships here. */
+async function everyonePanel(o, season) {
+  const list = await rpc("state_member_list", { p_state_id: o.id, p_season_id: season.id }); if (!list.length) return null;
+  const clubs = state.orgs.filter((c) => c.type === "club" && c.state_id === o.id && c.status === "active").sort((a, b) => a.name.localeCompare(b.name)).map((c) => [c.id, c.name]);
+  const change = (m) => {
+    const feed = m.memberships.some((x) => x.source === "feed"), own = m.memberships.find((x) => x.source !== "feed") ?? m.memberships[0], saved = (text) => { box.close(); toast(text); refresh(); };
+    const pick = (x) => { const s = h("select", { "aria-label": `Membership at ${x.club}`, disabled: x.source === "feed" || x.status === "lapsed" }, TYPES.map(([v, t]) => h("option", { value: v }, t))); s.value = x.type; s.addEventListener("change", () => rpc("update_member", { p_membership_id: x.id, p_member: { type: s.value } }).then(() => saved("Saved"), (e) => { s.value = x.type; toast(e.message); })); return s; };
+    const end = (x) => x.source !== "feed" && (x.status === "lapsed" ? action("Take back", async () => { await rpc("end_membership", { p_membership_id: x.id, p_ended: false }); saved("Membership is back"); }) : action("End", async () => { await rpc("end_membership", { p_membership_id: x.id, p_ended: true }); saved("Membership ended"); }, { confirm: `End ${m.name}'s membership of ${x.club} for ${season.label}?` }));
+    const box = modal(m.name, h("div", null, h("p", null, m.state_no ? ["State number ", sys(m.state_no), "."] : "Gets a State number when the State approves a membership.", m.full_at && ` * Also a full member of ${m.full_at}.`),
+      form([{ name: "parent_club_id", label: "Parent club", type: "select", required: true, options: clubs, hint: "Keeps this member's contact details." }, ...WHO, ...locked(CONTACT, feed && own.source === "feed")], m, { label: "Save", submit: async ({ parent_club_id, ...v }) => {
+        const now = Object.fromEntries(Object.entries(v).filter(([k, x]) => (x ?? "") !== (m[k] ?? "")));
+        if (Object.keys(now).length) await rpc("update_member", { p_membership_id: own.id, p_member: now });
+        if (parent_club_id !== m.parent_club_id) await rpc("set_parent_club", { p_state_member_id: m.state_member_id, p_club_id: parent_club_id });
+        saved("Saved"); } }),
+      h("h3", null, `Clubs in ${season.label}`), table([["Club", (x) => x.club], ["Membership", pick], ["Status", (x) => shown(x.status)], ["", end]], m.memberships),
+      h("h3", null, "Add to another club"), form([{ name: "club", label: "Club", type: "select", required: true, blank: "Choose a club", options: clubs.filter(([id]) => !m.memberships.some((x) => x.club_id === id)) }, { name: "type", label: "Membership", type: "select", required: true, options: TYPES }], { type: "affiliate" }, { label: "Add", submit: async (v) => {
+        await rpc("add_member", { p_club_id: v.club, p_season_id: season.id, p_person_id: m.person_id, p_member: { given_name: m.given_name, family_name: m.family_name, type: v.type } }); saved("Added. Approve it under Waiting for approval."); } })));
+  };
+  const find = h("input", { type: "search", placeholder: "Name, number or club", "aria-label": "Find someone" }), body = h("div"); let only = "";
+  const draw = () => { const q = find.value.trim().toLowerCase(), part = list.filter((m) => (only !== "full" || m.full_at) && (only !== "many" || m.memberships.length > 1) && [m.name, m.state_no, m.arya_no, m.parent_club, ...m.memberships.map((x) => x.club)].some((x) => x?.toLowerCase().includes(q)));
+    body.replaceChildren(table([["State number", (m) => sys(m.state_no ?? "")], ["Member", (m) => h("strong", null, m.name)], ["Parent club", (m) => m.parent_club + star(m)], ["Clubs", (m) => m.memberships.map((x, i) => [i > 0 && h("br"), `${x.club}, ${words(x.type).toLowerCase()}${x.status === "lapsed" ? ", ended" : ""}`])], ["", (m) => h("button", { type: "button", class: "btn", onclick: () => change(m) }, "Change")]], part, "Nobody matches.")); };
+  find.addEventListener("input", draw); draw();
+  return panel(`Everyone in ${season.label}`, h("p", null, "One record for each person, whichever clubs they are in. A star * beside the parent club means a full member of more than one."),
+    h("p", { class: "actions" }, h("span", { class: "find" }, icon("search"), find), chips("Show", [["", "All", list.length], ["many", "In several clubs", list.filter((m) => m.memberships.length > 1).length], ["full", "Several full memberships", list.filter((m) => m.full_at).length]], (s) => { only = s; draw(); })), body);
+}
+
 const FIELDS = "id,type,status,paid,ext_id,club_id,season_id,source,state_members(phone,guardian_name,guardian_email,people(id,given_name,family_name,arya_no,dob,email))";
 async function stateMembers(o) {
   const mayAct = keepsMembers(o);
@@ -133,6 +162,7 @@ async function stateMembers(o) {
 
   const now = seasons.find((s) => s.start_date <= today() && today() <= s.end_date) ?? seasons[0], here = counts.filter((c) => c.season_id === now?.id);
   const clubIds = [...new Set(here.map((c) => c.club_id))].sort((a, b) => (org(a)?.name ?? "").localeCompare(org(b)?.name ?? "")), n = (club, s) => String(here.filter((c) => c.club_id === club && c.status === s).length);
+  const people = mayAct && now ? await everyonePanel(o, now) : null;
   const which = h("select", { "aria-label": "Season" }, seasons.map((s) => h("option", { value: s.id }, s.label))); if (now) which.value = now.id;
   return [head("Members"),
     !open && h("p", { class: "notice" }, "Member records are not open in this State yet. A system admin opens them."),
@@ -143,5 +173,6 @@ async function stateMembers(o) {
     askedPanel(asked, true),
     mayAct && panel("Possible duplicates", h("p", null, "Records with the same name. Merging keeps the first record, fills its gaps from the second, and moves the memberships across."),
       table([["Name", (t) => t.name], ["First record", (t) => facts(t.a)], ["Second record", (t) => facts(t.b)], ["", merge]], twins, "No possible duplicates.")),
+    people,
     panel([now ? `Clubs in ${now.label}` : "Clubs", mayAct && now && [which, open && action("Upload a list", () => { const s = season(which.value); return s.end_date < today() ? toast("Choose a season that has not ended") : uploadList(o, "memberships", s); }), clubIds.length > 0 && downloadButton(o, "memberships", () => season(which.value))]], table([["Club", (c) => h("a", { href: `#/org/${c}/members` }, org(c)?.name ?? "Club")], ["Approved", (c) => sys(n(c, "active"))], ["Waiting", (c) => sys(n(c, "pending"))], ["Sent back", (c) => sys(n(c, "returned"))], ["Ended", (c) => sys(n(c, "lapsed"))]], clubIds, "No club has sent members yet."))];
 }

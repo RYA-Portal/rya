@@ -148,7 +148,7 @@ select is(pg_temp.details('joe', '{"phone":"0400 111 111"}'), 'saved', 'a parent
 select is(pg_temp.details('joe', '{"guardian_email":""}'), 'A junior needs a parent or guardian''s email', 'and cannot leave them with nobody');
 select is(pg_temp.boat('joe', null, '{"class":"DF65","sail_no":"77"}'), 'saved', 'and adds a boat for them');
 select pg_temp.logout();
-select is((select string_agg(who, ', ') from (select case when source = 'member' and by_user = pg_temp.t('patU') then 'parent' else source end as who from audit_log where table_name = 'state_members' and row_id = pg_temp.t('joe')::text and action = 'update') x), 'parent', 'the change log knows it was the parent');
+select is((select string_agg(who, ', ') from (select case when source = 'member' and by_user = pg_temp.t('patU') then 'parent' else source end as who from audit_log where table_name = 'state_members' and row_id = pg_temp.t('joe')::text and action = 'update' and changed <> array['member_no']) x), 'parent', 'the change log knows it was the parent');
 insert into privacy_policies (id, org_id, version, body_md, status, effective_from) values (pg_temp.t('policy'), pg_temp.t('nsw'), 'test-7', 'Test', 'published', current_date);
 select pg_temp.login('patU');
 select is(pg_temp.try(format('select record_consent(%L, ''photos'', false)', pg_temp.t('joe'))), '', 'a parent answers a consent question');

@@ -67,7 +67,7 @@ export async function record() {
   const [r, cards] = await Promise.all([rpc("my_record"), rpc("my_cards")]), heading = head("My sailing record");
   if (!r.clubs.length) return [heading, none("Member records are not open in your State yet.")];
   return [heading, !r.has_own && findMine(r), ...r.records.map((m) => panel(`${m.details.given_name} ${m.details.family_name}`,
-    h("p", null, m.speaks === "guardian" && "You are the parent or guardian. ", [m.club, m.state, m.arya_no && `ARYA number ${m.arya_no}`].filter(Boolean).join(", "), "."),
+    h("p", null, m.speaks === "guardian" && "You are the parent or guardian. ", [m.club, m.state, m.state_no && `State number ${m.state_no}`, m.arya_no && `ARYA number ${m.arya_no}`].filter(Boolean).join(", "), "."),
     requests(m), details(m), boats(m), h("h3", null, "Memberships"),
     table([["Club", (x) => x.club], ["Season", (x) => x.season], ["Membership", (x) => words(x.type)], ["Paid", (x) => (x.paid ? "Yes" : "No")], ["Status", (x) => badge(...MEMBER[x.status])]], m.memberships, "No memberships."), ((mine) => mine.length > 0 && [h("h3", null, "Cards"), table([["Date", (c) => date(c.date)], ["Event", (c) => c.event], ["Race", (c) => `R${c.race}`], ["Card", (c) => KIND[c.kind]], ["Penalty", (c) => (c.taken == null ? "Not known yet" : c.taken ? "Taken" : "Not taken")], ["Status", (c) => [cardBadge(c), c.reason && h("small", { class: "aft" }, c.reason)]]], mine)])(cards.filter((c) => c.person_id === m.person_id)), privacy(m)))];
 }

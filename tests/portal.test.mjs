@@ -296,7 +296,7 @@ test("a system admin opens and closes a State's member records, after the checks
     if (others !== "null") sql(`update public.user_roles set ends_at = now() where id in (${others})`);
     await twoStep(s); await go(s, `/org/${id("arya")}/system`); await press(line, "Open records"); await box.getByText("Tasmania needs a published privacy policy first.").waitFor(); assert.equal(await box.getByRole("button", { name: "Open member records" }).count(), 0); await press(box, "Close");
     sql(`insert into public.privacy_policies (org_id, version, body_md, status, effective_from) values ('${st}', 't-${run}', 'Text', 'published', current_date)`);
-    await press(line, "Open records"); await box.getByText(`version t-${run}`).waitFor(); await box.getByText("There is only one system admin").waitFor(); await box.locator("[name=backup]").check(); await box.locator("[name=policy]").check(); await press(box, "Open member records"); assert.equal(await box.locator("[name=told]:invalid").count(), 1, "every check has to be ticked"); assert.equal(on(), "f");
+    await press(line, "Open records"); await box.getByText(`version t-${run}`).waitFor(); await box.getByText("There is only one system admin").waitFor(); await box.locator("[name=policy]").check(); await press(box, "Open member records"); assert.equal(await box.locator("[name=told]:invalid").count(), 1, "every check has to be ticked"); assert.equal(on(), "f");
     await box.locator("[name=told]").check(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/open-members.png` });
     await press(box, "Open member records"); await toast(s, "Saved"); await line.getByText("Open", { exact: true }).first().waitFor(); assert.equal(on(), "t"); await s.locator("#usernav").getByText("My sailing record").waitFor();
     if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/members-switch.png` });
@@ -316,18 +316,25 @@ test("the State uploads one member file for all its clubs", async () => {
     const take = async (what) => { const [d] = await Promise.all([s.waitForEvent("download"), what.click()]); return readFile(await d.path()); };
     assert.deepEqual(headings(await take(box(s).getByRole("link", { name: "Get a spreadsheet to fill in" }))), (await take(box(s).getByRole("button", { name: "Get an empty file" }))).toString("utf8").replace("\uFEFF", "").trim().split(","));
     // By name, in any capitals, or web name. A club that is not there, or keeps its own list, stops only its own rows.
-    const file = ["Club,Given name,Family name,Email", `STATE LIST A ${run},Ann,${fam},upload-${run}@example.test`, `stb-${run},Ben,${fam},`, `stb-${run},Bea,${fam},`, `Nowhere ${run},Cam,${fam},`, `stc-${run},Dee,${fam},`, `,Eve,${fam},`, `stb-${run},Ann,${fam},upload-${run}@example.test`];
-    await choose(s, file); await box(s).getByText("4 to add, 0 to change, 0 the same, 0 to answer, 3 that cannot be saved").waitFor();
+    const file = ["Club,Given name,Family name,Email,Person,Home club", `STATE LIST A ${run},Ann,${fam},upload-${run}@example.test,,`, `stb-${run},Ben,${fam},,,`, `stb-${run},Bea,${fam},,1,sta-${run}`, `Nowhere ${run},Cam,${fam},,,`, `stc-${run},Dee,${fam},,,`, `,Eve,${fam},,,`, `stb-${run},Ann,${fam},upload-${run}@example.test,,`, `sta-${run},Bea,${fam},bea-${run}@example.test,1,sta-${run}`];
+    await choose(s, file); await box(s).getByText("4 to add, 0 to change, 0 the same, 0 to answer, 4 that cannot be saved").waitFor();
     await box(s).getByText(`Nowhere ${run} is not the name of an active club in this State`).waitFor(); await box(s).getByText("own system keeps this list").waitFor(); await box(s).getByText("Needs a club").waitFor();
     assert.equal(sql(`select count(*) from public.people where family_name = '${fam}'`), "0", "the check saves nothing");
-    await press(box(s), "Save"); await toast(s, "3 members saved"); await box(s).getByText("4 rows not saved").waitFor(); await box(s).getByText("May already be recorded. Upload this row again").waitFor(); await press(box(s), "Close");
-    assert.equal(sql(who), `sta-${run} Ann pending, stb-${run} Bea pending, stb-${run} Ben pending`);
+    await press(box(s), "Save"); await toast(s, "4 members saved"); await box(s).getByText("4 rows not saved").waitFor(); await box(s).getByText(`May be Ann ${fam}, who is also in this file`).waitFor(); await press(box(s), "Close");
+    assert.equal(sql(who), `sta-${run} Ann pending, sta-${run} Bea pending, stb-${run} Bea pending, stb-${run} Ben pending`, "the Person column makes one record of rows that differ");
     // The same file again changes nothing. Someone the Portal knows from another club is a question.
-    await press(s, "Upload a list"); await choose(s, [...file.slice(0, 4), file.at(-1)]); await box(s).getByText("0 to add, 0 to change, 3 the same, 1 to answer").waitFor();
+    await press(s, "Upload a list"); await choose(s, [...file.slice(0, 4), file[7]]); await box(s).getByText("0 to add, 0 to change, 3 the same, 1 to answer").waitFor();
     await box(s).getByLabel(`Who is Ann ${fam}?`).selectOption({ index: 1 }); await press(box(s), "Save"); await toast(s, "1 member saved"); assert.equal(sql(`select count(*) from public.people where family_name = '${fam}'`), "3", "one person, two clubs");
     // Each club's part is an upload of that club, and is undone there.
     await go(s, `/org/${cb}/members`); const uploads = s.locator("section", { hasText: "Uploads in the last 7 days" }); await press(uploads.locator("tbody tr").last(), "Undo"); await press(box(s), "Undo"); await toast(s, "2 members removed.");
-    assert.equal(sql(who), `sta-${run} Ann pending, stb-${run} Ann pending`); assert.equal(sql(`select count(*) from public.sync_log where club_id = '${ca}'`), "1", "a club with nothing new has no extra upload");
+    assert.equal(sql(who), `sta-${run} Ann pending, sta-${run} Bea pending, stb-${run} Ann pending`); assert.equal(sql(`select count(*) from public.sync_log where club_id = '${ca}'`), "1", "a club with nothing new has no extra upload");
+    // The State approves, which gives the numbers, then changes a parent club and adds someone to another club.
+    sql(`delete from public.club_data_config where club_id = '${cc}'`); await go(s, `/org/${nsw}/members`); await s.getByLabel(/^Choose all/).check(); await press(s, "Approve chosen"); await toast(s, "approved");
+    const all = s.locator("section", { hasText: "Everyone in" }), ann = all.locator("tbody tr", { hasText: `Ann ${fam}` }), cell = (t) => ann.getByText(t); await all.getByLabel("Find someone").fill(fam); await cell(/^NSW-\d{4}$/).waitFor(); await cell(`State list a ${run} *`).waitFor();
+    if (process.env.SHOTS) await all.screenshot({ path: `${process.env.SHOTS}/everyone.png` });
+    await press(ann, "Change"); await box(s).getByLabel("Parent club", { exact: false }).selectOption({ label: `State list b ${run}` }); await box(s).getByLabel("Phone", { exact: true }).fill("0400 000 010"); if (process.env.SHOTS) await box(s).screenshot({ path: `${process.env.SHOTS}/edit-member.png` }); await press(box(s), "Save"); await toast(s, "Saved"); await all.getByLabel("Find someone").fill(fam); await cell(`State list b ${run} *`).waitFor();
+    assert.equal(sql(`select s.phone || ' ' || o.slug from public.state_members s join public.orgs o on o.id = s.parent_club_id join public.people p on p.id = s.person_id where p.family_name = '${fam}' and p.given_name = 'Ann'`), `0400 000 010 stb-${run}`);
+    await press(ann, "Change"); await box(s).getByLabel(`Membership at State list a ${run}`).selectOption("affiliate"); await toast(s, "Saved"); await all.getByLabel("Find someone").fill(fam); await press(ann, "Change"); await box(s).locator("select[name=club]").selectOption({ label: `State list c ${run}` }); await press(box(s), "Add"); await toast(s, "Added"); assert.equal(sql(who).includes(`stc-${run} Ann pending`), true);
   } finally { sql("update public.feature_flags set enabled = false where key = 'members'"); }
 });
 

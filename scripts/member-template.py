@@ -17,6 +17,7 @@ TYPES = ["Senior", "Junior", "Family", "Social", "Life", "Affiliate"]
 
 # Heading, width, must it be filled in, kind of cell, what to enter, example. Kinds: (shortest, longest) text, "date", "past" date, or a list.
 CLUB = ("Club", 30, "Yes", (2, 160), "The club's name, short name or web name, as the Portal shows it. A row for each club the person belongs to.", "Sampleville Radio Yacht Club")
+PERSON = ("Person", 10, "", (1, 20), "Only for someone in more than one club: a row for each club, with the same number here on each. Any number that no one else in the file has.", "1")
 COLUMNS = [
     ("Member number", 16, "", (1, 60), "Your club's own number for the member, if you use one. It is the surest way to find the same person next time.", "0142"),
     ("Given name", 18, "Yes", (1, 80), "The member's given name.", "Alex"),
@@ -130,4 +131,4 @@ def workbook(name, columns, steps, last):
 OUT.mkdir(parents=True, exist_ok=True)
 workbook("members-template.xlsx", COLUMNS, CLUB_STEPS, ROWS + 1)
 HOME = tuple("Only when the member's home club is not the club in the first column. Use its name as the Portal shows it." if i == 4 else v for i, v in enumerate(COLUMNS[-1]))
-workbook("members-template-state.xlsx", [CLUB, *COLUMNS[:-1], HOME], STATE_STEPS, 3001)
+workbook("members-template-state.xlsx", [CLUB, PERSON, *COLUMNS[:-1], HOME], STATE_STEPS, 3001)
