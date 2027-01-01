@@ -168,10 +168,11 @@ The hourly site build reads the database, which also stops a Free project from p
 
 Member records are closed in every State until someone opens them. While a State is closed, nobody can add a member there. Before opening one:
 
-1. Move the Supabase project to **Pro**, and test restoring a backup.
-2. Publish a new version of that State's privacy policy that covers member details.
-3. Have a second system admin who has accepted, if you can. The Portal warns when there is only one, and still opens.
-4. Ask the clubs to tell their members where their details are going.
+1. Publish a new version of that State's privacy policy that covers member details.
+2. Have a second system admin who has accepted, if you can. The Portal warns when there is only one, and still opens.
+3. Ask the clubs to tell their members where their details are going.
+
+The Supabase plan does not hold this up (John, 2 Jan). On the Free plan Supabase keeps no backup to restore, so download the lists to a private place after each large upload.
 
 Then a system admin opens **ARYA > System > Member records** in the Portal, presses **Open records** beside the State, and confirms each check. It cannot be opened without a published privacy policy for the State. **Close records** closes it again: that stops new members and leaves the records that are there. The Change log keeps who did it.
 
@@ -189,7 +190,11 @@ A club that keeps its members in the Portal can bring them in from a spreadsheet
 
 An empty cell never clears anything, and members who are not in the file stay as they are. With a full list, tick **End the membership of** those not in the file. It is offered once every row can be saved. For 7 days, **Undo** removes what an upload added, except what the State has approved, and gives back the memberships it ended. For a new season, download this season's list and upload it to the next one.
 
-A State can bring in all its clubs' members from one file. In the State's **Members**, choose the season beside **Clubs in**, then **Upload a list**. The spreadsheet there has a **Club** column first. A club that keeps its own list by Feed, or a name the Portal does not know, stops only its own rows. Each club takes up to 300 rows, and its part is undone on that club's Members screen. The members still wait under **Waiting for approval**. Someone new who is in two clubs goes in with the first one, when both rows have the same email or date of birth. Upload the other row again, and say it is the same person. Without either, they become two records, which show under **Possible duplicates**.
+A State can bring in all its clubs' members from one file. In the State's **Members**, choose the season beside **Clubs in**, then **Upload a list**. The spreadsheet there has a **Club** column first. A club that keeps its own list by Feed, or a name the Portal does not know, stops only its own rows. Each club takes up to 300 rows, and its part is undone on that club's Members screen. The members still wait under **Waiting for approval**. Someone in more than one club has a row for each, with the same number in the **Person** column. They become one record, even when the rows have different emails or spellings. Without that number, a row that looks like someone else in the file is not saved, and the Portal says which one.
+
+**Home club** is the parent club, which keeps the person's contact details. When the State approves a membership, the person gets a State number, such as NSW-0001. They keep it in every club and every season, and their clubs see it.
+
+Under **Everyone in** the season, the State has one line for each person. A star * beside the parent club means a full member of more than one club. **Change** opens their details, parent club and memberships, and can add them to another club.
 
 Club admins, membership secretaries, State admins and State registrars can **Download** the lists they see. Each download is recorded: clubs find it in **Data and keys**, States in **Change log**.
 
@@ -256,7 +261,7 @@ A State admin and a club admin can write their own text for the emails members g
 
 Results are closed in every State until someone opens them, because they show people's names. While a State is closed, nobody can save results there and none are public. Before opening one:
 
-1. Do the first three steps of section 8. The privacy policy has to say that results show members' names, and that each member chooses how in My sailing record.
+1. Do the first two steps of section 8. The privacy policy has to say that results show members' names, and that each member chooses how in My sailing record.
 2. Give a State results approver, or a State admin, two-step login. They approve the results of State and Regional events.
 
 Results have no button yet. Run this in the Supabase SQL editor, with the State's web name. For events that ARYA hosts itself use `type = 'national'`. To close it again, use `false`: that takes every result off the site and keeps the records.

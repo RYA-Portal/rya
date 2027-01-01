@@ -1,5 +1,5 @@
 // Member and boat lists as CSV files: download, upload with a check first, and undo. The database decides what each row does: see 20261225000100_lists.sql.
-// A State uploads one file for all its clubs: each club's rows are sent as that club's upload.
+// A State uploads one file for all its clubs. The database makes each club's rows that club's upload: see 20270127000100_state_numbers.sql.
 import { db, h, run, rpc, action, modal, confirmBox, panel, table, toast, badge, date, when, words, refresh, csv, base, state, readDay, keepsMembers, AppError, sys } from "../lib.js";
 
 const YES = ["yes", "y", "true", "1", "x", "paid", "active"], NO = ["no", "n", "false", "0", "unpaid", "inactive", "not active"];
@@ -18,14 +18,14 @@ const LISTS = {
     ["type", "Membership", ["membership type", "member type", "type", "category"], oneOf(TYPES), words], ["status", "Status", [], (t) => t.toLowerCase(), (v) => ({ pending: "Waiting for the State", returned: "Sent back", active: "Approved", lapsed: "Ended" })[v]],
     ["paid", "Paid", [], yesNo], ["paid_on", "Paid on", ["date paid", "payment date"], day], ["arya_no", "ARYA number", ["arya", "arya no"]], ["dob", "Date of birth", ["dob", "birth date", "birthday"], day], ["email", "Email", ["email address", "e mail"]],
     ["phone", "Phone", ["mobile", "phone number", "mobile phone", "mobile number", "telephone"], phone], ["address", "Address", ["postal address", "street address", "home address"]], ["guardian_name", "Parent or guardian", ["guardian", "parent", "guardian name", "parent name"]],
-    ["guardian_email", "Parent or guardian's email", ["guardian email", "parent email"]], ["guardian_phone", "Parent or guardian's phone", ["guardian phone", "parent phone"], phone], ["home_club", "Home club", []], ["news", "News by email", [], "out", (v) => (v == null ? "Not asked" : v)]] },
+    ["guardian_email", "Parent or guardian's email", ["guardian email", "parent email"]], ["guardian_phone", "Parent or guardian's phone", ["guardian phone", "parent phone"], phone], ["home_club", "Home club", ["parent club"]], ["state_no", "State number", [], "out"], ["full_at", "Also full member of", [], "out"], ["news", "News by email", [], "out", (v) => (v == null ? "Not asked" : v)]] },
   boats: { name: "boats", one: "boat", needs: ["class"], columns: [
     ["ext_id", "Boat number", ["boat no", "boat id"]], ["class", "Class", ["boat class"]], ["hrn", "Hull number", ["hull no", "hrn", "hin", "hull registration number"]], ["sail_no", "Sail number", ["sail no", "sail"]], ["sail_no_type", "Sail number from", [], oneOf(FROM), words],
     ["model", "Design or model", ["design", "model"]], ["colour", "Hull colour", ["colour", "color"]], ["name", "Boat name", ["name"]], ["owner_no", "Owner's member number", ["owner number", "owner no", "member number"]], ["owner", "Owner", ["owner name", "skipper"]], ["active", "Active", [], yesNo],
     ["ended", "Off the list", [], yesNo], ["registration", "Registration", [], "out", words]] },
 };
 // The State's file: the same columns, after the club.
-LISTS.allclubs = { ...LISTS.memberships, needs: ["club", ...LISTS.memberships.needs], columns: [["club", "Club", ["club name"]], ...LISTS.memberships.columns] };
+LISTS.allclubs = { ...LISTS.memberships, needs: ["club", ...LISTS.memberships.needs], columns: [["club", "Club", ["club name"]], ["person_key", "Person", ["person number"]], ...LISTS.memberships.columns] };
 const GONE = ["ended", "lapsed", "left", "resigned"];  // no longer in the club, so not part of the list
 const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(), count = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
 
@@ -41,7 +41,7 @@ export function saveFile(name, text) {
 export const downloadButton = (o, area, season) => keepsMembers(o) && action("Download", async () => {
   const L = LISTS[area], s = typeof season === "function" ? season() : season, rows = await (area === "boats" ? rpc("export_boats", { p_org_id: o.id }) : rpc("export_members", { p_org_id: o.id, p_season_id: s.id }));
   if (!rows.length) return toast(`There are no ${L.name} to download`);
-  const more = o.type === "club" ? [] : area === "boats" ? [["clubs", "Clubs", []]] : [["club", "Club", []]], drop = o.type === "club" ? [] : ["owner_no", "ended"];
+  const more = o.type === "club" ? [] : area === "boats" ? [["clubs", "Clubs", []]] : [["club", "Club", []]], drop = o.type === "club" ? ["full_at"] : ["owner_no", "ended"];
   saveFile([L.name, o.slug, s?.label].filter(Boolean).join("-") + ".csv", toCsv([...more, ...L.columns.filter(([k]) => !drop.includes(k))], rows));
   toast(`${count(rows.length, L.one)} downloaded. The file has personal details, so keep it safe.`);
 });
@@ -91,22 +91,13 @@ function clubNamed(o, t) {
   const found = state.orgs.filter((c) => c.type === "club" && c.state_id === o.id && c.status === "active" && [c.name, c.short_name, c.slug].some((x) => x && plain(x) === plain(t)));
   return found.length === 1 ? found[0] : undefined;
 }
-/** Sends each club's rows as that club's own upload, one club at a time. A club that is refused keeps its reason on its own rows, and the others go on. */
-async function sendByClub(rows, one) {
-  const clubs = new Map(), out = { rows: [], absent: [], ended: 0 };
-  for (const { club, ...row } of rows) clubs.set(club, [...(clubs.get(club) ?? []), row]);
-  for (const [club, list] of clubs) {
-    try { out.rows.push(...(await one(club, list)).rows); } catch (e) { if (!(e instanceof AppError)) throw e; out.rows.push(...list.map((r) => ({ line: r.line, status: "rejected", reason: e.message }))); }
-  }
-  return out;
-}
 
 /** Uploads a club's list, or the State's list for all its clubs: choose the file, see what each row does, then save. */
 export async function uploadList(o, area, season) {
   const theState = o.type === "state", kind = theState ? "allclubs" : area, L = LISTS[kind], [config] = theState ? [] : await run(db.from("club_data_config").select("csv_mapping").eq("club_id", o.id).eq("area", area));
   const file = h("input", { type: "file", accept: ".csv,text/csv", "aria-label": "CSV file" }), columnsBox = h("div"), out = h("div", { "aria-live": "polite" });
   let data, fields, turn = 0;
-  const send = (rows, p_save, p_end = []) => (theState ? sendByClub(rows, (p_club_id, p_rows) => rpc("import_list", { p_club_id, p_area: area, p_season_id: season.id, p_rows, p_save })) : rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_end, p_mapping: p_save && fields.join() !== matchColumns(kind, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null }));
+  const send = (rows, p_save, p_end = []) => (theState ? rpc("import_state_members", { p_state_id: o.id, p_season_id: season.id, p_rows: rows.map(({ club, ...r }) => ({ ...r, club_id: club })), p_save }) : rpc("import_list", { p_club_id: o.id, p_area: area, p_season_id: season?.id ?? null, p_rows: rows, p_save, p_end, p_mapping: p_save && fields.join() !== matchColumns(kind, data.head).join() ? Object.fromEntries(data.head.map((t, i) => [t, fields[i]])) : null }));
   const wrong = (e) => { if (!(e instanceof AppError)) throw e; out.replaceChildren(h("p", { class: "notice error", role: "alert" }, e.message)); };
 
   const clubColumn = theState ? [["Club", (r) => r.club ?? ""]] : [];
@@ -154,7 +145,7 @@ export async function uploadList(o, area, season) {
   });
   const sheet = theState ? "members-template-state.xlsx" : "members-template.xlsx";
   const blank = () => saveFile(`${L.name}-template${theState ? "-state" : ""}.csv`, toCsv(L.columns.filter(([k, , , read]) => read !== "out" && !["status", "ended"].includes(k)), []));
-  modal(area === "boats" ? "Upload boats" : `Upload ${theState ? "all clubs' members" : "members"} for ${season.label}`, h("div", { class: "upload" }, h("p", null, "Choose a CSV file. You see what each row does before anything is saved. An empty cell never clears what is already recorded.", theState && " The Club column says which club each member belongs to. To undo a club's part, open the club's Members screen within 7 days."),
+  modal(area === "boats" ? "Upload boats" : `Upload ${theState ? "all clubs' members" : "members"} for ${season.label}`, h("div", { class: "upload" }, h("p", null, "Choose a CSV file. You see what each row does before anything is saved. An empty cell never clears what is already recorded.", theState && " The Club column says which club each member belongs to. Give someone in more than one club a row for each, with the same number in the Person column. To undo a club's part, open the club's Members screen within 7 days."),
     h("p", { class: "actions" }, file, area === "memberships" && h("a", { class: "btn", href: `${base}/portal/files/${sheet}`, download: sheet }, "Get a spreadsheet to fill in"), h("button", { type: "button", class: "btn", onclick: blank }, "Get an empty file")), columnsBox, out));
 }
 

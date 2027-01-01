@@ -57,7 +57,6 @@ async function openMembers(o, done) {
   const box = modal(`Open member records for ${o.name}`, !policy ? h("p", null, `${o.name} needs a published privacy policy first.`)
     : form([h("p", { class: "wide" }, "Clubs can then add their members and boats, and members can open My sailing record. Confirm each of these first."),
       alone && h("p", { class: "notice wide" }, "There is only one system admin. If they cannot sign in, nobody else can close the records or give access back. Invite a second one when you can."),
-      { name: "backup", label: "Supabase is on the Pro plan, and restoring a backup was tested", type: "checkbox", required: true, wide: true },
       { name: "policy", label: `The privacy policy covers member details (version ${policy.version}, from ${date(policy.effective_from)})`, type: "checkbox", required: true, wide: true },
       { name: "told", label: "The clubs have told their members where their details are going", type: "checkbox", required: true, wide: true }], null, { label: "Open member records", submit: async () => { await done(); box.close(); } }));
 }
