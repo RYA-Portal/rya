@@ -312,6 +312,15 @@ select pg_temp.login('clubA');
 select is(pg_temp.try(format('select export_register(%L, ''committee'')', pg_temp.o('test-b'))), '42501', 'a club admin downloads no other club''s committee');
 select is(pg_temp.try(format('select export_register(%L, ''contacts'')', pg_temp.o('test-a'))), '1', 'a club admin downloads the club''s own contacts');
 select pg_temp.logout();
+-- The phone numbers of a committee: only through the lists, for whoever may see contacts.
+update officials set phone = '0400 000 055' where org_id = pg_temp.o('test-a') and person_name = 'Alex Able';
+create function pg_temp.committee_phone(k text) returns text language plpgsql as $$
+declare v text; begin
+  perform pg_temp.login(k, 'aal2');
+  v := pg_temp.try('select phone from officials') || ' ' || (select count(*) from contact_list(pg_temp.o('test-a')) where phone = '0400 000 055') || (select count(*) from committee_list(pg_temp.o('test-a')) where phone = '0400 000 055')
+    || ' ' || pg_temp.try(format('select set_primary_official(%L)', (select id from officials where org_id = pg_temp.o('test-a') and person_name = 'Alex Able')));
+  perform pg_temp.logout(); return v; end $$;
+select is(pg_temp.committee_phone(k), v, k || ' and the phone numbers of a club''s committee: ' || v) from (values ('clubA','42501 11 1'), ('secA','42501 11 42501'), ('nsw','42501 11 1'), ('regNsw','42501 11 42501'), ('race','42501 00 42501'), ('clubB','42501 00 42501'), ('arya','42501 00 42501'), ('wa','42501 00 42501'), ('nobody','42501 00 42501')) x(k, v);
 select pg_temp.login('nsw', 'aal2');
 select is(pg_temp.try('select contact_email from orgs') || pg_temp.try('update orgs set contact_email = null') || pg_temp.try(format('update orgs set location = ''Lake'' where id = %L', pg_temp.o('test-a'))), '42501425011', 'the address on the club itself opens to nobody, and the rest can still change');
 select pg_temp.logout();

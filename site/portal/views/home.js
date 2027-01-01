@@ -48,7 +48,7 @@ export async function home() {
   add(tickets.filter((t) => mine.some((o) => o.id === t.assigned_org_id && canEdit(o))).length, "open support ticket for you", "open support tickets for you", "#/support", "life-buoy");
   for (const { o, n } of admins) if (n < 2) tell(`${o.name} has ${n === 0 ? "no admin" : "one admin"}. Add another, so the club is never locked out.`, `#/org/${o.id}/access`, "key-round");
   const setup = await Promise.all(mine.filter((o) => o.type === "club" && canEdit(o)).slice(0, 5).map(async (o) => ({ o, steps: (await rpc("club_setup", { p_club_id: o.id })) })));
-  const SETUP = { details: ["details", "map-pin"], contact: ["contacts", "phone"], committee: ["officials", "award"], admins: ["access", "key-round"], members: ["members", "users"], boats: ["boats", "sailboat"] };
+  const SETUP = { details: ["details", "map-pin"], contact: ["officials", "phone"], committee: ["officials", "award"], admins: ["access", "key-round"], members: ["members", "users"], boats: ["boats", "sailboat"] };
   const setupPanels = setup.filter(({ steps }) => steps.some((s) => !s.done)).map(({ o, steps }) => panel(`Set up ${o.name}`, h("p", null, `${steps.filter((s) => s.done).length} of ${steps.length} done.`), h("ul", { class: "todo" }, steps.map((s) => h("li", null, icon(s.done ? "circle-check" : SETUP[s.step][1]), s.done ? h("span", null, s.detail) : h("a", { href: `#/org/${o.id}/${SETUP[s.step][0]}` }, s.detail))))));
   return [head("Home"),
     locked.length > 0 && h("p", { class: "notice" }, `${locked.map((r) => r.label).join(", ")}: locked until you finish two-step login. `, h("a", { href: "#/account" }, "Set it up")),
