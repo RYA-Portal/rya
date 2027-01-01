@@ -59,6 +59,7 @@ select is(pg_temp.try('select 1 from public.officials'), '42501', 'anon cannot r
 select is(pg_temp.try('select 1 from public.cards'), '42501', 'anon cannot read cards');
 select isnt((select count(*)::int from clubs_public where slug = 'test-a'), 0, 'anon sees the club register');
 select is((select person_name from officials_public where org_id = pg_temp.o('test-a')), 'Alex Able', 'anon sees the public name and title of an official');
+select is(pg_temp.try('select class_ids from officials_public'), '42703', 'and not the classes they look after');
 select pg_temp.logout();
 
 -- ------------------------------------------------------------ club admin
@@ -74,6 +75,10 @@ select is(pg_temp.try(format('update orgs set name = %L where id = %L', 'New nam
 select is(pg_temp.try(format('update orgs set state_id = %L where id = %L', pg_temp.o('wa'), pg_temp.o('test-a'))), '42501', 'club admin cannot move the club to another state');
 select is(pg_temp.try(format('insert into officials (org_id, person_name, title) values (%L, %L, %L)', pg_temp.o('test-a'), 'Bo Bell', 'Secretary')), '1', 'club admin adds an official');
 select is(pg_temp.try(format('insert into officials (org_id, person_name, title) values (%L, %L, %L)', pg_temp.o('test-b'), 'Bo Bell', 'Secretary')), '42501', 'club admin cannot add one to another club');
+insert into org_classes (org_id, class_id) select pg_temp.o('test-a'), id from classes where code = 'EC12';
+select is(pg_temp.try(format('update officials set class_ids = array(select id from classes where code = %L) where org_id = %L and person_name = %L', 'EC12', pg_temp.o('test-a'), 'Alex Able')), '1', 'club admin links someone to a class the club sails');
+select is((select cardinality(class_ids) from officials where org_id = pg_temp.o('test-a') and person_name = 'Alex Able'), 1, 'and reads it');
+select is(pg_temp.try(format('update officials set class_ids = %L where org_id = %L', '{}', pg_temp.o('test-w'))), '0', 'and changes nobody at another club');
 select is(pg_temp.try(format('insert into user_roles (auth_user_id, org_id, role) values (%L, %L, %L)', pg_temp.u('clubA'), pg_temp.o('nsw'), 'state_admin')), '42501', 'nobody writes roles directly');
 select throws_ok(format('select grant_role(%L, %L, %L)', 'x@test.example', pg_temp.o('nsw'), 'state_admin'), '42501', null, 'club admin cannot grant a state role');
 select throws_ok(format('select grant_role(%L, %L, %L)', 'x@test.example', pg_temp.o('test-b'), 'club_admin'), '42501', null, 'club admin cannot grant at another club');
@@ -92,6 +97,7 @@ select pg_temp.logout();
 select pg_temp.login('race');
 select is(pg_temp.try(format('insert into events (org_id, name, start_date, end_date, tier) values (%L, %L, %L, %L, %L)', pg_temp.o('test-a'), 'Race officer day', '2027-03-06', '2027-03-06', 'club')), '1', 'race officer adds a club event');
 select is(pg_temp.try(format('insert into officials (org_id, person_name, title) values (%L, %L, %L)', pg_temp.o('test-a'), 'Cy Cole', 'Treasurer')), '42501', 'race officer cannot add officials');
+select is(pg_temp.try(format('update officials set class_ids = %L where org_id = %L', '{}', pg_temp.o('test-a'))), '0', 'nor change the classes they look after');
 select is(msr_club_number(pg_temp.o('test-a')), 990001, 'race officer reads the club''s number on mySailingResults');
 select is((select count(*)::int from club_msr_config), 0, 'but not the settings that name its key');
 select pg_temp.logout();

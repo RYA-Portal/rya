@@ -423,6 +423,11 @@ test("a club keeps its committee, and the State has them as contacts", async () 
   await press(line(p, `Bob ${run}`), "Make primary"); await press(dialog, "Make primary"); await toast(p, "is the Primary Contact"); await line(p, `Bob ${run}`).getByText("Primary Contact").waitFor(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/committee.png` });
   assert.equal(sql(`select contact_email from public.orgs where id = '${club}'`), mail("bob"), "the club's emails go to the new one");
 
+  // Someone looks after classes that the club sails, and no others are offered.
+  assert.equal(sql(`select count(*) from public.org_classes where org_id = '${club}'`), "4");
+  await press(line(p, `Ann ${run}`), "Change"); const ticks = dialog.locator("fieldset", { hasText: "Classes they look after" }); assert.equal(await ticks.getByRole("checkbox").count(), 4);
+  await ticks.getByLabel("SOL", { exact: true }).check(); await ticks.getByLabel("IOM", { exact: true }).check(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/person-classes.png` }); await press(dialog, "Save"); await toast(p, "Saved"); await line(p, `Ann ${run}`).getByText("SOL").waitFor(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/committee-classes.png` });
+
   // The role that goes with the position is one press away.
   const bob = line(p.locator("section", { hasText: "Committee" }).first(), `Bob ${run}`); assert.match(await bob.innerText(), /Treasurer/, "an empty title takes the position's name");
   await press(bob, "Give access"); await press(dialog, "Give access"); await toast(p, "has the role Treasurer"); await bob.getByText("Treasurer, invited").waitFor();
@@ -440,6 +445,8 @@ test("a club keeps its committee, and the State has them as contacts", async () 
   const s = await open(mail("overview")); await twoStep(s);
   await go(s, `/org/${nsw}/contacts`); const clubs = s.locator("section", { hasText: "Contacts of the clubs" }); await line(clubs, `Ann ${run}`).waitFor(); assert.equal(await line(clubs, `Mem Two${run}`).count(), 2, "a line for each position"); await line(clubs, `Bob ${run}`).getByText("0400 000 001").waitFor();
   await clubs.getByRole("button", { name: /^Race officer/ }).click(); await line(clubs, `Ann ${run}`).waitFor(); assert.equal(await line(clubs, `Bob ${run}`).count(), 0); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-contacts.png` }); await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
+  await clubs.getByRole("button", { name: /^All \d/ }).click(); await clubs.getByRole("group", { name: "Class" }).getByRole("button", { name: /^SOL/ }).click(); await line(clubs, `Ann ${run}`).getByText("IOM").waitFor(); assert.equal(await line(clubs, `Bob ${run}`).count(), 0, "only the contacts for that class"); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-classes.png` });
+  const [sheet] = await Promise.all([s.waitForEvent("download"), press(s, "Download")]); assert.match(await readFile(await sheet.path(), "utf8"), new RegExp(`Ann ${run},[^\\n]*,Race officer,IOM SOL,`));
   await go(s, `/org/${nsw}/officials`); await line(s.locator("section", { hasText: "Committees of the clubs" }), `Bob ${run}`).getByText("0400 000 001").waitFor();
   await go(s, `/org/${nsw}/clubs`); await s.locator("tr", { hasText: mail("bob") }).getByText(`Bob ${run}`).waitFor();
   await s.getByRole("button", { name: /^No Primary Contact/ }).click(); assert.equal(await s.locator("tr", { hasText: mail("bob") }).count(), 0);

@@ -118,5 +118,18 @@ insert into org_contacts (org_id, name, email, position_code) values (pg_temp.t(
 select matches(pg_temp.seen('contact-d'), 'Nan Nothing president, Zed Other coach other$', 'someone not on the committee shows too, and nobody shows twice');
 delete from officials where person_name = 'Nan Nothing';
 select is((select string_agg(name, ', ' order by name) from org_contacts where org_id = pg_temp.t('contact-d')), 'Dee Double, Zed Other', 'a contact goes with the position');
+-- ------------------------------------------------------------ the classes each person looks after
+select pg_temp.as('');
+insert into org_classes (org_id, class_id) select pg_temp.t('contact-d'), id from classes where code in ('IOM','WW','SOL');
+create function pg_temp.k(variadic codes text[]) returns uuid[] language sql security definer as $$ select array_agg(id) from public.classes where code = any (codes) $$;
+create function pg_temp.look(c text, k uuid[]) returns text language sql as $$ select pg_temp.err(format('update officials set class_ids = %L where org_id = %L and position_code = %L', k, pg_temp.t('contact-d'), c)) $$;
+select is(pg_temp.look('measurer', pg_temp.k('WW', 'IOM')), 'ok', 'someone in any position looks after classes the club sails');
+select is(pg_temp.look('secretary', pg_temp.k('DF95')), 'Choose from the classes the club sails. Add a class under Details first', 'and not one it does not sail');
+select is(pg_temp.err(format('insert into officials (org_id, person_name, title, class_ids) values (%L, ''Ann New'', ''Coach'', %L)', pg_temp.t('contact-c'), pg_temp.k('IOM'))), 'Choose from the classes the club sails. Add a class under Details first', 'nor does someone new');
+select pg_temp.as('state');
+select is((select string_agg(name || ' ' || coalesce(position_code, '-') || ' ' || array_to_string(classes, '+'), ', ' order by name, position_code) from contact_list(pg_temp.t('nsw')) where org_id = pg_temp.t('contact-d')), 'Dee Double measurer IOM+WW, Dee Double secretary , Zed Other coach ', 'the State sees the classes of each position, in order');
+select pg_temp.as('');
+delete from org_classes where org_id = pg_temp.t('contact-d') and class_id = any (pg_temp.k('IOM'));
+select is((select class_ids from officials where org_id = pg_temp.t('contact-d') and position_code = 'measurer'), pg_temp.k('WW'), 'a class the club no longer sails comes off its people');
 select * from finish();
 rollback;
