@@ -11,7 +11,7 @@ export const changesText = (changes, old) => (changes.gone ? "No longer the memb
 
 const WHO = [{ name: "given_name", label: "Given name", required: true, max: 80, autocomplete: "given-name" }, { name: "family_name", label: "Family name", required: true, max: 80, autocomplete: "family-name" }, { name: "dob", label: "Date of birth", type: "date", min: "1900-01-02", maxValue: today() }];
 const PARENT = [{ name: "guardian_name", label: "Parent or guardian", required: true, max: 160 }, { name: "guardian_email", label: "Parent or guardian's email", type: "email", required: true, max: 200, hint: "Whoever signs in with this email sees this record." }, { name: "guardian_phone", label: "Parent or guardian's phone", type: "tel", max: 30 }];
-const MEMBER = { pending: ["Waiting for the State", "b-provisional"], returned: ["With the club", "b-postponed"], active: ["Approved", "plain"], lapsed: ["Ended", "b-withdrawn"] };
+const MEMBER = { pending: ["Not active yet", "b-provisional"], returned: ["Not active. Contact your State", "b-postponed"], active: ["Active", "plain"], lapsed: ["Ended", "b-withdrawn"] };
 const NAMES = [["full", "Full name"], ["initial", "Initial and family name"], ["hidden", "Name withheld, sail number only"]];
 const CONSENTS = [["photos", "Photos may be used by the club and the State"], ["boat_owner", "Show the name as the owner of the boats"], ["marketing", "Send news from the club and the State"], ["sms_urgent", "Send a text message for urgent changes, such as a cancelled event"]];
 

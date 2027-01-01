@@ -19,7 +19,7 @@ declare p uuid; sm uuid; begin
   insert into people (given_name, family_name) values (k, 'Rep') returning id into p;
   insert into state_members (person_id, state_id, parent_club_id) values (p, pg_temp.t('nsw'), pg_temp.t(c)) returning id into sm; insert into pg_temp.t values ('sm-' || k, sm);
   insert into memberships (state_member_id, state_id, club_id, season_id, type, status) values (sm, pg_temp.t('nsw'), pg_temp.t(c), pg_temp.t(y), ty, st); end $$;
-select pg_temp.member('Ann','rep-a','2098','senior','active'); select pg_temp.member('Bob','rep-a','2098','senior','active'); select pg_temp.member('Kid','rep-a','2098','junior','active'); select pg_temp.member('New','rep-a','2098','senior','pending'); select pg_temp.member('Old','rep-a','2097','senior','active'); select pg_temp.member('Cat','rep-b','2098','senior','active');
+select pg_temp.member('Ann','rep-a','2098','senior','active'); select pg_temp.member('Bob','rep-a','2098','senior','active'); select pg_temp.member('Kid','rep-a','2098','junior','active'); select pg_temp.member('New','rep-a','2098','senior','returned'); select pg_temp.member('Old','rep-a','2097','senior','active'); select pg_temp.member('Cat','rep-b','2098','senior','active');
 insert into events (org_id, state_id, name, start_date, end_date, tier, status) values (pg_temp.t('rep-a'), pg_temp.t('nsw'), 'Rep Regional', current_date + 20, current_date + 20, 'regional', 'provisional'), (pg_temp.t('rep-a'), pg_temp.t('nsw'), 'Rep Club Day', current_date + 10, current_date + 10, 'club', 'sanctioned');
 create function pg_temp.login(k text) returns void language plpgsql as $$
 begin perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.t(k), 'role', 'authenticated', 'aal', 'aal2')::text, true); perform set_config('role', 'authenticated', true); end $$;
@@ -51,7 +51,7 @@ select pg_temp.login('sadmW'); select is(pg_temp.st('rep-a'), null, 'nor another
 
 select pg_temp.login('sadm'); select mark_statement(pg_temp.sid(1), current_date); select is(pg_temp.st('rep-a'), '110.00 3 paid', 'the State marks it paid');
 select is(pg_temp.try(format('select cancel_statement(%L)', pg_temp.sid(1))), 'Only a statement that is not paid can be cancelled', 'and then cannot cancel it');
--- Kid leaves after it was paid, and New is approved.
+-- Kid leaves after it was paid, and New is accepted after all.
 select pg_temp.logout(); delete from memberships where state_member_id = pg_temp.t('sm-Kid');
 select pg_temp.login('sadm'); select is(pg_temp.issue('rep-a'), 'This club owes nothing that is not on a statement already', 'a credit alone makes no statement');
 select pg_temp.logout(); update memberships set status = 'active' where state_member_id = pg_temp.t('sm-New');

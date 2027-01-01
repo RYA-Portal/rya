@@ -67,7 +67,7 @@ select is((select count(*)::int from memberships where club_id = pg_temp.t('list
 select pg_temp.login('secA');
 insert into kv values ('save', pg_temp.up(pg_temp.v('file'), true, p_map => '{"Surname":"family_name"}'));
 select is(pg_temp.outcome(pg_temp.v('save')), pg_temp.outcome(pg_temp.v('check')), 'saving does what the check said');
-select is(pg_temp.get('Able','Ann','status') || ' ' || pg_temp.get('Able','Ann','paid') || ' ' || pg_temp.get('Able','Bo','type'), 'pending true junior', 'the members wait for the State, with their details');
+select is(pg_temp.get('Able','Ann','status') || ' ' || pg_temp.get('Able','Ann','paid') || ' ' || pg_temp.get('Able','Bo','type'), 'active true junior', 'the members are active, with their details');
 select is(pg_temp.get('Fox','Flo','parent_club'), 'List Club B', 'a home club in the State is the parent club');
 select is((select csv_mapping ->> 'Surname' from club_data_config where club_id = pg_temp.t('list-a') and area = 'memberships'), 'family_name', 'the columns are kept for next time');
 select pg_temp.logout();
@@ -82,10 +82,10 @@ insert into kv values ('ch', pg_temp.up('[{"ext_id":"007","given_name":"Ann","fa
 select is(pg_temp.v('ch') #> '{rows,0,changes}', '[{"field":"phone","new":"0400 000 009","old":"0400 000 001"},{"field":"family_name","new":"Baker","old":"Able"}]', 'a change is shown with the old value');
 select is(pg_temp.get('Baker','Ann','phone'), '0400 000 009', 'and made');
 select is(pg_temp.absent(pg_temp.v('ch')), 'Bo Able, Flo Fox', 'members who are not in the file are listed');
-select is(pg_temp.get('Able','Bo','status'), 'pending', 'and left alone');
+select is(pg_temp.get('Able','Bo','status'), 'active', 'and left alone');
 select is(pg_temp.up('[{"ext_id":"8","given_name":"Zed","family_name":"Zane"}]') #>> '{rows,0,reason}', 'Member number 8 belongs to Bo Able. Check the number', 'a number that belongs to someone else is stopped');
 select lives_ok(format('select end_membership(%L, true)', pg_temp.get('Fox','Flo','membership_id')), 'a membership ends');
-select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Flo","family_name":"Fox"}]', true)) || ' ' || pg_temp.get('Fox','Flo','status'), 'back pending', 'and a file with the member takes them back');
+select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Flo","family_name":"Fox"}]', true)) || ' ' || pg_temp.get('Fox','Flo','status'), 'back active', 'and a file with the member takes them back');
 
 -- ------------------------------------------------------------ someone who may already be recorded
 select is(pg_temp.outcome(pg_temp.up('[{"given_name":"Annie","family_name":"Baker","email":"able@test.example"}]', true)), 'possible', 'a shared email is a question');
@@ -98,22 +98,16 @@ select is(pg_temp.up(jsonb_build_array(jsonb_build_object('given_name','Not','fa
 select pg_temp.logout();
 select ok((select count(*) from sensitive_read_log where user_id = pg_temp.t('secA')) >= 2, 'a match shown in a check is logged');
 
--- ------------------------------------------------------------ details another club keeps, or the State has confirmed
+-- ------------------------------------------------------------ someone another club has, or the State has confirmed
 select pg_temp.login('secB');
 insert into kv values ('b', pg_temp.up('[{"ext_id":"B1","given_name":"Gus","family_name":"Good","arya_no":"G1","dob":"1960-02-02","phone":"0411 111 111"}]', true, p_club => 'list-b'));
 select pg_temp.logout();
 select pg_temp.login('secA');
 insert into kv values ('g', pg_temp.up('[{"given_name":"Gus","family_name":"Good","arya_no":"g1","phone":"0422 222 222"}]', true));
 select is(pg_temp.outcome(pg_temp.v('g')), 'created', 'an ARYA number links to the person in the other club');
-select matches(pg_temp.v('g') #>> '{rows,0,warning}', '^List Club B keeps', 'and says who keeps the details');
-insert into kv values ('g2', pg_temp.up('[{"given_name":"Gus","family_name":"Good","arya_no":"g1","phone":"0411 111 111","dob":"1960-02-02"}]')), ('g3', pg_temp.up('[{"given_name":"Gus","family_name":"Good","arya_no":"g1","phone":"0499 999 999","dob":"1950-01-01"}]'));
-select is(pg_temp.v('g2'), pg_temp.v('g3'), 'a right guess at hidden details looks the same as a wrong one');
-select is((select concat(x ->> 'phone', x ->> 'dob', x ->> 'news') from jsonb_array_elements(export_members(pg_temp.t('list-a'), pg_temp.t('season'))) x where x ->> 'family_name' = 'Good'), '', 'and hidden details are not in the download');
+select is((select concat(x ->> 'phone', x ->> 'dob', x ->> 'news') from jsonb_array_elements(export_members(pg_temp.t('list-a'), pg_temp.t('season'))) x where x ->> 'family_name' = 'Good'), '0411 111 1111960-02-02', 'and this club has the State''s details at once');
 select pg_temp.logout();
 select is((select phone from state_members s join people p on p.id = s.person_id where p.arya_no = 'G1'), '0411 111 111', 'the other club''s details stay');
-select pg_temp.login('reg');
-select ok((decide_members(array[pg_temp.get('Able','Bo','membership_id')::uuid, pg_temp.get('Fox','Flo','membership_id')::uuid], true, null) ->> 'decided')::int >= 1, 'the State approves one');
-select pg_temp.logout();
 update people set confirmed_at = now() where family_name = 'Fox';
 select pg_temp.login('secA');
 insert into kv values ('conf', pg_temp.up('[{"given_name":"Flo","family_name":"Fox","dob":"1980-08-08","type":"social"}]', true));
@@ -174,12 +168,10 @@ select pg_temp.login('secB');
 select is(pg_temp.try(format('select undo_import(%s)', pg_temp.v('m1'))), '42501', 'another club cannot undo it');
 select is((select count(*)::int from recent_imports(pg_temp.t('list-a'), 'memberships')), 0, 'or see it');
 select pg_temp.logout();
-select pg_temp.login('reg');
-select is(decide_members(array[pg_temp.get('Hill','Jo','membership_id')::uuid], true, null) ->> 'decided', '1', 'the State approves one of them');
-select pg_temp.logout();
+insert into approvals (process_code, entity, entity_id, from_org_id, to_org_id, decision, decided_at) select 'MEMBER_REG', 'membership', id, club_id, state_id, 'approved', now() from memberships where ext_id = '52' and club_id = pg_temp.t('list-a');
 select pg_temp.login('secA');
 select is(undo_import((pg_temp.v('b1') #>> '{}')::bigint), '{"back":0,"kept":0,"removed":1}', 'undo takes the new boat away');
-select is(undo_import((pg_temp.v('m1') #>> '{}')::bigint), '{"back":0,"kept":1,"removed":2}', 'and the new members, but not the one the State approved');
+select is(undo_import((pg_temp.v('m1') #>> '{}')::bigint), '{"back":0,"kept":1,"removed":2}', 'and the new members, but not one the State approved by hand');
 select is(pg_temp.try(format('select undo_import(%s)', pg_temp.v('m1'))), '22023', 'once');
 select is(pg_temp.get('Able','Bo','phone'), '0433 333 333', 'a changed detail stays, and goes back from the member''s own history');
 select pg_temp.logout();
@@ -197,7 +189,7 @@ select is(pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"}]', 
 select is((pg_temp.up('[{"ext_id":"8","given_name":"Bo","family_name":"Able"},{"ext_id":"52","given_name":"Jo","family_name":"Hill"}]', true, p_end => pg_temp.ids(pg_temp.v('part')) || (select id from memberships where club_id = pg_temp.t('list-a') and season_id = pg_temp.t('next') limit 1)) ->> 'ended')::int, cardinality(pg_temp.ids(pg_temp.v('part'))), 'the ones the club was shown are ended, and no other season''s');
 select is(pg_temp.live(), 'Bo Able ' || pg_temp.get('Able','Bo','status') || ', Jo Hill active', 'those in the file stay');
 select is((undo_import(pg_temp.last('memberships')) ->> 'back')::int, cardinality(pg_temp.ids(pg_temp.v('part'))), 'undo gives them back');
-select is(to_jsonb(pg_temp.live()), pg_temp.v('live'), 'with the status they had, so the State does not approve them again');
+select is(to_jsonb(pg_temp.live()), pg_temp.v('live'), 'with the status they had, as they were');
 select pg_temp.logout();
 -- Someone who joined online is not ended or removed by a file.
 select pg_temp.login('secA');

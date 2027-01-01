@@ -30,14 +30,14 @@ export async function reports(o) {
   if (o.type === "club") {
     const r = await rpc("club_report", { p_club_id: o.id, p_season_id: season.id }), sum = (k) => r.members.reduce((n, m) => n + m[k], 0);
     return [title(pick),
-      panel("Members", facts([["Approved", change(sum("active"), r.before), at("members")], ["Waiting for the State", sum("waiting")], ["Last season, not back yet", r.not_back], r.applications > 0 && ["Applications under way", r.applications, at("applications")]]),
-        r.members.length > 0 && table([["Membership", (m) => words(m.type)], ["Approved", (m) => sys(m.active)], ["Not marked as paid", (m) => sys(m.unpaid)], ["Waiting", (m) => sys(m.waiting)], ["Ended", (m) => sys(m.lapsed)]], r.members)),
+      panel("Members", facts([["Active", change(sum("active"), r.before), at("members")], sum("waiting") > 0 && ["Rejected by the State", sum("waiting")], ["Last season, not back yet", r.not_back], r.applications > 0 && ["Applications under way", r.applications, at("applications")]]),
+        r.members.length > 0 && table([["Membership", (m) => words(m.type)], ["Active", (m) => sys(m.active)], ["Not marked as paid", (m) => sys(m.unpaid)], ["Rejected", (m) => sys(m.waiting)], ["Ended", (m) => sys(m.lapsed)]], r.members)),
       panel("Details to complete", facts([["Members with no ARYA number", r.gaps.arya_no], ["No date of birth", r.gaps.dob], ["No email address", r.gaps.email], ["Emails that bounce", r.gaps.bounced], ["Boats", r.boats.all, at("boats")], ["Boats with no hull number", r.boats.no_hull]])),
       panel("Racing", facts([["Season notice published", r.season_notice ? "Yes" : "No", at("season-nor")], r.results_due != null && ["Finished events with no results, last 60 days", r.results_due, at("results")]])), missing(r.no_notice), events];
   }
-  const r = await rpc("state_report", { p_state_id: o.id, p_season_id: season.id }), w = r.waiting;
+  const r = await rpc("state_report", { p_state_id: o.id, p_season_id: season.id });
   return [title(pick),
-    panel("The State", facts([["Members", change(r.people, r.people_before)], ["Members waiting up to a week", w.week, at("members")], ["One to two weeks", w.fortnight], ["Longer", w.longer], ["Results waiting for approval", r.results_waiting, at("approvals")], ["Open support tickets", `${r.tickets.open}${r.tickets.late ? `, ${r.tickets.late} overdue` : ""}`, "#/support"]])),
+    panel("The State", facts([["Members", change(r.people, r.people_before), at("members")], ["Results waiting for approval", r.results_waiting, at("approvals")], ["Open support tickets", `${r.tickets.open}${r.tickets.late ? `, ${r.tickets.late} overdue` : ""}`, "#/support"]])),
     panel("Clubs", h("p", null, "A member of two clubs counts in both."), table([["Club", (c) => h("strong", null, c.name)], ["Members", (c) => sys(change(c.members, c.before))], ["Boats", (c) => sys(c.boats)], ["Events", (c) => sys(c.events)], ["Season notice", (c) => yes(c.season_notice)], ["Club admins", (c) => (c.admins ? sys(c.admins) : badge("None", "b-provisional"))]], r.clubs, "No clubs yet.")),
     missing(r.no_notice), events];
 }

@@ -142,10 +142,11 @@ insert into people (id, given_name, family_name, dob, email, auth_user_id) value
   (pg_temp.u('pJun'),'Jun','Able',current_date - 4000,'ada@test.example',null), (pg_temp.u('pWyn'),'Wyn','West','1972-01-01','wyn@test.example',null), (pg_temp.u('pOld'),'Old','Hand','1940-01-01','old@test.example',null);
 insert into state_members (id, person_id, state_id, parent_club_id, phone) values (pg_temp.u('smAda'),pg_temp.u('pAda'),pg_temp.o('nsw'),pg_temp.o('test-a'),'0400 000 001'), (pg_temp.u('smBen'),pg_temp.u('pBen'),pg_temp.o('nsw'),pg_temp.o('test-b'),'0400 000 002'),
   (pg_temp.u('smJun'),pg_temp.u('pJun'),pg_temp.o('nsw'),pg_temp.o('test-a'),null), (pg_temp.u('smWyn'),pg_temp.u('pWyn'),pg_temp.o('wa'),pg_temp.o('test-w'),'0400 000 003'), (pg_temp.u('smOld'),pg_temp.u('pOld'),pg_temp.o('nsw'),pg_temp.o('test-a'),'0400 000 004');
--- Ben's parent club is B. He is also waiting to join A.
+-- Ben's parent club is B. The State rejected his membership of A.
 insert into memberships (state_member_id, state_id, club_id, season_id, status) values (pg_temp.u('smAda'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('season'),'active'), (pg_temp.u('smBen'),pg_temp.o('nsw'),pg_temp.o('test-b'),pg_temp.u('season'),'active'),
-  (pg_temp.u('smBen'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('season'),'pending'), (pg_temp.u('smJun'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('season'),'active'),
+  (pg_temp.u('smBen'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('season'),'returned'), (pg_temp.u('smJun'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('season'),'active'),
   (pg_temp.u('smWyn'),pg_temp.o('wa'),pg_temp.o('test-w'),pg_temp.u('seasonW'),'active'), (pg_temp.u('smOld'),pg_temp.o('nsw'),pg_temp.o('test-a'),pg_temp.u('past'),'active');
+insert into member_standing (person_id, org_id, with_body, note) values (pg_temp.u('pBen'), pg_temp.o('nsw'), 'state', 'Owes fees');
 insert into privacy_policies (org_id, version, body_md, status, effective_from) values (pg_temp.o('nsw'), 'test', 'Test', 'published', current_date);
 insert into consents (person_id, kind, given, given_by, policy_id) select pg_temp.u(k), 'policy', true, 'self', (select id from privacy_policies where version = 'test') from unnest(array['pAda','pBen','pWyn']) k;
 create function pg_temp.seen() returns text language sql as $$ select coalesce(string_agg(given_name, ' ' order by given_name), '') from people where family_name in ('Able','Bell','West','Hand') $$;
@@ -153,16 +154,17 @@ create function pg_temp.phones() returns int language sql as $$ select count(*):
 create function pg_temp.agreed() returns int language sql as $$ select count(*)::int from consents where kind = 'policy' $$;
 
 select set_config('role', 'anon', true);
-select is(pg_temp.try('select 1 from ' || t), '42501', 'anon cannot read ' || t) from unnest(array['public.people','public.state_members','public.memberships','public.consents','public.sensitive_read_log','public.export_log']) t;
+select is(pg_temp.try('select 1 from ' || t), '42501', 'anon cannot read ' || t) from unnest(array['public.people','public.state_members','public.memberships','public.consents','public.sensitive_read_log','public.export_log','public.member_standing']) t;
 select pg_temp.logout();
 select pg_temp.login('clubA');
-select is(pg_temp.seen(), 'Ada Jun', 'club admin sees own members, not another club''s, a pending second-club member, or someone who left over a year ago');
+select is((select count(*)::int from member_standing), 0, 'a club cannot read who is not in good standing');
+select is(pg_temp.seen(), 'Ada Jun', 'club admin sees own members, not another club''s, a rejected second-club member, or someone who left over a year ago');
 select is(pg_temp.phones(), 1, 'and only their contact details');
 select is(pg_temp.agreed(), 1, 'and only their consents');
 select is((select count(*)::int from memberships where club_id <> pg_temp.o('test-a')), 0, 'club admin cannot see what other clubs a member belongs to');
 select is((select count(*)::int from sensitive_read_log), 0, 'club admin cannot read the log of who was looked up');
 select is(pg_temp.try(q), '42501', 'nobody writes member tables directly: ' || q) from unnest(array['update people set email = null', 'delete from people', 'update state_members set phone = null', 'update memberships set status = ''active''', 'delete from memberships', 'update consents set given = true', 'delete from consents']) q;
-select is((select string_agg(name || ':' || details_hidden, ' ') from club_members(pg_temp.o('test-a'), pg_temp.u('season'))), 'Ada Able:false Jun Able:false Ben Bell:true', 'the club list names a pending second-club member');
+select is((select string_agg(name || ':' || details_hidden, ' ') from club_members(pg_temp.o('test-a'), pg_temp.u('season'))), 'Ada Able:false Jun Able:false Ben Bell:true', 'the club list names a rejected second-club member');
 select is((select concat(dob, email, phone, address) from club_members(pg_temp.o('test-a'), pg_temp.u('season')) where name = 'Ben Bell'), '', 'without their contact details');
 select is((select count(*)::int from club_members(pg_temp.o('test-b'), pg_temp.u('season'))), 0, 'and another club''s list is empty');
 select is((select count(*)::int from club_members(pg_temp.o('test-a'), pg_temp.u('past'))), 0, 'and so is a season that ended over a year ago');
@@ -177,26 +179,28 @@ select pg_temp.login('race');
 select is(pg_temp.seen() || pg_temp.phones() || pg_temp.agreed() || (select count(*) from memberships), '000', 'race officer sees no members');
 select pg_temp.logout();
 select pg_temp.login('regNsw', 'aal1');
-select is(pg_temp.seen(), '', 'State registrar without two-step login sees no members');
+select is(pg_temp.seen() || (select count(*) from member_standing), '0', 'State registrar without two-step login sees no members and no one''s standing');
 select pg_temp.logout();
 select pg_temp.login('regNsw', 'aal2');
 select is(pg_temp.seen(), 'Ada Ben Jun Old', 'State registrar sees every member in the State, and none in another');
 select is(pg_temp.phones(), 3, 'with their contact details');
+select is((select string_agg(note, ' ') from member_standing), 'Owes fees', 'and who is not in good standing');
+select is(pg_temp.try(q), '42501', 'not even the State writes good standing directly: ' || q) from unnest(array['update member_standing set ended_at = now()', 'delete from member_standing', 'insert into member_standing (person_id, org_id, with_body, note) select id, null, ''arya'', ''x'' from people limit 1']) q;
 select pg_temp.logout();
 select pg_temp.login('wa', 'aal2');
-select is(pg_temp.seen(), 'Wyn', 'the other State sees only its own');
+select is(pg_temp.seen() || (select count(*) from member_standing), 'Wyn0', 'the other State sees only its own, and not who is out of good standing here');
 select pg_temp.logout();
 select pg_temp.login('officer');
 select is(pg_temp.seen(), '', 'regatta officer sees no members');
 select pg_temp.logout();
 select pg_temp.login('arya', 'aal2');
-select is(pg_temp.seen(), '', 'ARYA admin sees no members until the data-sharing agreement is signed');
+select is(pg_temp.seen() || (select count(*) from member_standing), '0', 'ARYA admin sees no members until the data-sharing agreement is signed');
 select pg_temp.logout();
 select pg_temp.login('class', 'aal2');
 select is(pg_temp.seen(), '', 'class registrar sees no members');
 select pg_temp.logout();
 select pg_temp.login('member');
-select is(pg_temp.seen(), 'Ada', 'a member sees their own record and no one else''s, even with a shared email');
+select is(pg_temp.seen() || (select count(*) from member_standing), 'Ada0', 'a member sees their own record and no one else''s, even with a shared email');
 select is(pg_temp.phones() || ' ' || pg_temp.agreed() || ' ' || (select count(*) from memberships), '1 1 1', 'with their own contact details, consent and membership');
 select pg_temp.logout();
 select pg_temp.login('nobody');

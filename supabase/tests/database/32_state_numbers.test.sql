@@ -52,13 +52,12 @@ select is(pg_temp.err(format('select state_member_list(%L, %L)', pg_temp.t('nsw'
 
 -- ------------------------------------------------------------ the State's number
 select pg_temp.logout();
-select is((select count(*)::int from state_members where member_no is not null and state_id = pg_temp.t('nsw') and parent_club_id in (select id from t)), 0, 'nobody has a number before the State approves');
+select is((select count(*)::int from state_members where member_no is not null and state_id = pg_temp.t('nsw') and parent_club_id in (select id from t)), 3, 'each new person has a number as soon as the club''s list is in');
 select pg_temp.login('e1');
-select is((select decide_members(array_agg(m.id), true) ->> 'decided' from memberships m where m.club_id in (pg_temp.t('num-a'), pg_temp.t('num-b'))), '4', 'the State approves both clubs'' members');
 select pg_temp.logout();
 select is((select count(distinct member_no)::int from state_members where parent_club_id = pg_temp.t('num-a')), 2, 'each person gets one number, whichever clubs they are in');
 select ok((select bool_and(member_no ~ '^NSW-\d{4,}$') from state_members where parent_club_id = pg_temp.t('num-a')), 'it starts with the State''s letters');
-select is((select member_no from state_members where parent_club_id = pg_temp.t('num-c')), null, 'someone still waiting has none');
+select isnt((select member_no from state_members where parent_club_id = pg_temp.t('num-c')), null, 'everyone has one');
 select pg_temp.login('e2');
 select is((select count(*)::int from club_members(pg_temp.t('num-b'), pg_temp.t('season')) where state_no ~ '^NSW-'), 2, 'the clubs see the numbers');
 select is((select count(*)::int from jsonb_array_elements(export_members(pg_temp.t('num-b'), pg_temp.t('season'))) x where x ->> 'state_no' ~ '^NSW-' and not x ? 'full_at'), 2, 'also in their download');
@@ -67,6 +66,7 @@ select is((select count(*)::int from jsonb_array_elements(svc_feed_status(pg_tem
 create temp table n as select person_id, member_no from state_members where parent_club_id in (pg_temp.t('num-a'), pg_temp.t('num-c'));
 grant select on n to authenticated;
 -- Merging a numbered person into one without a number keeps the number.
+select pg_temp.logout(); update state_members set member_no = null where parent_club_id = pg_temp.t('num-c'); update n set member_no = null where person_id in (select person_id from state_members where parent_club_id = pg_temp.t('num-c'));
 select pg_temp.login('e1');
 select lives_ok(format('select merge_people(%L, %L)', (select person_id from n where member_no is null), (select n.person_id from n join people p on p.id = n.person_id where n.member_no is not null and p.given_name = 'Una')), 'two records of one person are merged');
 select pg_temp.logout();

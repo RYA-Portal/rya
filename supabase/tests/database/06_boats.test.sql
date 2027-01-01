@@ -19,7 +19,7 @@ insert into user_roles (auth_user_id, org_id, role) values (pg_temp.t('secA'), p
 -- Each person's record in their State has the same id as the person.
 insert into people (id, given_name, family_name, email) values (pg_temp.t('ann'),'Ann','Owner','ann@test.example'), (pg_temp.t('bob'),'Bob','Buyer','bob@test.example'), (pg_temp.t('wes'),'Wes','West','wes@test.example'), (pg_temp.t('annT'),'Ann','Owner',null);
 insert into state_members (id, person_id, state_id, parent_club_id) select pg_temp.t(p), pg_temp.t(p), pg_temp.t(s), pg_temp.t(c) from (values ('ann','nsw','boat-a'),('bob','nsw','boat-b'),('wes','wa','boat-w'),('annT','nsw','boat-a')) x(p, s, c);
-insert into memberships (state_member_id, state_id, club_id, season_id, status, ext_id) select pg_temp.t(p), pg_temp.t(s), pg_temp.t(c), pg_temp.t(q), st, p from (values ('ann','nsw','boat-a','season','active'),('bob','nsw','boat-b','season','pending'),('wes','wa','boat-w','seasonW','active'),('annT','nsw','boat-a','season','pending')) x(p, s, c, q, st);
+insert into memberships (state_member_id, state_id, club_id, season_id, status, ext_id) select pg_temp.t(p), pg_temp.t(s), pg_temp.t(c), pg_temp.t(q), st, p from (values ('ann','nsw','boat-a','season','active'),('bob','nsw','boat-b','season','returned'),('wes','wa','boat-w','seasonW','active'),('annT','nsw','boat-a','season','returned')) x(p, s, c, q, st);
 create function pg_temp.login(k text) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.t(k), 'role', 'authenticated', 'aal', 'aal2')::text, true);

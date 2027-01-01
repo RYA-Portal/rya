@@ -36,8 +36,7 @@ export async function home() {
     if (has(o.id, "club_admin", "race_officer", "results_officer", "class_registrar")) add(scored.filter((r) => r.status !== "submitted" && r.events?.org_id === o.id).length, `event's results at ${o.name} sent back`, `events' results at ${o.name} sent back`, `#/org/${o.id}/results`, "undo-2");
   }
   for (const o of mine.filter(keepsMembers)) {
-    if (o.type === "state") add(members.filter((m) => m.state_id === o.id && m.status === "pending").length, `member to approve in ${o.name}`, `members to approve in ${o.name}`, `#/org/${o.id}/members`, "users");
-    else add(members.filter((m) => m.club_id === o.id && m.status === "returned").length, `member of ${o.name} sent back by the State`, `members of ${o.name} sent back by the State`, `#/org/${o.id}/members`, "undo-2");
+    if (o.type === "club") add(members.filter((m) => m.club_id === o.id && m.status === "returned").length, `member of ${o.name} rejected by the State`, `members of ${o.name} rejected by the State`, `#/org/${o.id}/members`, "undo-2");
   }
   for (const o of mine.filter(keepsMembers)) {
     add(asks[0].filter((r) => r.org_id === o.id).length, `change a member asks for in ${o.name}`, `changes members ask for in ${o.name}`, `#/org/${o.id}/members`, "pencil");

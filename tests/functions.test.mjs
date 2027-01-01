@@ -87,13 +87,13 @@ test("feed: members go in once the State is open, and only with a key that may s
   const open = (on) => sql(`update feature_flags set enabled = ${on} where key = 'members' and scope_org_id = (select state_id from orgs where id = '${club}')`);
   open(true);
   try {
-    const r = await (await post(rows)).json(); assert.deepEqual(r.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(r.results[0].membership_status, "pending");
+    const r = await (await post(rows)).json(); assert.deepEqual(r.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(r.results[0].membership_status, "active");
     assert.deepEqual((await (await post(rows)).json()).summary, { created: 0, updated: 0, unchanged: 1, rejected: 1 });
-    const s = await (await feed("status?since=2020-01-01")).json(); assert.deepEqual(s.memberships.map((m) => [m.ext_id, m.membership_status]), [["7", "pending"]]);
+    const s = await (await feed("status?since=2020-01-01")).json(); assert.deepEqual(s.memberships.map((m) => [m.ext_id, m.membership_status]), [["7", "active"]]);
     assert.ok(!JSON.stringify(s).includes(tag + "@"), "status gives back no contact details"); assert.equal(s.boats, undefined);
     sql(`update sync_keys set scopes = scopes || array['boats'] where club_id = '${club}'; insert into club_data_config (club_id, area, source) values ('${club}', 'boats', 'feed')`);
     const boats = await (await feed("boats", { method: "POST", body: JSON.stringify([{ ext_id: "1", class: "DF65", hrn: `T${tag}1`, sail_no: "7", owner_ext_id: "7" }, { ext_id: "2" }]) })).json();
-    assert.deepEqual(boats.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(boats.results[0].registration, "owner_not_approved"); assert.equal(boats.results[0].owner_status, "ours");
+    assert.deepEqual(boats.summary, { created: 1, updated: 0, unchanged: 0, rejected: 1 }); assert.equal(boats.results[0].registration, "registered"); assert.equal(boats.results[0].owner_status, "ours");
     assert.deepEqual((await (await feed("status?since=2020-01-01")).json()).boats.map((b) => [b.ext_id, b.sail_no]), [["1", "7"]]);
   } finally { open(false); }
 });
