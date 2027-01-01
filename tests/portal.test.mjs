@@ -415,11 +415,11 @@ test("a club keeps its contacts and committee, and the State has them in one lis
   await makeUser(mail("keeper"), "smmc", "club_admin"); await makeUser(mail("overview"), "nsw", "state_admin");
   sql(`delete from public.org_contacts where org_id = '${club}' and not is_primary; update public.orgs set contact_email = null where id = '${club}'; delete from public.org_contacts where org_id = '${club}'`);
   const p = await open(mail("keeper")), dialog = p.locator("dialog").last(), line = (at, name) => at.locator("tr", { hasText: name });
-  const add = async (v) => { await press(p, "Add a contact"); for (const [k, x] of Object.entries(v)) await (k === "purpose" ? dialog.locator(`[name=${k}]`).selectOption(x) : dialog.locator(`[name=${k}]`).fill(x)); await press(dialog, "Save"); };
+  const add = async (v) => { await press(p, "Add a contact"); for (const [k, x] of Object.entries(v)) await (k === "position_code" ? dialog.locator(`[name=${k}]`).selectOption(x) : dialog.locator(`[name=${k}]`).fill(x)); await press(dialog, "Save"); };
   await go(p, `/org/${club}/contacts`); await p.getByText("There is no Primary Contact yet").waitFor();
   await add({ name: `Ann ${run}` }); await dialog.getByText("Add an email or a phone number.").waitFor();
   await dialog.locator("[name=email]").fill(mail("ann").toUpperCase()); await press(dialog, "Save"); await toast(p, "Saved"); await line(p, `Ann ${run}`).getByText("Primary Contact").waitFor();
-  await add({ name: `Bob ${run}`, email: mail("bob"), phone: "0400 000 001", purpose: "money" }); await toast(p, "Saved");
+  await add({ name: `Bob ${run}`, email: mail("bob"), phone: "0400 000 001", position_code: "race_officer" }); await toast(p, "Saved"); await line(p, `Bob ${run}`).getByText("Race officer").waitFor(); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/contacts.png` });
   await press(line(p, `Bob ${run}`), "Make primary"); await press(dialog, "Make primary"); await toast(p, "is the Primary Contact"); await line(p, `Bob ${run}`).getByText("Primary Contact").waitFor();
   assert.equal(sql(`select contact_email from public.orgs where id = '${club}'`), mail("bob"), "the club's emails go to the new one");
   await press(line(p, `Bob ${run}`), "Change"); assert.equal(await dialog.getByRole("button", { name: "Delete" }).count(), 0, "the Primary Contact stays until there is another"); await press(dialog, "Close");
@@ -433,7 +433,7 @@ test("a club keeps its contacts and committee, and the State has them in one lis
 
   const s = await open(mail("overview")); await twoStep(s);
   await go(s, `/org/${nsw}/contacts`); const clubs = s.locator("section", { hasText: "Contacts of the clubs" }); await line(clubs, `Ann ${run}`).waitFor();
-  await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
+  await clubs.getByRole("button", { name: /^Race officer/ }).click(); await line(clubs, `Bob ${run}`).waitFor(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/state-contacts.png` }); await clubs.getByRole("button", { name: /^Primary Contacts/ }).click(); assert.equal(await line(clubs, `Ann ${run}`).count(), 0); await line(clubs, `Bob ${run}`).waitFor();
   await go(s, `/org/${nsw}/officials`); await line(s.locator("section", { hasText: "Committees of the clubs" }), `Bob ${run}`).getByText("0400 000 001").waitFor();
   await go(s, `/org/${nsw}/clubs`); await s.locator("tr", { hasText: mail("bob") }).getByText(`Bob ${run}`).waitFor();
   await s.getByRole("button", { name: /^No Primary Contact/ }).click(); assert.equal(await s.locator("tr", { hasText: mail("bob") }).count(), 0);
@@ -445,11 +445,11 @@ test("a State loads its clubs' contacts from a file and invites their first admi
   const fresh = id(`setup-${run}`); await makeUser(mail("setstate"), "nsw", "state_admin");
   const s = await open(mail("setstate")); await twoStep(s); const dialog = s.locator("dialog").last(), line = (at, name) => at.locator("tr", { hasText: name });
   await go(s, `/org/${nsw}/contacts`); await press(s, "Upload contacts");
-  await dialog.locator("input[type=file]").setInputFiles({ name: "contacts.csv", mimeType: "text/csv", buffer: Buffer.from(["Club,Name,Email,Phone,For", `Setup ${run},Ann ${run},Ann-${run}@example.test,400000001,money`, `No Such Club ${run},Bob,bob@example.test,,`].join("\r\n")) });
+  await dialog.locator("input[type=file]").setInputFiles({ name: "contacts.csv", mimeType: "text/csv", buffer: Buffer.from(["Club,Name,Email,Phone,For", `Setup ${run},Ann ${run},Ann-${run}@example.test,400000001,Commodore`, `No Such Club ${run},Bob,bob@example.test,,`].join("\r\n")) });
   await dialog.getByText("1 to add, 0 to change, 0 the same, 1 that cannot be saved").waitFor(); await dialog.getByText("No club with this name in this State").waitFor();
   assert.equal(sql(`select count(*) from public.org_contacts where org_id = '${fresh}'`), "0", "nothing is saved by the check");
   await press(dialog, "Save"); await toast(s, "Contacts saved");
-  assert.equal(sql(`select name || ' ' || email || ' ' || phone || ' ' || is_primary || ' ' || purpose from public.org_contacts where org_id = '${fresh}'`), `Ann ${run} ann-${run}@example.test 0400000001 true money`, "the first contact is the Primary Contact, in lower case, with its zero");
+  assert.equal(sql(`select name || ' ' || email || ' ' || phone || ' ' || is_primary || ' ' || position_code from public.org_contacts where org_id = '${fresh}'`), `Ann ${run} ann-${run}@example.test 0400000001 true president`, "the first contact is the Primary Contact, in lower case, with its zero");
   await go(s, `/org/${nsw}/clubs`); await line(s, `Setup ${run}`).getByText(`Ann ${run}`).waitFor();
   await press(s, "Invite first admins"); await press(dialog, "Invite first admins"); await toast(s, "invited");
   assert.equal(sql(`select count(*) from public.role_invites where org_id = '${fresh}' and role = 'club_admin' and email = 'ann-${run}@example.test'`), "1", "the Primary Contact is invited");

@@ -15,7 +15,7 @@ select set_config('request.jwt.claims', '{}', true);
 -- ------------------------------------------------------------ the first one, and the one address
 insert into org_contacts (org_id, name, phone) values (pg_temp.t('contact-a'), 'Pat Phone', '0400 000 001');
 select is(pg_temp.main('contact-a'), null, 'a contact with only a phone is not the Primary Contact');
-insert into org_contacts (org_id, name, email, purpose) values (pg_temp.t('contact-a'), 'Ann Able', 'ann@club.example', 'membership');
+insert into org_contacts (org_id, name, email, position_code) values (pg_temp.t('contact-a'), 'Ann Able', 'ann@club.example', 'secretary');
 select is(pg_temp.main('contact-a') || ' ' || pg_temp.mail('contact-a'), 'Ann Able ann@club.example ann@club.example', 'the first contact with an email is the Primary Contact, and the club''s contact email');
 insert into org_contacts (org_id, name, email) values (pg_temp.t('contact-a'), 'Bob Best', 'bob@club.example');
 select is(pg_temp.main('contact-a'), 'Ann Able ann@club.example', 'the next one is not');
@@ -51,8 +51,8 @@ select is(pg_temp.main('contact-a') || ' ' || pg_temp.mail('contact-a'), 'Cat Co
 select is(pg_temp.err(format('delete from orgs where id = %L', pg_temp.t('contact-b'))), 'ok', 'a club that goes takes its contacts');
 
 -- ------------------------------------------------------------ positions
-select is((select string_agg(coalesce(app.position_for(x), '-'), ' ' order by n) from unnest(array['Commodore','Vice  Commodore','Hon. Secretary','Club Treasurer','Committee member','Race Secretary','Membership Secretary','Webmaster']) with ordinality v(x, n)),
-  'president vice_president secretary treasurer committee_member - membership_officer website_editor', 'titles lead to positions, and an unusual one to none');
+select is((select string_agg(coalesce(app.position_for(x), '-'), ' ' order by n) from unnest(array['Commodore','Vice  Commodore','Hon. Secretary','Club Treasurer','Committee member','Race Secretary','Club Captain','Membership Secretary','Webmaster']) with ordinality v(x, n)),
+  'president vice_president secretary treasurer committee_member - club_captain membership_officer website_editor', 'titles lead to positions, and an unusual one to none');
 insert into officials (org_id, person_name, title, email, source, ext_id) values (pg_temp.t('contact-a'), 'Fay Feed', 'Secretary', 'cat@club.example', 'feed', 'f1');
 insert into officials (org_id, person_name, title, position_code) values (pg_temp.t('contact-a'), 'Pete Portal', 'Scribe', 'secretary');
 select is((select string_agg(position_code, ' ') from officials where org_id = pg_temp.t('contact-a')), 'secretary secretary', 'a club''s own system sends a title, and a person chooses the position');
@@ -64,6 +64,12 @@ update org_contacts set phone = '0400 000 009' where name = 'Cat Cole';
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated","aal":"aal1"}', true);
 select is((select phone from committee_list(pg_temp.t('contact-a')) where name = 'Fay Feed'), '0400 000 009', 'the committee list has the phone of the contact with the same email');
 select is(jsonb_array_length(export_register(pg_temp.t('contact-a'), 'contacts')), 4, 'a club downloads its contacts');
+grant select on t to authenticated;
+select set_config('role', 'authenticated', true);
+select is(pg_temp.err('update org_contacts set position_code = ''race_officer'' where name = ''Cat Cole'''), 'ok', 'a club admin gives a contact a role');
+select is((select position_code from contact_list(pg_temp.t('contact-a')) where name = 'Cat Cole'), 'race_officer', 'and the list has it');
+select matches(pg_temp.err('update org_contacts set position_code = ''money'' where name = ''Cat Cole'''), 'foreign key', 'a role that is not in the list is refused');
+select set_config('role', 'postgres', true);
 select is((select list || ' ' || row_count from export_log where org_id = pg_temp.t('contact-a')), 'contacts 4', 'a download is logged');
 insert into user_roles (auth_user_id, org_id, role) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.t('nsw'), 'state_admin');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated","aal":"aal2"}', true);
