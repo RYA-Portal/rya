@@ -71,9 +71,10 @@ select is((select string_agg(module, ',') from org_modules where org_id = pg_tem
 select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-a'), array['nonsense'])), 'Unknown part', 'an unknown part is refused');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d2');
 set local role authenticated;
-select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-b'), array['racing'])), 'You cannot change this', 'a club cannot switch its own parts on');
+select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-b'), array['racing'])), 'ok', 'a club''s own admin switches its parts on');
+select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-a'), array['racing'])), 'You cannot change this', 'but not those of another club');
 select is(pg_temp.err('insert into org_modules (org_id, module) values (''' || pg_temp.t('setup-b') || ''', ''racing'')'), 'permission denied for table org_modules', 'and cannot write the table');
-select is((select count(*)::int from org_modules where org_id = pg_temp.t('setup-b')), 0, 'it reads its own parts');
+select is((select count(*)::int from org_modules where org_id = pg_temp.t('setup-b')), 1, 'it reads its own parts');
 reset role;
 select * from finish();
 rollback;

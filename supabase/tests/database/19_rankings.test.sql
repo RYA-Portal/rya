@@ -68,6 +68,16 @@ select is(pg_temp.why('club'), null, 'a suspended club''s events do not count');
 -- ------------------------------------------------------------ a club
 select pg_temp.day('Club day', 'club', 15, array['Pip Ann Quy Bob Cat Dan','Bob Pip Ann Cat Quy / Dan','H:Dan Cat Bob Ann Pip Quy'], 'Pip Quy'); select pg_temp.day('Three boats', 'club', 14, array['Eve Ann Bob']); select pg_temp.day('Handicap day', 'club', 13, array['H:Dan Cat Bob Ann']);
 select is(pg_temp.why('club'), 'Club day: yes, Three boats: No scratch races that count, Handicap day: No scratch races that count', 'only scratch races with enough boats');
+-- An inactive club keeps what it finished. A suspended one does not.
+insert into events (org_id, state_id, name, start_date, end_date, tier, status) values (pg_temp.t('club'), pg_temp.t('nsw'), 'Day to come', current_date + 5, current_date + 5, 'club', 'sanctioned');
+create function pg_temp.seen() returns text language sql security definer as $f$ select (select count(*) from calendar_public where host_id = pg_temp.t('club') and start_date > current_date) || ' ' || (select count(*) from calendar_public c where c.host_id = pg_temp.t('club') and c.name = 'Club day') || ' ' || (select count(*) from results_public r join events e on e.id = r.event_id where e.org_id = pg_temp.t('club') and e.name = 'Club day') || ' ' || (select count(*) from clubs_public where id = pg_temp.t('club')) $f$;
+select is(pg_temp.seen(), '1 1 1 1', 'an active club: the day to come, the day with results, the results, and the club');
+update orgs set status = 'inactive' where id = pg_temp.t('club');
+select is(pg_temp.seen(), '0 1 1 0', 'an inactive club: only the day with results, and the results');
+select matches(pg_temp.why('club'), '^Club day: yes', 'which still count');
+update orgs set status = 'suspended' where id = pg_temp.t('club');
+select is(pg_temp.seen() || coalesce(pg_temp.why('club'), ' none'), '0 0 0 0 none', 'a suspended club: nothing');
+update orgs set status = 'active' where id = pg_temp.t('club'); delete from events where name = 'Day to come';
 select is(app.rank_org(pg_temp.t('club')), 0, 'no ranking until someone says how many races count');
 select is(pg_temp.as('stateU', $$ select public.save_ranking_rules(pg_temp.t('nsw'), 'club', '[{"best":1}]') $$), '0', 'the State can say it for every club'); select app.run_rankings(true);
 select is(pg_temp.now('club'), '1 Bob 100, 2 Ann 75, 3 Cat 50, 4 Dan 25', 'by place in the class on the day, whoever else was in the race');

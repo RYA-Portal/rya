@@ -95,6 +95,14 @@ test("a late Notice of Race, sailing instructions and a club's season notice sho
   const out = make(); assert.match(out[`${p}index.html`], /Pat &lt;script&gt;/); assert.ok(Object.entries(out).some(([k, h]) => k.startsWith("/nsw/c/smmc/") && !k.includes("/season/") && h.includes(`href="/rya${p}"`)));
 });
 
+test("an inactive club has no page, and its results stay without a link to it", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), c = data.clubs.find((x) => x.slug === "smmc");
+  const e = { ...data.events[0], id: "gone", host_id: c.id, host_name: c.name, host_slug: c.slug, host_type: "club", state_slug: c.state_slug, tier: "club", start_date: "2026-12-06", end_date: "2026-12-06" };
+  data.clubs = data.clubs.filter((x) => x !== c); data.events = [...data.events.filter((x) => x.host_id !== c.id), e]; data.results = [{ id: "s1", event_id: "gone", version: 1, status: "published", published_at: "2026-12-07T22:00:00Z", format: "Scratch", system: "low", races: [] }];
+  const { out } = pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" });
+  assert.ok(out["/events/gone/results/index.html"]); assert.match(out["/events/gone/index.html"], new RegExp(`<dt>Host</dt><dd>${c.name}</dd>`)); assert.ok(!Object.values(out).some((p) => String(p).includes("/nsw/c/smmc/")));
+});
+
 test("results and series have their own pages, with names as the database gives them", async () => {
   const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), c = data.clubs.find((x) => x.slug === "smmc"), e = data.events.find((x) => x.host_id === c.id) ?? Object.assign(data.events.find((x) => x.tier !== "club"), { host_id: c.id, host_type: "club", host_slug: "smmc" });
   const line = (id, rank, name, scores, more) => ({ id, set_id: "s1", fleet: "", rank, sail_no: String(rank * 11), name, class: "IOM", club: null, gross: 7.5, nett: 4, scores, ...more });

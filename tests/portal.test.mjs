@@ -512,6 +512,14 @@ test("a State loads its clubs' contacts from a file and invites their first admi
   await go(s, `/org/${nsw}/clubs`); await press(line(s, `Setup ${run}`), "Manage"); await dialog.getByLabel("Website").check(); await press(dialog, "Save"); await toast(s, "Saved");
   assert.equal(sql(`select string_agg(module, ',') from public.org_modules where org_id = '${fresh}'`), "website");
   await go(c, `/org/${fresh}/calendar`); await c.reload(); await at(c, `/org/${fresh}/calendar`); await c.locator("#side").getByRole("link", { name: "Website", exact: true }).waitFor();
+  // The club's own admin has Manage too, for its parts and for inactive. Suspend and lapsed are the State's.
+  const mine = c.locator("dialog").last(), status = () => sql(`select status from public.orgs where id = '${fresh}'`);
+  await go(c, `/org/${fresh}/details`); await press(c, "Manage"); await mine.getByText("Status: Active").waitFor();
+  for (const no of ["Suspend", "Mark as lapsed"]) assert.equal(await mine.getByRole("button", { name: no }).count(), 0, `a club admin has no ${no}`);
+  await mine.getByLabel("Results").check(); await press(mine, "Save"); await toast(c, "Saved"); await c.locator("#side").getByRole("link", { name: "Results", exact: true }).waitFor();
+  await go(c, `/org/${fresh}/details`); await press(c, "Manage"); await press(mine, "Make inactive"); await press(mine, "Make inactive"); await c.getByText("This club is inactive").waitFor(); assert.equal(status(), "inactive");
+  await press(c, "Manage"); await press(mine, "Make active"); await press(mine, "Make active"); await c.getByText("This club is inactive").waitFor({ state: "detached" }); assert.equal(status(), "active");
+  await go(s, `/org/${nsw}/clubs`); await press(line(s, `Setup ${run}`), "Manage"); await dialog.getByRole("button", { name: "Suspend" }).waitFor(); await press(dialog, "Make inactive"); await press(s.locator("dialog").last(), "Make inactive"); await line(s, `Setup ${run}`).getByText("Inactive").waitFor(); assert.equal(status(), "inactive");
 });
 
 test("a club writes its own email wording over the State's", async () => {

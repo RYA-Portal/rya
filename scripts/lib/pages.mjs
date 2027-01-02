@@ -268,10 +268,11 @@ ${lapsed && html`<div class="wrap">${lapsed}</div>`}${split ? html`<div class="w
   }
 
   for (const e of data.events) {
-    const host = html`<a href="${u(hostPath(e))}">${e.host_type === "national" ? "Australian Radio Yachting Association" : e.host_name}</a>`;
     const place = [e.venue_label, e.venue_address].filter(Boolean).join(", ");
     const entry = webUrl(e.entry_url), source = webUrl(e.source_url), off = ["postponed", "withdrawn"].includes(e.status);
     const club = e.host_type === "club" ? data.clubs.find((c) => c.id === e.host_id) : null;
+    // An inactive club has no page of its own. Only its events with final results are still here.
+    const host = e.host_type === "club" && !club ? e.host_name : html`<a href="${u(hostPath(e))}">${e.host_type === "national" ? "Australian Radio Yachting Association" : e.host_name}</a>`;
     add(`/events/${e.id}/`, { title: `${e.name}, ${dateRange(e.start_date, e.end_date)}`, club, nav: { state: e.state_slug, on: "events" }, noindex: e.tier === "club", body: html`${head(e.name, null, html`<p class="tags">${badge(e)}<span class="badge plain">${e.host_type === "class" && e.tier === "club" ? "Class" : TIERS[e.tier]}</span>${e.classes.map(classTag)}</p>`)}<div class="wrap event">
 ${e.status === "withdrawn" && html`<p class="notice">This event is cancelled.</p>`}${e.status === "postponed" && html`<p class="notice">This event is postponed. A new date is not set yet.</p>`}
 ${e.proposed_start && html`<p class="notice">The host has asked to move this event to ${dateRange(e.proposed_start, e.proposed_end)}. The date below stands until that is decided.</p>`}
