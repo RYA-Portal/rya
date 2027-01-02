@@ -26,8 +26,11 @@ export function h(tag, props, ...kids) {
   // The gap before a small note is a real space, so it is heard and copied as two words.
   if (props?.class === "aft") el.prepend(" ");
   // A button gets the icon for its first word, so the same word looks the same on every screen.
-  if (/\bbtn\b/.test(props?.class) && el.firstChild?.nodeType === 3) { const i = forButton(el.firstChild.data); if (i) el.prepend(icon(i)); }
+  if (/\bbtn\b/.test(props?.class) && el.firstChild?.nodeType === 3) { const i = forButton(el.firstChild.data); if (i) { el.prepend(icon(i)); el.classList.add("ic"); } }
   else if (/^notice\b/.test(props?.class)) el.prepend(icon(/\berror\b/.test(props.class) ? "triangle-alert" : "info"));
+  // Two buttons side by side with the same icon keep their words, or nobody could tell them apart.
+  const pics = [...el.children].filter((b) => b.classList.contains("ic")).map((b) => [b, b.querySelector("use").getAttribute("href")]);
+  for (const [b, pic] of pics) if (pics.some(([x, y]) => x !== b && y === pic)) b.classList.add("words");
   return el;
 }
 const SVG = "http://www.w3.org/2000/svg", SPRITE = new URL("icons.svg", import.meta.url).href;
@@ -126,6 +129,26 @@ export const head = (title, ...kids) => { const i = forTitle(title); return h("d
 export const subhead = (title, ...kids) => { const i = forTitle(title); return h("div", { class: "pagehead" }, h("h2", null, i && icon(i), title), kids); };
 export const right = (...kids) => h("div", { class: "right" }, kids);
 
+// ------------------------------------------------------------ the name of an icon
+/** An icon without its word shows the word under the mouse, and when someone gets to it with the Tab key. */
+export function iconNames() {
+  const tip = document.getElementById("tip"), hide = () => { tip.hidden = true; };
+  const show = (e) => {
+    const el = e.target.closest?.(".btn.ic, .btn.only, #usernav > *, #side a"); if (!el) return hide();
+    if (e.type === "focusin" && !el.matches(":focus-visible")) return;
+    const word = el.querySelector(".t"), text = (word ?? el).textContent.trim() || el.getAttribute("aria-label");
+    if (!text || (word ? word.offsetWidth > 1 : getComputedStyle(el).fontSize !== "0px")) return hide();
+    tip.textContent = text; tip.hidden = false;
+    const at = el.getBoundingClientRect(), beside = el.closest("#side"), { offsetWidth: w, offsetHeight: t } = tip;
+    const top = beside ? at.top + (at.height - t) / 2 : at.bottom + 6 + t > innerHeight ? at.top - t - 6 : at.bottom + 6;
+    tip.style.left = `${Math.max(4, Math.min(innerWidth - w - 4, beside ? at.right + 4 : at.left + (at.width - w) / 2))}px`; tip.style.top = `${top}px`;
+  };
+  for (const on of ["pointerover", "focusin"]) document.addEventListener(on, show);
+  for (const off of ["focusout", "click"]) document.addEventListener(off, hide);
+  document.documentElement.addEventListener("pointerleave", hide); addEventListener("scroll", hide, true); addEventListener("hashchange", hide);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+}
+
 // ------------------------------------------------------------ feedback
 let timer;
 export function toast(text) { const t = document.getElementById("toast"); t.textContent = text; t.classList.add("on"); clearTimeout(timer); timer = setTimeout(() => t.classList.remove("on"), 5000); }
@@ -142,7 +165,7 @@ export function action(label, work, { kind = "", confirm: ask } = {}) {
   return btn;
 }
 /** Shows a button as its icon only, for a line that is full. */
-export const small = (btn) => { if (btn) { btn.classList.add("only"); btn.title = btn.textContent; } return btn; };
+export const small = (btn) => { btn?.classList?.add("only"); return btn; };
 /** A box over the page. With a place to go and a wide window, it opens there instead, beside a list that can still be used. */
 export function modal(title, body, place) {
   const box = h("dialog", { "aria-label": title }, h("div", { class: "dialoghead" }, h("h2", null, title), h("button", { type: "button", class: "btn", onclick: () => box.close() }, "Close")), body);

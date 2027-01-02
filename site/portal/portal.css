@@ -21,7 +21,7 @@
 /* One slim bar, a menu that fits without scrolling, and the full width for the work */
 .portal:not(.raceday) .top .wrap { width: auto; margin: 0; padding: 0 1rem; min-height: 2.75rem; gap: .25rem .9rem; flex-wrap: nowrap; }
 .portal .brand { gap: .45rem; font-size: 1.05rem; white-space: nowrap; } .portal .brand .sail { height: 1.4rem; }
-#menu { display: none; } /* A button with only its icon. The word is still there to be read out, and as its title. */
+#menu { display: none; } /* A button with only its icon. The word is still there to be read out, and iconNames in lib.js shows it. */
 .portal .btn.only { width: var(--ctl); padding: 0; gap: 0; font-size: 0; } .btn.only .i { width: 1.05rem; height: 1.05rem; }
 #pick { min-width: 0; } #pick:empty { display: none; } .club { display: flex; align-items: center; gap: .4rem; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: var(--radius); padding-left: .35rem; min-width: 0; } .club:hover { background: var(--hover); } .club:has(:focus-visible) { outline: 2px solid; outline-offset: 2px; }
 .portal .club select { font-weight: 600; color: inherit; background: none; border: 0; outline: 0; min-height: 2rem; max-width: 22rem; min-width: 0; padding: 0 .3rem; text-overflow: ellipsis; cursor: pointer; } .club option { color: var(--foam); background: var(--panel); } .clublogo { width: 1.65rem; height: 1.65rem; object-fit: contain; background: #fff; border-radius: 50%; flex: none; } [data-theme=regatta] .clublogo { border-radius: 0; }
@@ -31,13 +31,15 @@
 .shell { width: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; align-content: stretch; } #side:empty { display: none; } .shell:has(#side:not(:empty)) { grid-template-columns: 11.5rem minmax(0, 1fr); }
 #side { display: block; margin: 0; padding: .35rem 0 .75rem .5rem; border-right: 1px solid var(--line); } #side h2 { font: 500 .8rem/1 var(--font), sans-serif; color: var(--dim); padding: .55rem .5rem .25rem; } #side ul { list-style: none; padding: 0; margin: 0; }
 #side a { display: flex; align-items: center; gap: .5rem; min-height: 1.75rem; padding: 0 .5rem; border: 0; color: var(--foam); border-radius: var(--radius) 0 0 var(--radius); } #side a:hover { background: var(--hover); } #side a[aria-current] { background: var(--panel); font-weight: 650; box-shadow: inset 3px 0 var(--tint); } #side .i { color: var(--dim); } #side [aria-current] .i { color: var(--tint); }
-/* With a mouse the menu is a strip of icons. It opens over the work, which stays where it is, under the mouse or when someone gets to it with the Tab key. A touch screen has no pointer to open it with, so there it stays open. */
+/* With a mouse, icons stand alone and their word shows beside the pointer (iconNames in lib.js). A touch screen has no pointer, so there the words stay. Forms, boxes over the page and race day keep their words too. */
 @media (min-width: 761px) and (hover: hover) {
   .shell:has(#side:not(:empty)) { grid-template-columns: 3rem minmax(0, 1fr); }
-  @media (prefers-reduced-motion: no-preference) { #side { transition: width .12s ease-out; } #side:hover { transition-delay: .08s; } }
-  #side { position: relative; z-index: 5; width: 3rem; overflow: hidden; white-space: nowrap; background: var(--deep); } #side a { min-width: 2.5rem; } #side h2 { position: relative; color: transparent; } #side h2::before { content: ""; position: absolute; left: .5rem; width: 1.1rem; top: 50%; border-top: 1px solid var(--line); } #side h2:first-child::before { display: none; } #side a span { opacity: 0; }
-  #side:is(:hover, :has(:focus-visible)) { width: 11.5rem; box-shadow: .5rem 0 1rem #0006; } #side:is(:hover, :has(:focus-visible)) h2 { color: var(--dim); } #side:is(:hover, :has(:focus-visible)) h2::before { display: none; } #side:is(:hover, :has(:focus-visible)) a span { opacity: 1; }
+  #side { width: 3rem; } #side h2 { position: relative; height: 1.1rem; padding: 0; color: transparent; font-size: 0; } #side h2::before { content: ""; position: absolute; left: .5rem; width: 1.1rem; top: 50%; border-top: 1px solid var(--line); } #side h2:first-child { display: none; } #side a { min-width: 2.5rem; }
+  .data td .actions { flex-wrap: nowrap; }
+  #side .t, #usernav .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .portal:not(.raceday) #main .btn.ic:has(> .i):not(.words, form .btn, dialog .btn) { min-width: var(--ctl); padding: 0 .4rem; gap: 0; font-size: 0; } .portal:not(.raceday) #main .btn.ic:not(.words, form .btn, dialog .btn) .i { width: 1.05rem; height: 1.05rem; }
 }
+#tip { position: fixed; z-index: 60; max-width: 20rem; padding: .25rem .5rem; border: 1px solid var(--dim); border-radius: var(--radius); background: var(--panel); color: var(--foam); font-size: .85rem; line-height: 1.3; pointer-events: none; box-shadow: 0 .2rem .6rem #0006; } #tip[hidden] { display: none; }
 .portal.clubsite .top { background: var(--brand); color: var(--on-brand); } .portal:is(.clubsite, [data-theme=regatta]) .top :is(.brand, a, .btn) { color: inherit; } .portal.clubsite .top .btn { border-color: currentColor; } .portal.clubsite .top .sail { fill: currentColor; } .portal.clubsite .top :focus-visible { outline-color: currentColor; } .portal[data-theme=regatta] .top { border-bottom-width: 4px; }
 .portal[data-theme=clubhouse] .top { background: var(--deep); color: var(--foam); border-bottom: 3px double var(--brand-mark); }
 

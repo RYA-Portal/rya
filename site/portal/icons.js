@@ -25,7 +25,7 @@ const VERBS = {
   Reject: "x", Refuse: "x", Close: "x", Block: "x", Revoke: "x", End: "x", Withdraw: "x", Stop: "x", Decline: "x", Copy: "copy", Print: "printer", Merge: "users", Postpone: "calendar-clock", Cancel: "calendar-x", Renew: "repeat", Replace: "refresh-cw", Try: "refresh-cw", Give: "key-round", Grant: "key-round", Back: "arrow-left", Archive: "archive", Undo: "undo-2", Choose: "list-checks", Sign: "log-out", Set: "shield-check", Settings: "settings", Turn: "shield-check",
 };
 /** The words the button starts with. "Sign in" and "Cancel" on their own mean something else. */
-export const forButton = (t) => (t === "Sign in" || t === "Cancel" ? null : t.startsWith("Ask for a new date") ? "calendar-clock" : t === "Give a card" ? "square" : /^(Send|Put|Take|Give)\b.* back\b/.test(t) ? "undo-2" : VERBS[t.split(" ")[0]]);
+export const forButton = (t) => (t === "Sign in" || t === "Cancel" ? null : t.startsWith("Ask for a new date") ? "calendar-clock" : t === "Give a card" ? "square" : t === "Make primary" ? "star" : /^(Send|Put|Take|Give)\b.* back\b/.test(t) ? "undo-2" : VERBS[t.split(" ")[0]]);
 
 /** Fields, by name and then by type. */
 const FIELDS = { dob: "cake", arya_no: "hash", venue_id: "map-pin", venue_text: "map-pin", class_ids: "sailboat", class_id: "sailboat", class: "sailboat", guardian_name: "shield-user", guardian_phone: "phone", guardian_email: "mail", address: "map-pin", owner: "user-round", ids: "sailboat" };

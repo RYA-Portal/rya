@@ -766,12 +766,13 @@ test("the Season page lists a club's events as mySailingResults does, for a race
   await p.getByRole("button", { name: "Results 2" }).click(); assert.deepEqual(await rows.locator(".what strong").allInnerTexts(), ["Event 4", "Event 5"]); await rows.first().getByText("Win Ner").waitFor();
   assert.equal(await rows.first().getByRole("link").getAttribute("href"), `#/org/${far}/results/${own}`); await p.setViewportSize({ width: 390, height: 800 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), "fits a phone"); await p.context().close();
 });
-test("the left menu is a strip of icons that opens under the mouse and with the Tab key", async () => {
-  await makeUser(mail("strip"), "smmc", "club_admin"); const p = await open(mail("strip")), side = p.locator("#side"), work = p.locator("#main"), wide = (n) => p.waitForFunction((w) => document.getElementById("side").getBoundingClientRect().width === w, n);
-  await go(p, `/org/${club}/calendar`); await p.mouse.move(700, 400); await wide(48); const x = (await work.boundingBox()).x;
-  await side.hover({ position: { x: 20, y: 200 } }); await wide(184); assert.equal((await work.boundingBox()).x, x, "the work stays where it is"); await side.getByRole("link", { name: "Boats" }).click(); await at(p, `/org/${club}/boats`);
-  await p.mouse.move(700, 400); await wide(48); await side.getByRole("link", { name: "Calendar" }).focus(); await p.keyboard.press("Tab"); await wide(184);
-  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await side.isVisible(), false); await p.getByRole("button", { name: "Menu" }).click(); await side.getByRole("link", { name: "Boats" }).waitFor(); await p.context().close();
+test("icons stand alone with a mouse and show their name under it or with the Tab key, and a touch screen keeps the words", async () => {
+  await makeUser(mail("strip"), "smmc", "club_admin"); const p = await open(mail("strip")), side = p.locator("#side"), tip = p.locator("#tip"), named = async (l, text) => { await l.hover(); await p.waitForFunction((t) => { const el = document.getElementById("tip"); return !el.hidden && el.textContent === t; }, text); };
+  await go(p, `/org/${club}/officials`); const add = p.locator(".pagehead").getByRole("button", { name: "Add a person" }); await add.waitFor(); assert.ok((await add.boundingBox()).width < 40, "a button is its icon");
+  await named(side.getByRole("link", { name: "Boats" }), "Boats"); assert.equal((await side.boundingBox()).width, 48, "the menu stays a strip"); await named(p.locator("#usernav").getByRole("link", { name: "Inbox" }), "Inbox"); await named(add, "Add a person");
+  await add.click(); assert.equal(await tip.isVisible(), false); const box = p.getByRole("dialog"); assert.ok((await box.getByRole("button", { name: "Close" }).boundingBox()).width > 50, "a box over the page keeps its words"); await box.getByRole("button", { name: "Close" }).click();
+  await p.mouse.move(700, 600); await side.getByRole("link", { name: "Calendar" }).focus(); await p.keyboard.press("Tab"); await tip.waitFor(); if (process.env.SHOTS) { await named(add, "Add a person"); await p.screenshot({ path: `${process.env.SHOTS}/icons.png` }); } await p.keyboard.press("Escape"); assert.equal(await tip.isVisible(), false);
+  await p.setViewportSize({ width: 390, height: 800 }); assert.equal(await side.isVisible(), false); assert.ok((await add.boundingBox()).width > 60, "a phone keeps the words"); await p.getByRole("button", { name: "Menu" }).click(); await side.getByRole("link", { name: "Boats" }).waitFor(); await p.context().close();
 });
 test("the Results page: lists on the left, and the race, series or class that is open on the right", async () => {
   const names = Array.from({ length: 40 }, (_, i) => `Long list ${i} ${run}`), iom = sql("select id from public.classes where code = 'IOM'");
