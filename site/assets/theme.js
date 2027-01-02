@@ -14,14 +14,20 @@ export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL"
 /** The name of a class's drawing in classes.svg, or nothing for a class with no drawing, which gets a plain sail. */
 export const classIcon = (code) => (CLASS_HUES.includes(code) ? code.toLowerCase().replace(/\W/g, "-") : "");
 /** What a club has until it chooses. The same as the defaults in the database. */
-export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "kedebideri", spacing: "compact", icons: "filled", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
+export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "kedebideri", spacing: "compact", icons: "filled", state_colours: true, home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
+
+/** What a State has until it chooses. Its public pages keep Saira, and its Portal screens the standard lettering. */
+export const STATE_DEFAULTS = { appearance: "dark", font: "saira", brand_colour: DEFAULTS.brand_colour, accent_colour: DEFAULTS.accent_colour };
 
 const hex = (c, or) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c.toLowerCase() : or);
 const known = (list, v, or) => (list.some(([k]) => k === v) ? v : or);
 const knownAll = (list, v, or) => (Array.isArray(v) ? [...new Set(v)].filter((x) => list.some(([k]) => k === x)) : or);
 /** A club's settings with anything missing or unknown filled in. */
-export const settings = (s) => ({ theme: known(THEMES, s?.theme, DEFAULTS.theme), appearance: known(APPEARANCES, s?.appearance, DEFAULTS.appearance), font: known(FONTS, s?.font, DEFAULTS.font), spacing: known(SPACINGS, s?.spacing, DEFAULTS.spacing), icons: known(ICON_STYLES, s?.icons, DEFAULTS.icons), home_layout: known(LAYOUTS, s?.home_layout, DEFAULTS.home_layout),
+export const settings = (s) => ({ theme: known(THEMES, s?.theme, DEFAULTS.theme), appearance: known(APPEARANCES, s?.appearance, DEFAULTS.appearance), font: known(FONTS, s?.font, DEFAULTS.font), spacing: known(SPACINGS, s?.spacing, DEFAULTS.spacing), icons: known(ICON_STYLES, s?.icons, DEFAULTS.icons), home_layout: known(LAYOUTS, s?.home_layout, DEFAULTS.home_layout), state_colours: s?.state_colours ?? DEFAULTS.state_colours,
   brand_colour: hex(s?.brand_colour, DEFAULTS.brand_colour), accent_colour: hex(s?.accent_colour, DEFAULTS.accent_colour), home_sections: knownAll(SECTIONS, s?.home_sections, DEFAULTS.home_sections), pages: knownAll(PAGES, s?.pages, DEFAULTS.pages) });
+
+/** A club's settings, with its State's two colours until it picks its own. state: what the State has published, if anything. */
+export const inState = (club, state) => (state && (club?.state_colours ?? true) ? { ...club, brand_colour: state.brand_colour, accent_colour: state.accent_colour } : club);
 
 // ------------------------------------------------------------ colour
 const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);

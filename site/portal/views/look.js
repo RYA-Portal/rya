@@ -2,19 +2,23 @@
 // The preview is made by the same page templates as the public site (scripts/lib/pages.mjs, copied to portal/page by the build).
 import { db, run, h, base, today, problem, badge, table, words, icon, sail, sys } from "../lib.js";
 import { MEMBERSHIP } from "../icons.js";
-import { CLASS_HUES, contrast, look, PAGES, SECTIONS } from "../../assets/theme.js";
+import { CLASS_HUES, contrast, inState, look, PAGES, SECTIONS } from "../../assets/theme.js";
 
 // ------------------------------------------------------------ the Portal's own screens
-const seen = new Map(), KEYS = ["theme", "appearance", "font", "spacing", "icons", "brand_colour", "accent_colour", "logo_url"];
+const seen = new Map(), KEYS = ["theme", "appearance", "font", "spacing", "icons", "brand_colour", "accent_colour", "state_colours", "logo_url"];
 const WORN = ["theme", "appearance", "font", "spacing", "icons"];
-/** What the club has published, or null. Anyone may read it, so members see it too. */
-function published(clubId) {
-  if (!seen.has(clubId)) seen.set(clubId, run(db.from("club_sites_public").select(KEYS.map((k) => `${k}:published->>${k}`).join(",")).eq("club_id", clubId)).then(([s]) => s ?? null).catch(() => { seen.delete(clubId); return null; }));
-  return seen.get(clubId);
-}
-export const forgetLook = (clubId) => seen.delete(clubId);
-export const loadLook = (clubId) => (clubId ? published(clubId) : null);
-/** Puts a club's look on the Portal. With no club, the Portal has its standard look. */
+const keep = (key, ask) => { if (!seen.has(key)) seen.set(key, ask().catch(() => { seen.delete(key); return null; })); return seen.get(key); };
+/** What the club has published, with its State's colours until it picks its own, or null. Anyone may read it, so members see it too. */
+const ofClub = (id) => keep(id, async () => {
+  const [[site], [club], states] = await Promise.all([run(db.from("club_sites_public").select(KEYS.map((k) => `${k}:published->>${k}`).join(",")).eq("club_id", id)), run(db.from("clubs_public").select("state_id").eq("id", id)), run(db.from("state_sites_public").select("state_id,published"))]);
+  return inState(site && { ...site, state_colours: site.state_colours !== "false" }, states.find((s) => s.state_id === club?.state_id)?.published) ?? null;
+});
+/** The State's own table, not the public view: a State that is not on the public site yet has its colours here too. The lettering is for its public pages only. */
+const ofState = (id) => keep(id, async () => { const [s] = await run(db.from("state_site").select("published").eq("org_id", id)); return s?.published ? { ...s.published, font: null } : null; });
+/** Clubs can wear their State's colours, so a change at either means asking again. */
+export const forgetLook = () => seen.clear();
+export const loadLook = (o) => (o?.type === "club" ? ofClub(o.id) : o?.type === "state" ? ofState(o.id) : null);
+/** Puts the look of a club or a State on the Portal. Anywhere else, the Portal has its standard look. */
 export function wear(site) {
   const b = document.body, t = site && look(site);
   b.classList.toggle("clubsite", !!t); b.style.cssText = t ? t.style : "";
@@ -37,8 +41,9 @@ export function sectionPicker(chosen) {
 
 // ------------------------------------------------------------ the preview
 const place = { club: null, at: "", y: 0 };   // where the preview was, so it stays there after a publish
-/** The club's real pages with the settings on the screen, saved or not. */
+/** The real pages of a club or a State with the settings on the screen, saved or not. */
 export function sitePreview(o) {
+  const ofState = o.type === "state";
   const frame = h("iframe", { title: `Preview of ${o.name}'s pages`, sandbox: "allow-same-origin" }), box = h("div", { class: "frame" }, frame), note = h("p", { role: "status" });
   const which = h("select", { "aria-label": "Page", onchange: () => { at = which.value; place.y = 0; paint(); } });
   if (place.club !== o.id) Object.assign(place, { club: o.id, at: "", y: 0 });
@@ -46,22 +51,30 @@ export function sitePreview(o) {
   const size = () => { const w = wide ? 1200 : 390, k = Math.min(1, box.clientWidth / w), tall = box.clientHeight / k; Object.assign(frame.style, { width: `${w}px`, height: `${tall}px`, transform: k < 1 ? `scale(${k})` : "none" }); };
   new ResizeObserver(size).observe(box);
   const pick = (text, on) => h("button", { type: "button", class: "btn", "aria-pressed": String(on === wide), onclick: (e) => { wide = on; for (const b of e.target.parentElement.querySelectorAll("[aria-pressed]")) b.setAttribute("aria-pressed", String(b === e.target)); size(); } }, text);
-  async function load() {
+  async function loadState() {
+    const all = (view, col, value = o.id) => run(db.from(view).select("*").eq(col, value));
+    const [page, states, classes, clubs, officials, mine, national, keyDates, rankings] = await Promise.all([import("../page/pages.js"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")), run(db.from("clubs_public").select("*").eq("state_id", o.id).order("name")),
+      run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), all("calendar_public", "state_slug", o.slug), all("calendar_public", "tier", "national"), all("key_dates_public", "state_slug", o.slug), all("rankings_public", "org_id")]);
+    const events = [...new Map([...mine, ...national].map((e) => [e.id, e])).values()].sort((a, b) => a.start_date.localeCompare(b.start_date) || (a.start_time ?? "").localeCompare(b.start_time ?? ""));
+    // A State that is not on the public site yet can still see how it will look.
+    tools = page; data = { states: states.some((s) => s.id === o.id) ? states : [...states, o], classes, clubs, sites: [], venues: [], officials, events, keyDates, rankings, help: [], privacy: [] };
+  }
+  async function loadClub() {
     const one = (view, col = "org_id") => run(db.from(view).select("*").eq(col, o.id));
-    const [page, [club], states, classes, venues, officials, events, join, series, rankings] = await Promise.all([import("../page/pages.js"), one("clubs_public", "id"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")),
-      one("venues_public"), run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), run(db.from("calendar_public").select("*").eq("host_id", o.id).order("start_date").order("start_time", { nullsFirst: true })), one("join_public", "club_id"), one("series_public"), one("rankings_public")]);
+    const [page, [club], states, classes, venues, officials, events, join, series, rankings, stateSites] = await Promise.all([import("../page/pages.js"), one("clubs_public", "id"), run(db.from("states_public").select("*").order("name")), run(db.from("classes_public").select("*")),
+      one("venues_public"), run(db.from("officials_public").select("*").eq("org_id", o.id).order("sort")), run(db.from("calendar_public").select("*").eq("host_id", o.id).order("start_date").order("start_time", { nullsFirst: true })), one("join_public", "club_id"), one("series_public"), one("rankings_public"), run(db.from("state_sites_public").select("*"))]);
     if (!club) throw new Error("not listed");
     // The forecast on the live site, if there is one yet.
     const forecast = await fetch(`${base}/${club.state_slug}/c/${club.slug}/weather.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, series, rankings, keyDates: [], help: [], privacy: [], weather: { [o.id]: forecast } };
+    tools = page; data = { states, classes, clubs: [club], venues, officials, events, join, series, rankings, stateSites, keyDates: [], help: [], privacy: [], weather: { [o.id]: forecast } };
     const spot = [...venues.map((v) => v.lat != null && v.lng != null), ...events.map((e) => e.venue_lat != null && e.venue_lng != null)].includes(true);
     empty = { events: "Add events in Calendar.", results: "It shows once a race day has results.", membership: "Fill it in under Membership.", about: "Write it under Words.", classes: "Choose your classes in Details.", venue: "Add a venue in Details, or tick In use on one that is there.", officials: "Add them in Officials, and tick to show them on the public site.",
       weather: spot ? "The first forecast comes with the next update of the live site." : "It needs the latitude and longitude of your venue. Add them in Details." };
   }
   const paint = () => {
     const now = new Date().toLocaleString("sv-SE", { timeZone: "Australia/Sydney" }).replace(" ", "T");
-    const { out, clubPath } = tools.pages({ ...data, sites: [{ club_id: o.id, published: { ...site, mode: "full" } }] }, { base, origin: location.origin, api: null, preview: false, today: today(), builtAt: now, version: "preview", empty });
-    const home = clubPath(data.clubs[0]), shown = [["", "Home"], ...PAGES].filter(([k]) => out[`${home}${k && `${k}/`}index.html`]);
+    const { out, clubPath } = tools.pages({ ...data, ...(ofState ? { stateSites: [{ state_id: o.id, published: site }] } : { sites: [{ club_id: o.id, published: { ...site, mode: "full" } }] }) }, { base, origin: location.origin, api: null, preview: false, today: today(), builtAt: now, version: "preview", empty });
+    const home = ofState ? `/${o.slug}/` : clubPath(data.clubs[0]), shown = [["", "Home"], ...(ofState ? [["clubs", "Clubs"], ["events", "Calendar"]] : PAGES)].filter(([k]) => out[`${home}${k && `${k}/`}index.html`]);
     if (!shown.some(([k]) => k === at)) at = "";
     which.replaceChildren(...shown.map(([k, t]) => h("option", { value: k }, t))); which.value = at;
     place.at = at; const keep = place.y, to = seek; seek = null;
@@ -74,8 +87,8 @@ export function sitePreview(o) {
     // It is only to look at: no scripts, and nothing in it can be pressed.
     frame.srcdoc = out[`${home}${at && `${at}/`}index.html`].replace(/<script.*?<\/script>/g, "").replace("<body", "<body inert");
   };
-  const ready = load().then(() => true, (e) => { note.replaceChildren(e.message === "not listed" ? "The preview opens once the club is on the public list." : problem(e)); box.hidden = true; return false; });
-  return { el: h("section", { class: "sitepreview", "aria-label": "Preview" }, h("div", { class: "bar" }, h("h2", null, "Your website"), which, pick("Computer", true), pick("Phone", false)), note, box),
+  const ready = (ofState ? loadState() : loadClub()).then(() => true, (e) => { note.replaceChildren(e.message === "not listed" ? "The preview opens once the club is on the public list." : problem(e)); box.hidden = true; return false; });
+  return { el: h("section", { class: "sitepreview", "aria-label": "Preview" }, h("div", { class: "bar" }, h("h2", null, ofState ? "Your State's pages" : "Your website"), which, pick("Computer", true), pick("Phone", false)), note, box),
     /** section: one that was just added, to bring into view. */
     show: async (s, section) => { site = s; if (section) { seek = section; at = ""; } if (await ready && site === s) paint(); } };
 }
@@ -83,7 +96,7 @@ export function sitePreview(o) {
 // ------------------------------------------------------------ the style guide
 const ICONS = [["calendar-days", "Date"], ["clock", "Time"], ["map-pin", "Venue"], ["sailboat", "Boat or class"], ["trophy", "Results"], ["file-text", "Notice of Race"], ["users", "Members"], ["id-card", "Application"], ["wallet", "Fees"], ["banknote", "Payment"], ["mail", "Email"], ["phone", "Phone"], ["shield-user", "Guardian"], ["megaphone", "Notice"], ["key-round", "Access"], ["refresh-cw", "Sent on"], ["history", "History"], ["pencil", "Change"], ["plus", "Add"], ["upload", "Upload or publish"], ["download", "Download"], ["search", "Find"]];
 /** Every rule of the look, drawn with the settings on the screen. The parts it shows are the Portal's own. */
-export function styleGuide() {
+export function styleGuide(whose = "Club") {
   const colours = h("div", { class: "swatches" }), page = sys("0"), button = sys("0"), row = (label, value) => [h("dt", null, label), h("dd", null, value)], part = (i, name, ...kids) => h("section", null, h("h2", null, icon(i), name), kids);
   const sample = (one, note) => h("p", { class: "sample" }, one, h("small", null, note)), lock = (t) => h("li", null, icon("lock"), " ", t);
   const list = [["Alex Rivera", "senior", ["Approved", "good"], "", "4 Jul 2026"], ["Robin Chen", "junior", ["Sent back", "b-postponed"], "shield-user", "22 Dec 2026"], ["Sam Taylor", "family", ["Waiting for the State", "b-provisional"], "hash", "20 Dec 2026"]];
@@ -100,7 +113,7 @@ export function styleGuide() {
     h("section", { class: "all" }, h("h2", null, icon("lock"), "The same at every club"), h("ul", { class: "locked" }, ["Typewriter lettering for system values", "What each icon means", "Class sail colours", "Status words and icons"].map(lock))));
   return { el, show: (site) => {
     const t = look(site), v = t.vars; el.style.cssText = t.style; for (const k of WORN) el.dataset[k] = t[k];
-    colours.replaceChildren(...[["Club", v.brand], ["Button", v["club-accent"]], ["Links", v.glow], ["Page", v.deep], ["Box", v.panel], ["Text", v.foam], ["Labels", v.dim], ["Lines", v.line]].map(([name, c]) => h("div", null, h("i", { style: `background:${c}` }), name, h("br"), sys(c))));
+    colours.replaceChildren(...[[whose, v.brand], ["Button", v["club-accent"]], ["Links", v.glow], ["Page", v.deep], ["Box", v.panel], ["Text", v.foam], ["Labels", v.dim], ["Lines", v.line]].map(([name, c]) => h("div", null, h("i", { style: `background:${c}` }), name, h("br"), sys(c))));
     page.textContent = contrast(v.foam, v.deep).toFixed(1); button.textContent = contrast(v["on-accent"], v["club-accent"]).toFixed(1);
   } };
 }

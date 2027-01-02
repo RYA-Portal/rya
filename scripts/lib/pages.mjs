@@ -1,7 +1,7 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
 import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
-import { CLASS_HUES, classIcon, look, SECTIONS } from "../../site/assets/theme.js";
+import { CLASS_HUES, classIcon, inState, look, SECTIONS } from "../../site/assets/theme.js";
 import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
@@ -31,7 +31,9 @@ export function pages(data, cfg) {
   const abs = (p) => cfg.origin + u(p);
   const classBy = Object.fromEntries(data.classes.map((c) => [c.code, c]));
   const stateBy = Object.fromEntries(data.states.map((s) => [s.slug, s]));
-  const siteBy = Object.fromEntries(data.sites.map((s) => [s.club_id, s.published]));
+  const stateLook = Object.fromEntries((data.stateSites ?? []).map((s) => [data.states.find((x) => x.id === s.state_id)?.slug, s.published]));
+  const clubState = Object.fromEntries(data.clubs.map((c) => [c.id, c.state_slug]));
+  const siteBy = Object.fromEntries(data.sites.map((s) => [s.club_id, inState(s.published, stateLook[clubState[s.club_id]])]));
   const by = (list, key) => list.reduce((m, x) => ((m[x[key]] ??= []).push(x), m), {});
   const officialsBy = by(data.officials, "org_id"), venuesBy = by(data.venues, "org_id");
   const norBy = Object.fromEntries((data.nors ?? []).map((n) => [n.event_id, n]));
@@ -78,7 +80,7 @@ ${others.length > 0 && html`<details class="more"><summary>${others.length === 1
 
   function layout({ title, path, nav, body, club, desc, noindex, script }) {
     const c = club && siteBy[club.id];
-    const t = c && look(c);
+    const own = !c && stateLook[nav?.state], t = c ? look(c) : own && look(own);   // a State's pages take its look, and so do its events and the clubs with no look
     const link = (href, text, on) => html`<a href="${u(href)}"${on && raw(' aria-current="page"')}>${text}</a>`;
     const st = nav?.state && stateBy[nav.state];
     const menu = club && c?.mode === "full"
@@ -95,7 +97,7 @@ ${cfg.api && html`<meta name="rya-api" content="${cfg.api}">`}<meta name="referr
 <link rel="icon" href="${u("/assets/icon.svg")}" type="image/svg+xml">
 <link rel="preload" href="${u(`/assets/fonts/${{ kedebideri: "kedebideri-400", atkinson: "atkinson", serif: "source-serif" }[t?.font] ?? "saira"}.woff2`)}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${u("/assets/site.css")}?v=${cfg.version}"><script type="module" src="${u("/assets/site.js")}?v=${cfg.version}"></script>${script && html`<script type="module" src="${u(script)}?v=${cfg.version}"></script>`}
-</head><body${t && html` class="clubsite" data-theme="${t.theme}" data-appearance="${t.appearance}" data-font="${t.font}" style="${t.style}"`}>
+</head><body${t && html` class="clubsite${own && " statesite"}" data-theme="${t.theme}" data-appearance="${t.appearance}" data-font="${t.font}" style="${t.style}"`}>
 <a class="skip" href="#main">Skip to content</a>
 ${cfg.preview && html`<p class="preview">Preview site. The club list and events were copied from radiosailing.org.au on ${longDate(cfg.copied).slice(4)}. Check dates with the host club.</p>`}
 <header class="top"><div class="wrap">

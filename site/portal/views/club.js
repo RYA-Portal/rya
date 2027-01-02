@@ -2,7 +2,7 @@
 import { icon, db, h, run, rpc, save, form, panel, table, action, modal, toast, badge, date, when, words, refresh, base, apiUrl, isSystem, isNational, has, classOptions, showOnce, today, AppError, sys, head, right } from "../lib.js";
 import { downloadLog } from "./lists.js";
 import { forgetLook, sectionPicker, sitePreview, styleGuide } from "./look.js";
-import { APPEARANCES, DEFAULTS, FONTS, ICON_STYLES, LAYOUTS, PAGES, SPACINGS, THEMES, settings } from "../../assets/theme.js";
+import { APPEARANCES, DEFAULTS, FONTS, ICON_STYLES, LAYOUTS, PAGES, SPACINGS, THEMES, inState, settings } from "../../assets/theme.js";
 
 export const areaSource = async (o, area) => (o.type !== "club" ? "portal" : (await run(db.from("club_data_config").select("source").eq("club_id", o.id).eq("area", area)))[0]?.source ?? "portal");
 export const fromFeed = (what) => h("p", { class: "notice" }, `Your club's own system sends ${what}. Change them there. The State admin can switch this back to the Portal in Data and keys.`);
@@ -86,19 +86,21 @@ export async function clubData(o) {
 // ------------------------------------------------------------ website
 const PLAIN = "A web address that starts with https://.";
 export async function website(o) {
-  const [[site], [joining], [st], [spot]] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id)), run(db.from("venues").select("id").eq("org_id", o.id).eq("active", true).not("lat", "is", null).not("lng", "is", null).limit(1))]), v = site ?? { mode: "listing", tiers: [] };
+  const [[site], [joining], [st], [spot], states] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id)), run(db.from("venues").select("id").eq("org_id", o.id).eq("active", true).not("lat", "is", null).not("lng", "is", null).limit(1)), run(db.from("state_sites_public").select("published").eq("state_id", o.state_id))]), v = site ?? { mode: "listing", tiers: [] };
   // Read from the public view: a club's own admin cannot open the State's record. No row means the State is not on the public site yet.
   const url = st && `${location.origin}${base}/${st.slug}/c/${o.slug}/`;
   let saved = site, before, added;   // before: what the form held when it was last the same as the draft
   const { published, published_at } = site ?? {}, plain = (x) => JSON.stringify(sorted(x));
   const waiting = () => { const { published, published_at, updated_at, club_id, ...draft } = saved ?? {}; return !published || plain(draft) !== plain(published); };
-  const tiers = tierEditor(v.tiers);
+  const stateLook = states[0]?.published, tiers = tierEditor(v.tiers);
+  // While the club has its State's colours, its own two are out of the way.
+  const pickers = (on) => { for (const k of ["brand_colour", "accent_colour"]) el.elements[k].closest(".field").hidden = on && !!stateLook; };
   const now = settings(v), sections = sectionPicker(now.home_sections), preview = sitePreview(o), guide = styleGuide();
   const read = (x) => ({ ...x, home_sections: sections.read(), tiers: tiers.read() });
   const parts = Object.fromEntries(TABS.map(([k]) => [k, h("div", { class: "form", "data-part": k })]));
   const el = form([
     parts.look, { name: "theme", label: "Theme", type: "choice", options: THEMES }, { name: "appearance", label: "Background", type: "choice", options: APPEARANCES }, { name: "font", label: "Lettering", type: "choice", options: FONTS },
-    { name: "brand_colour", label: "Club colour", type: "color" }, { name: "accent_colour", label: "Button colour", type: "color" }, h("small", null, "Shades are adjusted where needed, so text is always easy to read."),
+    stateLook ? { name: "state_colours", label: "Use our State's colours", type: "checkbox", hint: "Take the tick off to pick your own." } : [], { name: "brand_colour", label: "Club colour", type: "color" }, { name: "accent_colour", label: "Button colour", type: "color" }, h("small", null, "Shades are adjusted where needed, so text is always easy to read."),
     { name: "spacing", label: "Spacing in the Portal", type: "choice", options: SPACINGS }, { name: "icons", label: "Icons in the Portal", type: "choice", options: ICON_STYLES },
     { name: "logo_url", label: "Logo address", wide: true, hint: PLAIN }, { name: "hero_url", label: "Main photo address", wide: true, hint: `${PLAIN} Only use photos you have permission to show.` },
     parts.pages, { name: "mode", label: "What the club uses", type: "select", required: true, options: [["full", "Full club website"], ["embed", "Calendar or weather on our own website"], ["listing", "Club listing only"]], wide: true, hint: "The look is also used on this club's Portal screens, whichever you choose." },
@@ -110,14 +112,14 @@ export async function website(o) {
     parts.membership, { name: "membership_intro", label: "Membership introduction", type: "textarea", max: 600, rows: 2, wide: true }, joining?.is_open && h("p", { class: "notice" }, "You take applications online, so your page shows the memberships and prices in ", h("a", { href: `#/org/${o.id}/fees` }, "Fees and joining"), ". The list and the join form address below are not used."), tiers.el, { name: "join_url", label: "Join form address", type: "url", placeholder: "https://" }, { name: "constitution_url", label: "Constitution address", type: "url", placeholder: "https://" }], { ...v, ...now },
   { label: "Save draft", submit: async () => { await store(); toast("Draft saved. Publish when you are ready."); },
     // A membership type with no name yet stops a save, but not the preview.
-    change: (x) => { guide.show(x); try { preview.show(read(x), added); added = null; } catch (e) { if (!(e instanceof AppError)) throw e; } } });
+    change: (x) => { pickers(x.state_colours); guide.show(inState(x, stateLook)); try { preview.show(read(x), added); added = null; } catch (e) { if (!(e instanceof AppError)) throw e; } } });
   /** What the form holds. A membership type with no name counts as a change. */
   const held = () => { try { return plain(read(el.read())); } catch (e) { if (e instanceof AppError) return null; throw e; } };
   async function store() { const row = { ...read(el.read()), club_id: o.id }, now = held(); saved = await save(saved ? db.from("club_site").update(row).eq("club_id", o.id) : db.from("club_site").insert(row)); before = now; say(); }
   const publish = action("Publish changes", async () => {
     if (!el.reportValidity()) return;
     if (!saved || held() !== before) await store();
-    await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(o.id); toast("Published. The Portal has the new look now, and the public site has it in a few minutes."); refresh();
+    await rpc("publish_club_site", { p_club_id: o.id }); forgetLook(); toast("Published. The Portal has the new look now, and the public site has it in a few minutes."); refresh();
   }, { kind: "primary" });
   // Whether the live site has what was published. Its address changes with each update, so the browser does not show an old copy.
   const status = h("span", { role: "status" }), live = h("span"), link = url && h("a", { href: url }, "See the live site");
@@ -143,7 +145,7 @@ export async function website(o) {
   const pressed = (box, key) => { for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.key === key)); };
   const side = h("div", { class: "chips", role: "group", "aria-label": "Beside the form" }, [["guide", "Style guide", "palette"], ["site", "Your website", "monitor"]].map(([k, t, i]) => h("button", { type: "button", class: "chip", "data-key": k, onclick: () => { beside[tab] = k; open(tab); } }, icon(i), t)));
   const tabs = h("div", { class: "chips slide", role: "group", "aria-label": "Part" }, TABS.map(([k, t, i]) => h("button", { type: "button", class: "chip", "data-key": k, onclick: () => open(k) }, icon(i), t)));
-  const box = h("div", { class: "lookout" }, h("section", { class: "panel" }, h("header", null, icon("sliders-horizontal"), h("h2", null, "Your club's look"), h("button", { type: "button", class: "btn", onclick: () => { for (const k of ["theme", "appearance", "font", "spacing", "icons", "brand_colour", "accent_colour"]) el.elements[k].value = DEFAULTS[k]; el.dispatchEvent(new Event("input")); } }, "Reset")), el), h("div", { class: "beside-form" }, side, guide.el, preview.el));
+  const box = h("div", { class: "lookout" }, h("section", { class: "panel" }, h("header", null, icon("sliders-horizontal"), h("h2", null, "Your club's look"), h("button", { type: "button", class: "btn", onclick: () => { for (const k of ["theme", "appearance", "font", "spacing", "icons", "brand_colour", "accent_colour"]) el.elements[k].value = DEFAULTS[k]; if (stateLook) el.elements.state_colours.checked = true; el.dispatchEvent(new Event("input")); } }, "Reset")), el), h("div", { class: "beside-form" }, side, guide.el, preview.el));
   function open(k) {
     tab = k; pressed(tabs, k); pressed(side, beside[k]); for (const [p, x] of Object.entries(parts)) x.hidden = p !== k;
     const [title, reset] = box.querySelectorAll("header > h2, header > .btn"); title.textContent = TABS.find(([x]) => x === k)[3]; reset.hidden = k !== "look"; box.classList.toggle("words", ["words", "membership"].includes(k));

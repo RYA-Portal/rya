@@ -866,6 +866,21 @@ test("a ticket goes to the State and back", async () => {
   assert.equal(await a.getByText("Secret note").count(), 0);
 });
 
+test("a State admin sets the State's colours, and a club follows until it picks its own", async () => {
+  await makeUser(mail("hue"), "nsw", "state_admin"); await makeUser(mail("hueclub"), "smmc", "club_admin");
+  const was = sql(`select brand_colour || ' ' || accent_colour from public.state_site where org_id = '${nsw}'`).split(" "), brand = (p) => p.locator("body").evaluate((b) => b.style.getPropertyValue("--brand")), worn = (p, c) => p.waitForFunction((x) => document.body.style.getPropertyValue("--brand") === x, c);
+  const colour = (p, name, v) => p.locator(`[name=${name}]`).evaluate((el, x) => { el.value = x; el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+  const s = await open(mail("hue")); await twoStep(s); await go(s, `/org/${nsw}/website`); assert.equal(await brand(s), was[0], "the State's screens have its colours"); assert.equal(await s.locator("body").getAttribute("data-font"), "kedebideri", "and the Portal's lettering");
+  const page = s.frameLocator(".frame iframe"), line = s.locator("#main [role=status]").first(); await page.locator("body.statesite h1:text-is('New South Wales')").waitFor(); assert.ok(await s.getByRole("button", { name: "Publish changes" }).isDisabled());
+  await colour(s, "brand_colour", "#73182c"); await line.getByText("not saved yet").waitFor(); await page.locator("body[style*='--brand:#73182c']").waitFor(); await s.getByLabel("Page").selectOption({ label: "Clubs" }); await page.locator("h1:text-is('Clubs in New South Wales')").waitFor();
+  await press(s, "Save draft"); await toast(s, "Draft saved"); await line.getByText("not published yet").waitFor(); assert.equal(await brand(s), was[0], "a draft changes nothing");
+  await press(s, "Publish changes"); await toast(s, "Published"); await worn(s, "#73182c");
+  const c = await open(mail("hueclub")); await go(c, `/org/${club}/website`); await worn(c, "#73182c"); await press(c, "Look and style guide");
+  const tick = c.getByRole("checkbox", { name: "Use our State's colours" }), picker = c.locator("[name=brand_colour]"); assert.ok(await tick.isChecked()); await picker.waitFor({ state: "hidden" });
+  await tick.uncheck(); await picker.waitFor(); await colour(c, "brand_colour", "#006400"); await press(c, "Publish changes"); await toast(c, "Published"); await worn(c, "#006400");
+  await tick.check(); await press(c, "Publish changes"); await toast(c, "Published"); await worn(c, "#73182c");
+  await colour(s, "brand_colour", was[0]); await press(s, "Publish changes"); await toast(s, "Published"); sql(`update public.club_site set brand_colour = default, published = published || '{"brand_colour":"#0f3550"}' where club_id = '${club}'`);
+});
 test("a new person signs up by email, and an invitation waits for them", async () => {
   sql(`insert into public.role_invites (email, org_id, role) values ('${mail("invited")}', '${club}', 'viewer')`);
   const p = await (await browser.newContext()).newPage(); p.setDefaultTimeout(8000); await p.goto(PORTAL); await press(p, "Create an account");
