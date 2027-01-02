@@ -18,9 +18,9 @@ insert into user_roles (auth_user_id, org_id, role) values ('00000000-0000-4000-
 
 -- ------------------------------------------------------------ the file
 select pg_temp.as('00000000-0000-4000-8000-0000000000d2');
-select is(pg_temp.err(format('select import_contacts(%L, ''[{"line":2,"club":"x","name":"Ann"}]'', false)', pg_temp.t('nsw'))), 'Your role cannot upload contacts here', 'a club admin cannot upload for the State');
+select is(pg_temp.err(format('select import_contacts(%L, ''[{"line":2,"club":"x","name":"Ann"}]'', false)', pg_temp.t('nsw'))), 'You cannot upload contacts here', 'a club admin cannot upload for the State');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d1', 'aal1');
-select is(pg_temp.err(format('select import_contacts(%L, ''[{"line":2,"club":"x","name":"Ann"}]'', false)', pg_temp.t('nsw'))), 'Your role cannot upload contacts here', 'a State admin without two-step login cannot either');
+select is(pg_temp.err(format('select import_contacts(%L, ''[{"line":2,"club":"x","name":"Ann"}]'', false)', pg_temp.t('nsw'))), 'You cannot upload contacts here', 'a State admin without two-step login cannot either');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d1');
 create function pg_temp.imp(rows jsonb, save boolean) returns text language sql as $$
   select string_agg(coalesce(x ->> 'status', '-') || coalesce(' ' || (x ->> 'reason'), ''), '; ' order by (x ->> 'line')::int) from jsonb_array_elements(public.import_contacts(pg_temp.t('nsw'), rows, save) -> 'rows') x $$;
@@ -51,11 +51,11 @@ select is((select count(*)::int from role_invites where org_id = pg_temp.t('setu
 select is(public.invite_first_admins(pg_temp.t('nsw'), array[pg_temp.t('setup-a'), pg_temp.t('setup-b'), pg_temp.t('setup-c')]) #>> '{skipped}', '[{"club": "Setup Bay Club", "reason": "The club has an admin already"}, {"club": "Setup Pending Club", "reason": "The club is not active"}]', 'a club with an admin and a club that is not active are skipped, and said so');
 select is(public.invite_first_admins(pg_temp.t('nsw'), array[(select id from orgs where type = 'club' and state_id = pg_temp.t('nsw') and slug not like 'setup-%' limit 1)]) #>> '{skipped,0,reason}', 'There is no Primary Contact with an email', 'a club with no contact is skipped');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d2');
-select is(pg_temp.err(format('select invite_first_admins(%L, %L)', pg_temp.t('nsw'), array[pg_temp.t('setup-a')])), 'Your role cannot invite club admins', 'a club admin cannot');
+select is(pg_temp.err(format('select invite_first_admins(%L, %L)', pg_temp.t('nsw'), array[pg_temp.t('setup-a')])), 'You cannot invite club admins', 'a club admin cannot');
 
 -- ------------------------------------------------------------ the set-up list
 select is((select string_agg(step || ' ' || done::text, ', ' order by sort) from club_setup(pg_temp.t('setup-b'))), 'details false, contact false, committee false, admins false', 'the list for a new club: a contact with only a phone is not a Primary Contact');
-select is(pg_temp.err(format('select club_setup(%L)', pg_temp.t('setup-a'))), 'Your role cannot see this', 'and only for its own club');
+select is(pg_temp.err(format('select club_setup(%L)', pg_temp.t('setup-a'))), 'You cannot see this', 'and only for its own club');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d1');
 insert into org_contacts (org_id, name, email) values (pg_temp.t('setup-b'), 'Hal Ing', 'hal@setup.example');
 insert into officials (org_id, person_name, title, position_code) select pg_temp.t('setup-b'), p, p, p from unnest(array['president','secretary','treasurer']) p;
@@ -71,7 +71,7 @@ select is((select string_agg(module, ',') from org_modules where org_id = pg_tem
 select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-a'), array['nonsense'])), 'Unknown part', 'an unknown part is refused');
 select pg_temp.as('00000000-0000-4000-8000-0000000000d2');
 set local role authenticated;
-select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-b'), array['racing'])), 'Your role cannot change this', 'a club cannot switch its own parts on');
+select is(pg_temp.err(format('select set_club_modules(%L, %L)', pg_temp.t('setup-b'), array['racing'])), 'You cannot change this', 'a club cannot switch its own parts on');
 select is(pg_temp.err('insert into org_modules (org_id, module) values (''' || pg_temp.t('setup-b') || ''', ''racing'')'), 'permission denied for table org_modules', 'and cannot write the table');
 select is((select count(*)::int from org_modules where org_id = pg_temp.t('setup-b')), 0, 'it reads its own parts');
 reset role;

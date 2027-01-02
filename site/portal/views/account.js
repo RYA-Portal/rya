@@ -57,8 +57,8 @@ async function twoStep() {
       form([codeField], null, { label: "Turn on two-step login", done: "Two-step login is on", submit: async (v) => { await auth(db.auth.mfa.challengeAndVerify({ factorId: f.id, code: v.code })); } }));
   };
   return panel("Two-step login",
-    h("p", null, totp.length ? "Two-step login is on. Add a second device as a spare, in case you lose your phone." : must ? "Your admin role needs two-step login. The role stays locked until you turn it on." : "Protect your account with a code from your phone. We recommend it for club admins."),
-    totp.length > 0 && table([["Added", (f) => sys(date(f.created_at))], ["", (f) => action("Remove", async () => { await auth(db.auth.mfa.unenroll({ factorId: f.id })); await db.auth.refreshSession(); reload(); }, { confirm: "Remove this device? You will need another one to use an admin role." })]], totp),
+    h("p", null, totp.length ? "Two-step login is on. Add a second device as a spare, in case you lose your phone." : must ? "Your admin access needs two-step login. It stays locked until you turn it on." : "Protect your account with a code from your phone. We recommend it for club admins."),
+    totp.length > 0 && table([["Added", (f) => sys(date(f.created_at))], ["", (f) => action("Remove", async () => { await auth(db.auth.mfa.unenroll({ factorId: f.id })); await db.auth.refreshSession(); reload(); }, { confirm: "Remove this device? You will need another one to use admin access." })]], totp),
     h("p", { class: "actions" }, action(totp.length ? "Add a device" : "Set up two-step login", enrol, { kind: totp.length ? "" : "primary" })));
 }
 
@@ -67,7 +67,7 @@ export async function account() {
   const PATH = { pending: "Waiting for the club's admin", cooling_off: "Waiting out the 72 hours", granted: "Granted", blocked: "Blocked, now with the system admin", fallback: "With the system admin" };
   return [head("My account", h("p", null, `Signed in as ${state.user.email}.`)),
     await twoStep(),
-    panel("My roles", table([["Role", (r) => r.label], ["For", (r) => r.org_name], ["Status", (r) => (r.active ? badge("Active") : "Locked until you finish two-step login")]], state.roles, "You have no roles yet. If you were invited, check that you signed in with the same email address.")),
+    panel("My access", table([["Access", (r) => r.label], ["For", (r) => r.org_name], ["Status", (r) => (r.active ? badge("Active") : "Locked until you finish two-step login")]], state.roles, "You have no access yet. If you were invited, check that you signed in with the same email address.")),
     panel("Ask for club access", h("p", null, "Use this if you help run a club that is already listed."), requests.length > 0 && table([["Club", (r) => clubs.find((c) => c.id === r.club_id)?.name], ["Asked", (r) => sys(date(r.created_at))], ["Status", (r) => PATH[r.status]]], requests),
       form([{ name: "p_club_id", label: "Club", type: "select", required: true, blank: "Choose a club", options: clubs.map((c) => [c.id, `${c.name}, ${c.state_code}`]) }, { name: "p_message", label: "Who are you at the club?", type: "textarea", max: 2000, rows: 2, wide: true }], null,
         { label: "Ask for access", submit: async (v) => { const r = await rpc("request_club_access", v); toast(PATH[r]); refresh(); } })),

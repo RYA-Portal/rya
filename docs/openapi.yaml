@@ -108,7 +108,7 @@ components:
       properties:
         ext_id: { type: string }
         name: { type: string }
-        title: { type: string, examples: [Commodore] }
+        title: { type: string, examples: [Commodore], description: "The name of a role in your club. One that is not in your list of roles yet is added to it. Member is refused, because every current member has that role." }
         email: { type: string, format: email, description: Never shown in public }
         show_public: { type: boolean, default: true }
         from: { type: string, format: date }

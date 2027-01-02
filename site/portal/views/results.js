@@ -49,7 +49,7 @@ async function allCards(o) {
 // ------------------------------------------------------------ one event
 async function sheet(o, id, params) {
   const [[e], all] = await Promise.all([run(db.from("events").select("id,name,start_date,end_date,tier,state_id,org_id,class_ids,status,results_url,venue_text,venues(name)").eq("id", id)), rpc("results_sheet", { p_event_id: id })]);
-  if (!e) throw new AppError("This event was not found, or your role does not open it.");
+  if (!e) throw new AppError("This event was not found, or your access does not open it.");
   const sets = all.sets, draft = sets.find((s) => s.status === "draft"), wait = sets.find((s) => ["provisional", "submitted"].includes(s.status)), out = sets.find((s) => s.status === "published"), down = sets.find((s) => s.status === "withdrawn");
   const here = `/org/${o.id}/results/${id}`, write = all.write && all.open && all.source === "portal" && e.status !== "withdrawn";
   const asked = sets.find((s) => String(s.version) === params.get("v")), show = asked ?? draft ?? wait ?? out ?? down, editing = write && wait?.status !== "submitted" && params.has("edit"), away = !sets.length && e.results_url;

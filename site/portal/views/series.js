@@ -46,10 +46,10 @@ async function format(o, f) {
 
 // ------------------------------------------------------------ one series
 async function oneSetup(o, id) {
-  if (!runsResults(o)) throw new AppError("Your role does not open the settings of a series.");
+  if (!runsResults(o)) throw new AppError("Your access does not open the settings of a series.");
   const add = id === "new", [[s], formats, seasons, slots] = await Promise.all([add ? [null] : run(db.from("series").select("*").eq("id", id)), run(db.from("racing_formats").select("id,name,active").or(`org_id.is.null,org_id.eq.${o.id}`).order("name")),
     run(db.from("seasons").select("id,label,start_date,end_date").eq("org_id", o.type === "club" ? o.state_id : o.id).order("start_date", { ascending: false })), o.type === "club" ? run(db.from("club_series").select("id,name,class_id,active").eq("club_id", o.id).order("name")) : []]);
-  if (!add && !s) throw new AppError("This series was not found, or your role does not open it.");
+  if (!add && !s) throw new AppError("This series was not found, or your access does not open it.");
   const now = seasons.find((x) => x.start_date <= today() && x.end_date >= today());
   const settings = form([{ name: "name", label: "Name", required: true, max: 80, wide: true }, { name: "season_id", label: "Season", type: "select", required: true, disabled: !add, options: seasons.map((x) => [x.id, x.label]) }, slots.length > 0 && { name: "club_series_id", label: "Race days", type: "select", blank: "Chosen one by one", options: slots.filter((x) => x.active || x.id === s?.club_series_id).map((x) => [x.id, `All of ${x.name}`]), hint: "From your Season screen." },
     { name: "format_id", label: "Format", type: "select", required: true, options: formats.filter((f) => f.active || f.id === s?.format_id).map((f) => [f.id, f.name]) }, { name: "drop_after", label: "Drop the worst race days after", ...DROPS }, { name: "min_races", label: "Fewest races for a place at the end", type: "number", min: "0", maxValue: "50" }, { name: "eligible_starters", label: "Boats entered in the series", type: "number", min: "1", maxValue: "500", hint: "Only for a format that follows turnout." },
@@ -64,7 +64,7 @@ async function oneSetup(o, id) {
 export async function series(o, id) {
   const mine = runsResults(o), [[s], saved, formats, seasons, [st]] = await Promise.all([run(db.from("series").select("*,series_events(event_id,races)").eq("id", id)), rpc("series_table", { p_id: id }), run(db.from("racing_formats").select("id,name").or(`org_id.is.null,org_id.eq.${o.id}`)),
     run(db.from("seasons").select("id,label,start_date,end_date").eq("org_id", o.type === "club" ? o.state_id : o.id)), o.type === "club" ? run(db.from("states_public").select("slug").eq("id", o.state_id)) : []]);
-  if (!s) throw new AppError("This series was not found, or your role does not open it.");
+  if (!s) throw new AppError("This series was not found, or your access does not open it.");
   const format = formats.find((f) => f.id === s.format_id);
   const season = seasons.find((x) => x.id === s.season_id);
   const cell = (l, d) => { const x = l.days.find((y) => y.event === d.event); if (!x) return ""; return x.dropped ? h("s", null, num(x.nett)) : num(x.nett); };

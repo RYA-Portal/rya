@@ -89,7 +89,7 @@ function watch(box, o, fixed) {
 }
 
 export async function eventNew(o) {
-  if (!canCalendar(o)) throw new AppError("Your role does not allow adding events here.");
+  if (!canCalendar(o)) throw new AppError("Your access does not allow adding events here.");
   const look = await lookups(o), clash = h("div", { class: "wide" }), draft = look.plans.find((p) => p.status === "draft");
   const el = form([...fields(o, look), clash], { schedule_id: draft?.id, org_id: o.id, tier: "state", class_ids: o.type === "class" ? state.classes.filter((c) => c.org_id === (o.state_id ? o.parent_id : o.id)).map((c) => c.id) : [], show_on_state: o.type === "class" }, { label: "Add event", change: watch(clash, o), submit: async (v) => {
     const row = await save(db.from("events").insert({ ...tidy(v), org_id: v.org_id ?? o.id, tier: atClub(o) ? "club" : v.tier ?? "national", ...(o.type === "state" && { state_id: o.id }), source: "portal" })); toast("Event added"); go(`/org/${o.id}/event/${row.id}`); } });
@@ -98,7 +98,7 @@ export async function eventNew(o) {
 
 export async function event(o, id) {
   const [[e], [move], log, links, nors, sets] = await Promise.all([run(db.from("events").select("*,venues(name),schedules(name,status)").eq("id", id)), run(db.from("event_reschedules").select("*").eq("event_id", id).eq("status", "pending")), run(db.from("event_audit").select("*").eq("event_id", id).order("at", { ascending: false }).limit(50)), run(db.from("msr_event_links").select("*").eq("event_id", id)), run(db.from("nors").select("version,status").eq("event_id", id).neq("status", "replaced").order("version")), run(db.from("result_sets").select("version,status").eq("event_id", id).neq("status", "replaced").order("version"))]);
-  if (!e) throw new AppError("This event was not found, or your role does not open it.");
+  if (!e) throw new AppError("This event was not found, or your access does not open it.");
   const feed = e.tier === "club" && (await feedClub(e.org_id)), write = mayWrite(e) && !feed, closed = ["withdrawn", "completed"].includes(e.status), draft = e.schedules?.status === "draft";
   const locked = e.tier !== "club" && !draft, look = write && !closed ? await lookups(o) : null, clash = h("div", { class: "wide" });
   const canMove = e.tier !== "club" && !draft && ["provisional", "sanctioned", "postponed"].includes(e.status) && (write || has(e.org_id, "club_admin", "race_officer"));

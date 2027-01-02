@@ -142,7 +142,7 @@ async function route() {
     if (o && ["results", "series", "ranking"].includes(screen) && bits[3]) return show(await results(o, bits[3], screen, bits[4]));
     if (o && screen === "nor") return show(await nor(o, bits[3]));
     if (o && SCREENS[screen]?.[2](o)) return show(await SCREENS[screen][1](o, bits[3]));
-    show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your role does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);
+    show([h("h1", null, "Not available"), h("p", null, "This page does not exist, or your access does not open it."), h("p", null, h("a", { href: "#/" }, "Go to Home"))]);
   } catch (e) { show([h("h1", null, "This page did not load"), problem(e), h("p", null, h("button", { type: "button", class: "btn", onclick: route }, "Try again"))]); }
 }
 

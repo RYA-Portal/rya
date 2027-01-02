@@ -48,7 +48,7 @@ select is(pg_temp.save('boat-a', null, '{"hrn":"AUS101"}'), 'Choose a class', 'a
 select matches(pg_temp.save('boat-a', null, '{"class":"IOM","hrn":"n/a"}'), 'at least one digit', 'a hull number has a digit');
 select is(pg_temp.save('boat-a', null, '{"class":"Tugboat"}'), 'That class is not in the Portal', 'and one the Portal knows');
 select is(pg_temp.save('boat-a', null, '{"class":"IOM"}', 'bob'), 'Choose an owner from the club''s members', 'the owner is one of the club''s members');
-select is(pg_temp.save('boat-b', null, '{"class":"IOM"}'), 'Your role cannot change boats here', 'a club cannot add to another club');
+select is(pg_temp.save('boat-b', null, '{"class":"IOM"}'), 'You cannot change boats here', 'a club cannot add to another club');
 insert into kv values ('b2', pg_temp.save('boat-a', null, '{"class":"IOM","sail_no":"5"}', 'annT'));
 select is((select registration || ' ' || sail_no_type from boat_list(pg_temp.t('boat-a')) where hrn is null), 'no_hull_number club', 'a boat with no hull number is unregistered, and gets a club number');
 select is(length(pg_temp.save('boat-a', 'b2', '{"hrn":"AUS200","sail_no":"55"}')), 36, 'the hull number arrives later');

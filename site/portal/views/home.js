@@ -4,7 +4,7 @@ import { dates, db, state, h, run, rpc, all, live, org, panel, none, isSystem, c
 export async function home() {
   const renew = state.membersOpen ? (await rpc("my_renewals")).map((r) => h("li", null, icon("ticket"), h("a", { href: "#/join" }, `Renew at ${r.club} for ${r.season}`))) : [];
   const racing = (await rpc("race_days")).filter((d) => d.start_date <= today() && d.end_date >= today()).map((d) => h("li", null, icon("flag"), h("a", { href: `raceday/#/${d.id}` }, `Race day: ${d.name}`)));
-  if (!state.roles.length) return [head("Welcome"), h("p", null, state.membersOpen ? "Members see and change their own details, boats and privacy choices in My sailing record." : "You are signed in, and you have no role yet."), h("ul", { class: "todo" }, racing, renew,
+  if (!state.roles.length) return [head("Welcome"), h("p", null, state.membersOpen ? "Members see and change their own details, boats and privacy choices in My sailing record." : "You are signed in, and you have no access yet."), h("ul", { class: "todo" }, racing, renew,
     state.membersOpen && h("li", null, icon("sailboat"), h("a", { href: "#/record" }, "Open My sailing record")),
     state.membersOpen && h("li", null, icon("ticket"), h("a", { href: "#/join" }, "Join a club, renew, or see your application")),
     h("li", null, icon("key-round"), h("a", { href: "#/account" }, "Ask for access to your club, or register a new one")), h("li", null, icon("life-buoy"), h("a", { href: "#/support" }, "Raise a support ticket")))];

@@ -56,7 +56,7 @@ function explain(e) {
   if (e.code === "23514") return "One of the values is not allowed. Check that dates and times are in order and that web addresses start with https://.";
   if (e.code === "23502") return "Fill in the required fields.";
   if (e.code === "23503") return "Something else still uses this, so it cannot be removed.";
-  if (e.code === "42501" && /row-level security|permission denied/.test(e.message)) return "Your role does not allow that here.";
+  if (e.code === "42501" && /row-level security|permission denied/.test(e.message)) return "Your access does not allow that here.";
   if (e.message === "Failed to fetch" || e.name === "AuthRetryableFetchError") return "The Portal could not reach the database. Check your connection and try again.";
   return e.message ?? "Something went wrong.";
 }
@@ -69,7 +69,7 @@ export async function run(query) {
 /** A write that the access rules filter out changes no rows and raises no error, so an empty result is a refusal. */
 export async function save(query, columns = "*") {
   const rows = await run(query.select(columns));
-  if (!rows.length) throw new AppError("Nothing was saved. Your role does not allow that here, or the record has changed.");
+  if (!rows.length) throw new AppError("Nothing was saved. Your access does not allow that here, or the record has changed.");
   return rows[0];
 }
 export const rpc = (name, args) => run(db.rpc(name, args));

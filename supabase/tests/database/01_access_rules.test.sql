@@ -337,6 +337,35 @@ set local role anon;
 select is(pg_temp.try('select 1 from public.org_contacts') || pg_temp.try('select 1 from public.positions'), '4250142501', 'visitors read no contacts');
 reset role;
 
+-- ------------------------------------------------------------ roles
+insert into org_roles (org_id, name) select pg_temp.o(k), 'Role of ' || k from (values ('test-a'),('test-b'),('test-w'),('nsw'),('arya')) x(k);
+-- For clubs A, B and W, the State NSW and ARYA: whose roles they read, then where they add, change and delete one.
+create function pg_temp.roles_of(k text, r text, w text) returns setof text language plpgsql as $$
+declare a text := ''; b text := ''; c text := ''; d text := ''; n text; x text;
+begin
+  perform pg_temp.login(k, 'aal2');
+  foreach n in array array['test-a','test-b','test-w','nsw','arya'] loop
+    a := a || (select count(*) from org_roles where org_id = pg_temp.o(n) and name = 'Role of ' || n);
+    x := pg_temp.try(format('insert into org_roles (org_id, name) values (%L, %L)', pg_temp.o(n), 'Added')); b := b || case x when '42501' then '0' when '1' then '1' else '?' end;
+    x := pg_temp.try(format('update org_roles set purpose = %L where org_id = %L and name = %L', 'Mine', pg_temp.o(n), 'Role of ' || n)); c := c || case when x in ('0','1') then x else '?' end;
+    x := pg_temp.try(format('delete from org_roles where org_id = %L and name = %L', pg_temp.o(n), 'Added')); d := d || case when x in ('0','1') then x else '?' end;
+  end loop;
+  return next is(a, r, k || ' reads roles: ' || r);
+  return next is(concat_ws(' ', b, c, d), concat_ws(' ', w, w, w), k || ' adds, changes and deletes roles: ' || w);
+  return next is(pg_temp.try(format('update org_roles set org_id = %L', pg_temp.o('test-b'))), '42501', k || ' moves no role to another club');
+  perform pg_temp.logout();
+end $$;
+select x.* from (values ('sys','11111','11111'), ('arya','11111','00011'), ('nsw','11010','11010'), ('regNsw','11010','00000'), ('wa','00100','00100'),
+  ('clubA','10000','10000'), ('secA','10000','00000'), ('race','10000','00000'), ('clubB','01000','01000'), ('class','00000','00000'), ('nobody','00000','00000')) v(k, r, w), pg_temp.roles_of(v.k, v.r, v.w) x;
+create temp table a_role as select name, id from org_roles where name in ('Role of test-a', 'Role of test-b'); grant select on a_role to authenticated;
+select pg_temp.login('clubA');
+select is(pg_temp.try(format('insert into officials (org_id, person_name, role_id) values (%L, %L, %L)', pg_temp.o('test-a'), 'Bo Bell', (select id from a_role where name = 'Role of test-a'))), '1', 'a club admin puts someone in a role');
+select is(pg_temp.try(format('insert into officials (org_id, person_name, role_id) values (%L, %L, %L)', pg_temp.o('test-a'), 'Bo Bell', (select id from a_role where name = 'Role of test-b'))), '22023', 'and not in a role of another club');
+select pg_temp.logout();
+set local role anon;
+select is(pg_temp.try('select 1 from public.org_roles'), '42501', 'visitors read no roles');
+reset role;
+
 -- ------------------------------------------------------------ the parts a club sees
 insert into org_modules (org_id, module) values (pg_temp.o('test-a'), 'racing'), (pg_temp.o('test-b'), 'racing');
 -- For clubs A and B: how many club's parts they read, then whether a direct write is refused.
