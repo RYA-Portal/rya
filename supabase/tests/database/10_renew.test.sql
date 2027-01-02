@@ -110,8 +110,8 @@ select is(pg_temp.try(format('select withdraw_application(%L)', (select x ->> 'i
 select is(pg_temp.offered(), 'Renew Club A: Fi Fam, Jo Fam, Lil Fam', 'and can start again');
 
 -- ------------------------------------------------------------ the club renews for its members
-select pg_temp.login('race'); select is(renewal_list(pg_temp.t('renew-a')), null, 'a race officer does not see the list'); select is(pg_temp.club_renews('full', array['paper']), 'Your role cannot renew members', 'and renews nobody');
-select pg_temp.login('secB'); select is(renewal_list(pg_temp.t('renew-a')), null, 'nor does another club'); select is(pg_temp.club_renews('full', array['paper']), 'Your role cannot renew members', 'which renews nobody here');
+select pg_temp.login('race'); select is(renewal_list(pg_temp.t('renew-a')), null, 'a race officer does not see the list'); select is(pg_temp.club_renews('full', array['paper']), 'You cannot renew members', 'and renews nobody');
+select pg_temp.login('secB'); select is(renewal_list(pg_temp.t('renew-a')), null, 'nor does another club'); select is(pg_temp.club_renews('full', array['paper']), 'You cannot renew members', 'which renews nobody here');
 select pg_temp.login('sec');
 select is((select concat_ws(' ', j ->> 'season', j ->> 'renewed', (select string_agg(x ->> 'name', ', ') from jsonb_array_elements(j -> 'left') x)) from (select renewal_list(pg_temp.t('renew-a')) j) z), '2091-92 2 Fi Fam, Jo Fam, Lil Fam, Liv Life, Pat Paper, Bob Renew, Cy Renew', 'the secretary sees who has not renewed');
 select is((select string_agg(x ->> 'name', ', ') from jsonb_array_elements(renewal_list(pg_temp.t('renew-a')) -> 'left') x where not (x ->> 'told')::boolean), 'Pat Paper', 'and who gets no email');

@@ -45,10 +45,10 @@ select is(pg_temp.up('[{"c":"a","person_key":"9","given_name":"Wes","family_name
 select is(pg_temp.up('[{"c":"b","given_name":"Thomas","family_name":"Numb","email":"tom@number.example","person_key":"7"},{"c":"c","person_key":"7","given_name":"Thomas","family_name":"Numb","email":"tom@number.example"}]') like '2 unchanged; 3 created', true, 'someone the State has already is followed to a new club');
 select is(pg_temp.err(format('select import_state_members(%L, %L, ''[{"line":2,"club_id":"%s","given_name":"X","family_name":"Y"}]'')', pg_temp.t('nsw'), pg_temp.t('season'), pg_temp.t('num-w'))), 'Every row needs a club in this State', 'not for a club of another State');
 select pg_temp.login('e2');
-select is(pg_temp.err(format('select import_state_members(%L, %L, ''[]'')', pg_temp.t('nsw'), pg_temp.t('season'))), 'Your role cannot upload a list here', 'a club cannot upload for the State');
-select is(pg_temp.err(format('select state_member_list(%L, %L)', pg_temp.t('nsw'), pg_temp.t('season'))), 'Your role cannot see this list', 'or see the State''s people');
+select is(pg_temp.err(format('select import_state_members(%L, %L, ''[]'')', pg_temp.t('nsw'), pg_temp.t('season'))), 'You cannot upload a list here', 'a club cannot upload for the State');
+select is(pg_temp.err(format('select state_member_list(%L, %L)', pg_temp.t('nsw'), pg_temp.t('season'))), 'You cannot see this list', 'or see the State''s people');
 select pg_temp.login('e3');
-select is(pg_temp.err(format('select state_member_list(%L, %L)', pg_temp.t('nsw'), pg_temp.t('season'))), 'Your role cannot see this list', 'nor can another State');
+select is(pg_temp.err(format('select state_member_list(%L, %L)', pg_temp.t('nsw'), pg_temp.t('season'))), 'You cannot see this list', 'nor can another State');
 
 -- ------------------------------------------------------------ the State's number
 select pg_temp.logout();

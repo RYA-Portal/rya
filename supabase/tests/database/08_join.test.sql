@@ -72,9 +72,9 @@ select matches(pg_temp.settings('join-a', '{"eft_name":"Join Club A","eft_bsb":"
 select is(pg_temp.settings('join-a', '{"eft_name":"Join Club A","eft_bsb":"123456","eft_account":"12 3456"}'), '', 'spaces are tidied');
 select is((select eft_bsb || ' ' || eft_account from membership_settings where org_id = pg_temp.t('join-a')), '123-456 123456', 'and the BSB gets its dash');
 select is(pg_temp.settings('join-a', '{"is_open":true}'), '', 'then it opens');
-select is(pg_temp.settings('join-b', '{"is_open":true}'), 'Your role cannot change these settings', 'but not another club');
+select is(pg_temp.settings('join-b', '{"is_open":true}'), 'You cannot change these settings', 'but not another club');
 select pg_temp.login('sec');
-select is(pg_temp.settings('join-a', '{"eft_name":"Me","eft_bsb":"999999","eft_account":"999999"}'), 'Your role cannot change these settings', 'a membership secretary cannot change the bank account');
+select is(pg_temp.settings('join-a', '{"eft_name":"Me","eft_bsb":"999999","eft_account":"999999"}'), 'You cannot change these settings', 'a membership secretary cannot change the bank account');
 select pg_temp.login('tre');
 select is(pg_temp.settings('join-a', '{"eft_name":"Join Club A","eft_bsb":"123456","eft_account":"654321"}'), '', 'a treasurer can');
 select pg_temp.login('race');

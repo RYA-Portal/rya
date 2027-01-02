@@ -17,7 +17,7 @@ export async function support() {
 }
 export async function ticket(id) {
   const [[t], notes] = await Promise.all([run(db.from("tickets").select("*").eq("id", id)), run(db.from("ticket_messages").select("*").eq("ticket_id", id).order("created_at"))]);
-  if (!t) throw new AppError("This ticket was not found, or your role does not open it.");
+  if (!t) throw new AppError("This ticket was not found, or your access does not open it.");
   const mine = t.raised_by === state.user.id, to = org(t.assigned_org_id), handler = isSystem() || (to && canEdit(to)), closed = t.status === "closed";
   const fields = [{ name: "p_body", label: "Reply", type: "textarea", required: true, rows: 4, max: 10000, wide: true }, handler && !mine && { name: "p_internal", label: "Internal note, hidden from the person who asked", type: "checkbox" }, handler && { name: "p_status", label: "Then set the status to", type: "select", blank: "Set it for me", options: [["open", "Open"], ["waiting", "Waiting for them"], ["resolved", "Resolved"], ["closed", "Closed"]] }];
   return [head(t.subject, sys(t.ref), h("p", { class: "tags" }, badge(words(t.status), tone(t.status)), badge(CATEGORY.find(([c]) => c === t.category)?.[1] ?? words(t.category)), t.priority === "high" && badge("High", "b-withdrawn"))),

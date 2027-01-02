@@ -55,7 +55,7 @@ function pack(v, n) {
 
 export async function nor(o, id) {
   const [[e], rows, { approver, ...f }] = await Promise.all([run(db.from("events").select("*,venues(name,address),schedules(status)").eq("id", id)), run(db.from("nors").select("*").eq("event_id", id).order("version", { ascending: false })), rpc("nor_facts", { p_event_id: id })]);
-  if (!e) throw new AppError("This event was not found, or your role does not open it.");
+  if (!e) throw new AppError("This event was not found, or your access does not open it.");
   const open = rows.find((n) => ["draft", "submitted", "returned"].includes(n.status)), out = rows.find((n) => n.status === "published"), here = `/org/${o.id}/nor/${id}`;
   const over = ["withdrawn", "completed"].includes(e.status), write = writesNor(e) && !over, starting = new URLSearchParams(location.hash.split("?")[1]).has("new");
   const direct = !approver || approver.id === e.org_id, who = approver?.name, forArya = ["state", "regional"].includes(e.tier);
