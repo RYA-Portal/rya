@@ -1,5 +1,5 @@
 // Starts the Portal: sign in, menu and page address (#/org/<id>/<screen>).
-import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, keepsMembers, runsClass, go, showing } from "./lib.js";
+import { db, state, h, icon, run, rpc, all, problem, org, live, isSystem, isNational, has, canEdit, canCalendar, iconNames, keepsMembers, runsClass, go, showing } from "./lib.js";
 import { forTitle } from "./icons.js";
 import { signIn, secondStep, newPassword, account } from "./views/account.js";
 import { home } from "./views/home.js";
@@ -83,16 +83,16 @@ function tooOld() {
 }
 
 const opened = (on) => { document.body.classList.toggle("menuopen", on); menuButton.setAttribute("aria-expanded", String(on)); };
-menuButton.append(icon("menu")); menuButton.addEventListener("click", () => opened(!document.body.classList.contains("menuopen")));
+iconNames(); menuButton.append(icon("menu")); menuButton.addEventListener("click", () => opened(!document.body.classList.contains("menuopen")));
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menuopen")) { opened(false); menuButton.focus(); } });
 const noMenu = (...kids) => { nav.replaceChildren(...kids); side.replaceChildren(); picker.replaceChildren(); };
 
 function menu(current, screen, look) {
-  // On a narrow window the words of the account links hide, and the title still names them.
+  // With a mouse the words of the menu and the account links hide, and iconNames shows them.
   const mark = (text) => [icon(forTitle(text)), h("span", { class: "t" }, text)], mine = [...new Map(live().map((r) => [r.org_id, org(r.org_id)])).values()].filter(Boolean);
-  const link = (href, text, on) => h("a", { href, title: text, "aria-current": on && "page" }, mark(text));
+  const link = (href, text, on) => h("a", { href, "aria-current": on && "page" }, mark(text));
   nav.replaceChildren(...(state.membersOpen ? [link("#/record", "My sailing record", screen === "record"), link("#/join", "Join or renew", screen === "join")] : []), link("#/inbox", "Inbox", screen === "inbox"), link("#/support", "Support", screen === "support"), link("#/account", "My account", screen === "account"),
-    h("button", { type: "button", title: "Sign out", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, mark("Sign out")));
+    h("button", { type: "button", onclick: () => { history.replaceState(null, "", "#/"); return db.auth.signOut({ scope: "local" }); } }, mark("Sign out")));
   unread();
   if (!mine.length) { side.replaceChildren(); return picker.replaceChildren(); }
   const list = current && !mine.includes(current) ? [current, ...mine] : mine;
@@ -101,7 +101,7 @@ function menu(current, screen, look) {
   const logo = current && logoAddress(look?.logo_url);
   picker.replaceChildren(h("div", { class: "club" }, logo ? h("img", { class: "clublogo", src: logo, alt: "" }) : icon(current ? "flag" : "house"), pick));
   if (!current) return side.replaceChildren();
-  const open = Object.entries(SCREENS).filter(([, s]) => s[2](current)), item = ([k, [text]]) => h("li", null, h("a", { href: `#/org/${current.id}/${k}`, "aria-current": k === screen && "page" }, icon(forTitle(text)), h("span", null, text)));
+  const open = Object.entries(SCREENS).filter(([, s]) => s[2](current)), item = ([k, [text]]) => h("li", null, h("a", { href: `#/org/${current.id}/${k}`, "aria-current": k === screen && "page" }, mark(text)));
   side.replaceChildren(...[...GROUPS.map(([name, keys]) => [name, open.filter(([k]) => keys.includes(k))]), [ITSELF[current.type], open.filter(([k]) => !GROUPED.has(k))]].filter(([, l]) => l.length).flatMap(([name, l]) => [h("h2", null, name), h("ul", null, l.map(item))]));
 }
 
