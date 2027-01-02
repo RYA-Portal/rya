@@ -347,7 +347,7 @@ begin
   foreach n in array array['test-a','test-b','test-w','nsw','arya'] loop
     a := a || (select count(*) from org_roles where org_id = pg_temp.o(n) and name = 'Role of ' || n);
     x := pg_temp.try(format('insert into org_roles (org_id, name) values (%L, %L)', pg_temp.o(n), 'Added')); b := b || case x when '42501' then '0' when '1' then '1' else '?' end;
-    x := pg_temp.try(format('update org_roles set purpose = %L where org_id = %L and name = %L', 'Mine', pg_temp.o(n), 'Role of ' || n)); c := c || case when x in ('0','1') then x else '?' end;
+    x := pg_temp.try(format('update org_roles set positions = 2, purpose = %L where org_id = %L and name = %L', 'Mine', pg_temp.o(n), 'Role of ' || n)); c := c || case when x in ('0','1') then x else '?' end;
     x := pg_temp.try(format('delete from org_roles where org_id = %L and name = %L', pg_temp.o(n), 'Added')); d := d || case when x in ('0','1') then x else '?' end;
   end loop;
   return next is(a, r, k || ' reads roles: ' || r);

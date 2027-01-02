@@ -43,6 +43,11 @@ select is(pg_temp.who('role-a'), 'Cam Modore Commodore president, Kay Cook Measu
 insert into officials (org_id, person_name, title, position_code) values (pg_temp.t('role-a'), 'Ty Tle', 'Patron', 'president'), (pg_temp.t('role-a'), 'Sec One', 'SECRETARY', null);
 select is((select string_agg(f.title || ' ' || f.position_code || ' ' || r.is_exec, ', ' order by f.title) from officials f join org_roles r on r.id = f.role_id where f.org_id = pg_temp.t('role-a') and person_name in ('Ty Tle','Sec One')), 'Patron president true, Secretary secretary true', 'a title finds its role, or adds it');
 
+-- ------------------------------------------------------------ how many people it is for
+select is((select string_agg(name || ' ' || positions, ', ' order by sort) from org_roles where org_id = pg_temp.t('role-b') and is_committee), 'President 1, Vice president 1, Club captain 1, Secretary 1, Treasurer 1, Committee member 3', 'a committee starts with three ordinary members, and one of each other role');
+select matches(pg_temp.change('role-a', 'Secretary', 'positions = 0'), 'positions_check', 'a role is for at least one person');
+select is(pg_temp.join_role('role-a', 'Sec Two', pg_temp.role('role-a', 'Secretary')), 'ok', 'two people can have a role for one while they change over');
+
 -- ------------------------------------------------------------ what stays
 select is(pg_temp.drop_role('role-a', 'Measurer'), 'Someone has this role, or had it before. Take away the tick at In use instead', 'a role with someone in it stays');
 select is(pg_temp.change('role-a', 'Measurer', 'active = false'), 'Someone has this role now. Set their Until date first', 'and stays in use');
