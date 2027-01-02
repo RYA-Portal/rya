@@ -265,12 +265,7 @@ Results are closed in every State until someone opens them, because they show pe
 1. Do the first two steps of section 8. The privacy policy has to say that results show members' names, and that each member chooses how in My sailing record.
 2. Give a State results approver, or a State admin, two-step login. They approve the results of State and Regional events.
 
-Results have no button yet. Run this in the Supabase SQL editor, with the State's web name. For events that ARYA hosts itself use `type = 'national'`. To close it again, use `false`: that takes every result off the site and keeps the records.
-
-```sql
-update public.feature_flags set enabled = true
-where key = 'results' and scope_org_id = (select id from public.orgs where type = 'state' and slug = 'nsw');
-```
+Then a system admin opens **ARYA > System > Results** in the Portal, presses **Open results** beside the State, and confirms each check. The line for ARYA is for the events it hosts itself. None can be opened without a published privacy policy of its own, which is written under **Help and privacy**. **Close results** closes it again: that takes every result off the public site, which follows within the hour, and keeps the records. The Change log keeps who did it.
 
 - A club's race officers, results officers and admins enter results in **Results**, or read them from a CSV or a race day file. A club day is published when they finish it.
 - On the day they can record races at the lake with **Race day**, on a phone, with or without a signal. **Practice** on that page saves nothing.

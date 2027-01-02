@@ -297,7 +297,7 @@ test("a system admin opens and closes a State's member records, after the checks
   const st = id("tas"), on = () => sql(`select enabled from public.feature_flags where key = 'members' and scope_org_id = '${st}'`);
   await makeUser(mail("opener"), "arya", "system_admin");
   const others = sql(`select coalesce(string_agg(quote_literal(r.id), ','), 'null') from public.user_roles r join auth.users u on u.id = r.auth_user_id where r.role = 'system_admin' and r.ends_at is null and u.email <> '${mail("opener")}'`);
-  const s = await open(mail("opener")), line = s.locator("section", { hasText: "While a State is closed" }).locator("tr", { hasText: "Tasmania" }), box = s.locator("dialog").last();
+  const s = await open(mail("opener")), line = s.locator("section", { hasText: "nobody can add members or boats there" }).locator("tr", { hasText: "Tasmania" }), box = s.locator("dialog").last();
   try {
     if (others !== "null") sql(`update public.user_roles set ends_at = now() where id in (${others})`);
     await twoStep(s); await go(s, `/org/${id("arya")}/system`); await press(line, "Open records"); await box.getByText("Tasmania needs a published privacy policy first.").waitFor(); assert.equal(await box.getByRole("button", { name: "Open member records" }).count(), 0); await press(box, "Close");
@@ -309,6 +309,24 @@ test("a system admin opens and closes a State's member records, after the checks
     await press(line, "Close records"); await press(box, "Close records"); await toast(s, "Saved"); await line.getByText("Closed").waitFor(); assert.equal(on(), "f"); assert.equal(await s.locator("#usernav").getByText("My sailing record").count(), 0);
     assert.equal(sql(`select count(*) from public.audit_log where table_name = 'feature_flags' and org_id = '${st}'`) !== "0", true, "the change log has it");
   } finally { sql(`update public.feature_flags set enabled = false where key = 'members'; delete from public.privacy_policies where version = 't-${run}'`); if (others !== "null") sql(`update public.user_roles set ends_at = null where id in (${others})`); }
+});
+
+test("a system admin opens and closes a State's results, after the checks", async () => {
+  const st = id("tas"), on = () => sql(`select enabled from public.feature_flags where key = 'results' and scope_org_id = '${st}'`), before = on();
+  await makeUser(mail("resopen"), "arya", "system_admin"); await makeUser(mail("resread"), "arya", "arya_admin");
+  const s = await open(mail("resopen")), part = (p) => p.locator("section", { hasText: "nobody can save results there" }), line = part(s).locator("tr", { hasText: "Tasmania" }), box = s.locator("dialog").last();
+  try {
+    sql(`update public.feature_flags set enabled = false where key = 'results' and scope_org_id = '${st}'`);
+    await twoStep(s); await go(s, `/org/${id("arya")}/system`); await part(s).locator("tr", { hasText: "Australian Radio Yachting" }).getByRole("button", { name: "Open results" }).waitFor();
+    await press(line, "Open results"); await box.getByText("Tasmania needs a published privacy policy first.").waitFor(); assert.equal(await box.getByRole("button", { name: "Open results" }).count(), 0); await press(box, "Close");
+    sql(`insert into public.privacy_policies (org_id, version, body_md, status, effective_from) values ('${st}', 'r-${run}', 'Text', 'published', current_date)`);
+    await press(line, "Open results"); await box.getByText(`version r-${run}`).waitFor(); await box.locator("[name=policy]").check(); await press(box, "Open results"); assert.equal(await box.locator("[name=approver]:invalid").count(), 1, "every check has to be ticked"); assert.equal(on(), "f");
+    await box.locator("[name=approver]").check(); if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/open-results.png` });
+    await press(box, "Open results"); await toast(s, "Saved"); await line.getByText("Open", { exact: true }).first().waitFor(); assert.equal(on(), "t");
+    if (process.env.SHOTS) await part(s).screenshot({ path: `${process.env.SHOTS}/results-switch.png` });
+    const n = await open(mail("resread")); await twoStep(n); await go(n, `/org/${id("arya")}/system`); await part(n).locator("tr", { hasText: "Tasmania" }).waitFor(); assert.equal(await part(n).getByRole("button").count(), 0, "only a system admin has the buttons");
+    await press(line, "Close results"); await press(box, "Close results"); await toast(s, "Saved"); await line.getByText("Closed").waitFor(); assert.equal(on(), "f");
+  } finally { sql(`update public.feature_flags set enabled = ${before === "t"} where key = 'results' and scope_org_id = '${st}'; delete from public.privacy_policies where version = 'r-${run}'`); }
 });
 
 test("the State uploads one member file for all its clubs", async () => {
