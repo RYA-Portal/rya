@@ -1,13 +1,14 @@
 // No database needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ics, fold } from "../scripts/lib/ics.mjs";
 import { summary, weather } from "../scripts/lib/weather.mjs";
 import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { fromJurySheet, fromMsr, fromMsrTable, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
-import { classSail, CLASS_HUES, contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
+import { classIcon, CLASS_HUES, contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
 const make = (e) => ics([{ ...base, ...e }], { name: "Test", url: (x) => `https://x.example/events/${x.id}/` });
@@ -170,7 +171,7 @@ test("weather: no place, no forecast, and a service that fails does not stop the
   const two = await ask({ clubs: [{ id: "c1" }, { id: "c2" }], venues: [lake, { ...lake, org_id: "c2", lat: -32 }] }, [sheet(), sheet({ weather_code: null })]); assert.equal(two.out.c1.days[0].sky, "Showers"); assert.equal(two.out.c2.days[0].sky, null);
 });
 
-test("each class has its own mark on its sail, and a class with no mark gets a plain one", () => {
-  const plain = classSail("NEW"); assert.equal(classSail(), plain);
-  const marks = CLASS_HUES.map(classSail); assert.equal(new Set(marks).size, CLASS_HUES.length); for (const [i, d] of marks.entries()) assert.ok(d.startsWith(plain) && d !== plain, CLASS_HUES[i]);
+test("each class has one drawing in classes.svg, and a new class gets none", () => {
+  const drawn = [...readFileSync(new URL("../site/assets/classes.svg", import.meta.url), "utf8").matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(drawn.toSorted(), CLASS_HUES.map(classIcon).toSorted()); assert.equal(new Set(drawn).size, CLASS_HUES.length); assert.equal(classIcon("NEW"), ""); assert.equal(classIcon(), "");
 });

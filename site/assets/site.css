@@ -78,7 +78,7 @@ main > .wrap:last-child { padding-bottom: 4rem; }
 .what strong { display: block; font-size: 1.15rem; line-height: 1.3; } .where { color: var(--dim); display: flex; flex-wrap: wrap; column-gap: 1.1rem; }
 .moved { display: block; color: var(--warn); } .off .what strong, .off .when b { text-decoration: line-through; opacity: .75; }
 .tags { display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: center; margin: 0; }
-.cls { display: inline-flex; align-items: center; gap: .3rem; font-weight: 650; font-stretch: 75%; white-space: nowrap; } .cls .sail { height: 1.35rem; width: auto; fill: var(--sail); }
+.cls { display: inline-flex; align-items: center; gap: .3rem; font-weight: 650; font-stretch: 75%; white-space: nowrap; } .cls .sail { height: 1.35rem; width: auto; fill: var(--dim); } .cls .emblem { height: 1.35rem; width: 2.25rem; flex: none; }
 .cname { color: var(--dim); margin-right: 1rem; }
 .badge { font-size: .9rem; font-weight: 600; border-radius: 4px; padding: .1rem .5rem; background: #ffd9a8; color: #3a1a05; white-space: nowrap; } .badge.plain { background: var(--line); color: var(--foam); } .b-withdrawn, .b-postponed { background: #ffb4a0; color: #3d0d00; }
 
