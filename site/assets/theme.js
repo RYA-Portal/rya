@@ -11,6 +11,8 @@ export const SECTIONS = [["events", "Next on the water"], ["results", "Latest re
 export const PAGES = [["events", "Calendar"], ["join", "Join"], ["about", "About"]];
 /** The order of the sail colours, c0 to c11 in site.css. A class keeps its colour at every club. */
 export const CLASS_HUES = ["IOM", "10R", "A", "RM", "DF65", "DF95", "RCL", "SOL", "GEN", "EC12", "WW", "1.5M"];
+/** The name of a class's drawing in classes.svg, or nothing for a class with no drawing, which gets a plain sail. */
+export const classIcon = (code) => (CLASS_HUES.includes(code) ? code.toLowerCase().replace(/\W/g, "-") : "");
 /** What a club has until it chooses. The same as the defaults in the database. */
 export const DEFAULTS = { theme: "harbour", appearance: "dark", font: "kedebideri", spacing: "compact", icons: "filled", home_layout: "a", brand_colour: "#0f3550", accent_colour: "#5eead4", home_sections: ["events", "results", "membership"], pages: ["events", "join", "about"] };
 
