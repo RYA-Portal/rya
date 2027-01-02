@@ -1,7 +1,7 @@
 // Building blocks for every Portal screen. Text always goes in as text, never as HTML.
 import { md } from "../assets/md.js";
 import { report } from "../assets/report.js";
-import { CLASS_HUES } from "../assets/theme.js";
+import { CLASS_HUES, classSail } from "../assets/theme.js";
 import { forBadge, forButton, forField, forTitle } from "./icons.js";
 const { createClient } = window.supabase;
 const cfg = window.RYA ?? {};
@@ -43,8 +43,8 @@ function drawing(cls, view, part, attrs, label) {
 }
 /** An icon from icons.svg. Give it a label only when no word stands beside it. */
 export const icon = (name, label) => drawing("i", "0 0 24 24", "use", { href: `${SPRITE}#${name}` }, label);
-/** The sail of a class, in the same colour as on the public site. */
-export const sail = (code, label) => drawing(`sail c${CLASS_HUES.indexOf(code)}`, "0 0 24 36", "path", { d: "M4 34V2c9 8 15 19 16 32z" }, label);
+/** The icon of a class: its sail colour and its mark, the same as on the public site. */
+export const sail = (code, label) => drawing(`sail c${CLASS_HUES.indexOf(code)}`, "0 0 24 24", "path", { "fill-rule": "evenodd", d: classSail(code) }, label);
 /** A value the Portal works out or records, in typewriter lettering. Never for a label, or for anything a person can type. */
 export const sys = (value, why) => (value == null || value === "" ? "" : h("span", { class: "sys", title: why }, String(value)));
 export const richText = (src) => { const d = h("div", { class: "prose" }); d.innerHTML = md(src ?? "", 3); return d; };  // md() escapes everything it is given

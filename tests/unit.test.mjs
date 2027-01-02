@@ -7,7 +7,7 @@ import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { fromJurySheet, fromMsr, fromMsrTable, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
-import { contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
+import { classSail, CLASS_HUES, contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
 const make = (e) => ics([{ ...base, ...e }], { name: "Test", url: (x) => `https://x.example/events/${x.id}/` });
@@ -168,4 +168,9 @@ test("weather: no place, no forecast, and a service that fails does not stop the
   let n = 0; assert.deepEqual((await ask({}, null, { get: async () => { n++; return { ok: false, status: 429 }; } })).out, {}); assert.equal(n, 2, "it asks twice");
   assert.deepEqual((await ask({}, [sheet(), sheet()])).out, {}, "an answer that does not match is not used");
   const two = await ask({ clubs: [{ id: "c1" }, { id: "c2" }], venues: [lake, { ...lake, org_id: "c2", lat: -32 }] }, [sheet(), sheet({ weather_code: null })]); assert.equal(two.out.c1.days[0].sky, "Showers"); assert.equal(two.out.c2.days[0].sky, null);
+});
+
+test("each class has its own mark on its sail, and a class with no mark gets a plain one", () => {
+  const plain = classSail("NEW"); assert.equal(classSail(), plain);
+  const marks = CLASS_HUES.map(classSail); assert.equal(new Set(marks).size, CLASS_HUES.length); for (const [i, d] of marks.entries()) assert.ok(d.startsWith(plain) && d !== plain, CLASS_HUES[i]);
 });

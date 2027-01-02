@@ -16,7 +16,7 @@
 
 /* Icons and sails */
 .i { width: 1.2em; height: 1.2em; flex: none; fill: color-mix(in srgb, currentColor 28%, transparent); stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.22em; } [data-icons=outline] .i { fill: none; }
-.portal :is(#main, dialog) .sail { width: .8em; height: 1.15em; flex: none; vertical-align: -.2em; fill: var(--sail, var(--dim)); } .iw { display: inline-flex; align-items: center; gap: .4rem; } .iw .i { color: var(--dim); } .iws { display: inline-flex; flex-wrap: wrap; gap: 0 .7rem; }
+.portal :is(#main, dialog) .sail { width: 1.35em; height: 1.35em; flex: none; vertical-align: -.3em; fill: var(--sail, var(--dim)); } .iw { display: inline-flex; align-items: center; gap: .4rem; } .iw .i { color: var(--dim); } .iws { display: inline-flex; flex-wrap: wrap; gap: 0 .7rem; }
 
 /* One slim bar, a menu that fits without scrolling, and the full width for the work */
 .portal:not(.raceday) .top .wrap { width: auto; margin: 0; padding: 0 1rem; min-height: 2.75rem; gap: .25rem .9rem; flex-wrap: nowrap; }

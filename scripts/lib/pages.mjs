@@ -1,7 +1,7 @@
 // Page templates for the public site. Every value goes through html`...`, which escapes it.
 import { html, raw, el } from "./html.mjs";
 import { md } from "../../site/assets/md.js";
-import { CLASS_HUES, look, SECTIONS } from "../../site/assets/theme.js";
+import { CLASS_HUES, classSail, look, SECTIONS } from "../../site/assets/theme.js";
 import { norPaper, seasonPaper } from "../../site/assets/nor.js";
 import { addDays } from "./ics.mjs";
 
@@ -40,8 +40,8 @@ export function pages(data, cfg) {
   const hostPath = (e) => (e.host_type === "club" && e.state_slug ? `/${e.state_slug}/c/${e.host_slug}/` : e.host_type === "state" ? `/${e.host_slug}/` : e.state_slug ? `/${e.state_slug}/` : "/");
   const live = (e) => e.end_date >= cfg.today;
 
-  const sail = (code) => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
-  const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}">${sail(code)}${code}</span>`;
+  const sail = () => html`<svg class="sail" viewBox="0 0 24 36" aria-hidden="true"><path d="M4 34V2c9 8 15 19 16 32z"/></svg>`;
+  const classTag = (code) => html`<span class="cls c${CLASS_HUES.indexOf(code)}"><svg class="sail" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${classSail(code)}"/></svg>${code}</span>`;
 // Results kept here, and links to those that a club keeps on mySailingResults.
   const latestResults = (rows, n, series) => {
     const at = (e) => (resultBy[e.id] && resultBy[e.id].status !== "withdrawn" ? u(`/events/${e.id}/results/`) : https(e.results_url)), done = rows.filter(at).sort((a, b) => b.end_date.localeCompare(a.end_date)).slice(0, n), away = done.filter((e) => !at(e).startsWith("/")).length;
