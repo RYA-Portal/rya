@@ -9,12 +9,30 @@ export const fromFeed = (what) => h("p", { class: "notice" }, `Your club's own s
 /** Opens a form in a box, and closes it when the save works. */
 export function edit(name, fields, values, submit, extra) { const box = modal(name, form(fields, values, { submit: async (v) => { await submit(v); box.close(); toast("Saved"); refresh(); }, extra: extra?.(() => box.close()) })); }
 
+// ------------------------------------------------------------ status and parts
+const PARTS = [["racing", "Racing: Season and Season notice"], ["results", "Results"], ["fees", "Fees and joining, and Applications"], ["website", "Website"]];
+const runsState = (c) => isSystem() || has(c.state_id, "state_admin");
+/** Mirrors app.guard_orgs and set_club_modules. */
+export const canManage = (c) => c.type === "club" && (runsState(c) || has(c.id, "club_admin"));
+/** A club's status, and the parts of the Portal it sees. Its own admin switches between active and inactive. The State does the rest. */
+export async function manageClub(c) {
+  const have = (await run(db.from("org_modules").select("module").eq("org_id", c.id))).map((m) => m.module), boss = runsState(c), reload = () => dispatchEvent(new Event("rya:reload"));
+  const to = (label, status, q) => action(label, async () => { await save(db.from("orgs").update({ status }).eq("id", c.id), "id"); toast("Saved"); box.close(); reload(); }, { confirm: q });
+  const box = modal(c.name, h("div", null, h("p", null, `Status: ${words(c.status)}`), !boss && !["active", "inactive"].includes(c.status) && h("p", null, "Your State changes this."),
+    h("p", { class: "actions" }, (boss ? ["lapsed", "inactive", "suspended"] : ["inactive"]).includes(c.status) && to("Make active", "active", `Make ${c.name} active?`),
+      boss && c.status === "active" && to("Mark as lapsed", "lapsed", `Mark ${c.name} as lapsed? It stays in the list with a note.`),
+      (boss ? ["active", "lapsed"] : ["active"]).includes(c.status) && to("Make inactive", "inactive", `Make ${c.name} inactive? It leaves the public club list and the calendar. Its final results stay and still count in rankings. Its admins can still sign in.`),
+      boss && ["active", "lapsed", "inactive"].includes(c.status) && to("Suspend", "suspended", `Suspend ${c.name}? It leaves the public site, its admins lose access and its keys stop working.`)),
+    form([{ name: "p_modules", label: "Parts of the Portal this club sees", type: "checks", options: PARTS, hint: "A new club has registers and email only. This hides screens and changes nobody's access." }], { p_modules: have }, { label: "Save", submit: async (v) => { await rpc("set_club_modules", { p_club_id: c.id, ...v }); toast("Saved"); box.close(); reload(); } })));
+}
+
 // ------------------------------------------------------------ details and venues
 export async function details(o) {
   const [[row], venues, picked] = await Promise.all([run(db.from("orgs").select("name,short_name,legal_name,location,website_url").eq("id", o.id)), run(db.from("venues").select("*").eq("org_id", o.id).order("name")), run(db.from("org_classes").select("class_id").eq("org_id", o.id))]);
   const canRename = isSystem() || (o.type === "club" ? has(o.state_id, "state_admin") : isNational("arya_admin")), have = picked.map((p) => p.class_id);
   const VENUE = [{ name: "name", label: "Venue name", required: true, max: 120 }, { name: "address", label: "Address", max: 300 }, { name: "waterway", label: "Lake or waterway", max: 120 }, { name: "lat", label: "Latitude", type: "number", step: "any", min: "-90", maxValue: "90", hint: "Optional. Right-click the spot in an online map to copy it." }, { name: "lng", label: "Longitude", type: "number", step: "any", min: "-180", maxValue: "180" }, { name: "active", label: "In use", type: "checkbox" }];
-  return [head("Details"),
+  return [head("Details", canManage(o) && right(h("button", { type: "button", class: "btn", onclick: () => manageClub(o) }, "Manage"))),
+    o.status === "inactive" && h("p", { class: "notice" }, "This club is inactive, so it is not on the public site. Press Manage to make it active."),
     form([{ name: "name", label: "Name", required: true, max: 120, disabled: !canRename, hint: canRename ? null : "The level above you can change this." }, { name: "short_name", label: "Short name", max: 20 }, o.type === "state" && { name: "legal_name", label: "Full name of the association", max: 160, wide: true, hint: "Used in each Notice of Race." }, { name: "location", label: "Where you sail", max: 200, wide: true, hint: "Shown in the club list, such as Rowland Reserve, Bayview." },
       { name: "website_url", label: "Own website", type: "url", placeholder: "https://" }, h("p", null, "Email addresses and phone numbers are in ", o.type === "club" ? h("a", { href: `#/org/${o.id}/officials` }, "Committee and roles") : h("a", { href: `#/org/${o.id}/contacts` }, "Contacts"), ".")], row,
       { done: "Details saved", submit: (v) => save(db.from("orgs").update(v).eq("id", o.id), "id") }),

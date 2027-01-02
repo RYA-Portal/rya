@@ -70,7 +70,12 @@ select is((select count(*)::int from officials where org_id = pg_temp.o('test-w'
 select is((select count(*)::int from audit_log), 0, 'club admin cannot read the audit log');
 select is(pg_temp.try(format('update orgs set location = %L where id = %L', 'New lake', pg_temp.o('test-a'))), '1', 'club admin edits own profile');
 select is(pg_temp.try(format('update orgs set location = %L where id = %L', 'Hack', pg_temp.o('test-b'))), '0', 'club admin cannot edit another club');
-select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'suspended', pg_temp.o('test-a'))), '42501', 'club admin cannot change own status');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'suspended', pg_temp.o('test-a'))), '42501', 'club admin cannot suspend the club');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'lapsed', pg_temp.o('test-a'))), '42501', 'or mark it as lapsed');
+select is(pg_temp.try(format('update orgs set status = %L, name = %L where id = %L', 'inactive', 'New name', pg_temp.o('test-a'))), '42501', 'or rename it on the way to inactive');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'inactive', pg_temp.o('test-a'))), '1', 'club admin makes the club inactive');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'active', pg_temp.o('test-a'))), '1', 'still has access, and makes it active again');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'inactive', pg_temp.o('test-b'))), '0', 'but not another club');
 select is(pg_temp.try(format('update orgs set name = %L where id = %L', 'New name', pg_temp.o('test-a'))), '42501', 'club admin cannot rename the club');
 select is(pg_temp.try(format('update orgs set state_id = %L where id = %L', pg_temp.o('wa'), pg_temp.o('test-a'))), '42501', 'club admin cannot move the club to another state');
 select is(pg_temp.try(format('insert into officials (org_id, person_name, title) values (%L, %L, %L)', pg_temp.o('test-a'), 'Bo Bell', 'Secretary')), '1', 'club admin adds an official');
@@ -115,6 +120,9 @@ select is((select count(*)::int from audit_log where state_id = pg_temp.o('wa'))
 select isnt((select count(*)::int from audit_log where org_id = pg_temp.o('test-a')), 0, 'state admin reads own state''s audit log');
 select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'lapsed', pg_temp.o('test-b'))), '1', 'state admin changes a club''s status');
 select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'lapsed', pg_temp.o('test-w'))), '0', 'but not in another state');
+select pg_temp.logout(); select pg_temp.login('clubB', 'aal2');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'active', pg_temp.o('test-b'))) || pg_temp.try(format('update orgs set status = %L where id = %L', 'inactive', pg_temp.o('test-b'))), '4250142501', 'a lapsed club''s admin cannot change that, or go round it');
+select pg_temp.logout(); select pg_temp.login('nsw', 'aal2');
 select is(pg_temp.try(format('update orgs set name = %L where id = %L', 'Own State', pg_temp.o('nsw'))), '42501', 'state admin cannot rename the state');
 select throws_ok(format('select grant_role(%L, %L, %L)', 'y@test.example', pg_temp.o('test-a'), 'club_admin'), '42501', null, 'state admin cannot add a club admin where one exists');
 select is(grant_role('y@test.example', pg_temp.o('nsw'), 'regatta_officer'), 'invited', 'state admin grants a state role');
@@ -388,6 +396,14 @@ select is((select count(*)::int from orgs), 0, 'a suspended club''s admin loses 
 select pg_temp.logout();
 select is((select count(*)::int from clubs_public where slug = 'test-a') + (select count(*)::int from calendar_public where host_slug = 'test-a'), 0, 'a suspended club and its events leave the public site');
 select isnt((select count(*)::int from calendar_public where host_slug = 'test-w'), 0, 'other clubs stay');
+select pg_temp.login('clubA');
+select is(pg_temp.try(format('update orgs set status = %L where id = %L', 'active', pg_temp.o('test-a'))), '0', 'and its admin cannot lift the suspension');
+select pg_temp.logout();
+update orgs set status = 'inactive' where id = pg_temp.o('test-a');
+select is((select count(*)::int from clubs_public where slug = 'test-a') + (select count(*)::int from calendar_public where host_slug = 'test-a') + (select count(*)::int from officials_public where org_id = pg_temp.o('test-a')) + (select count(*)::int from venues_public where org_id = pg_temp.o('test-a')), 0, 'an inactive club, its people and its events leave the public site');
+select pg_temp.login('clubA');
+select is((select count(*)::int from orgs where id = pg_temp.o('test-a')), 1, 'and its admin can still sign in to it');
+select pg_temp.logout();
 update orgs set status = 'lapsed' where id = pg_temp.o('test-a');
 select isnt((select count(*)::int from calendar_public where host_slug = 'test-a'), 0, 'a lapsed club keeps its events');
 
