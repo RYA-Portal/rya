@@ -868,7 +868,7 @@ test("a ticket goes to the State and back", async () => {
 
 test("a State admin sets the State's colours, and a club follows until it picks its own", async () => {
   await makeUser(mail("hue"), "nsw", "state_admin"); await makeUser(mail("hueclub"), "smmc", "club_admin");
-  const was = sql(`select brand_colour || ' ' || accent_colour from public.state_site where org_id = '${nsw}'`).split(" "), brand = (p) => p.locator("body").evaluate((b) => b.style.getPropertyValue("--brand")), worn = (p, c) => p.waitForFunction((x) => document.body.style.getPropertyValue("--brand") === x, c);
+  const was = sql(`select brand_colour || ' ' || accent_colour from public.org_look where org_id = '${nsw}'`).split(" "), brand = (p) => p.locator("body").evaluate((b) => b.style.getPropertyValue("--brand")), worn = (p, c) => p.waitForFunction((x) => document.body.style.getPropertyValue("--brand") === x, c);
   const colour = (p, name, v) => p.locator(`[name=${name}]`).evaluate((el, x) => { el.value = x; el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
   const s = await open(mail("hue")); await twoStep(s); await go(s, `/org/${nsw}/website`); assert.equal(await brand(s), was[0], "the State's screens have its colours"); assert.equal(await s.locator("body").getAttribute("data-font"), "kedebideri", "and the Portal's lettering");
   const page = s.frameLocator(".frame iframe"), line = s.locator("#main [role=status]").first(); await page.locator("body.statesite h1:text-is('New South Wales')").waitFor(); assert.ok(await s.getByRole("button", { name: "Publish changes" }).isDisabled());
@@ -879,6 +879,8 @@ test("a State admin sets the State's colours, and a club follows until it picks 
   const tick = c.getByRole("checkbox", { name: "Use our State's colours" }), picker = c.locator("[name=brand_colour]"); assert.ok(await tick.isChecked()); await picker.waitFor({ state: "hidden" });
   await tick.uncheck(); await picker.waitFor(); await colour(c, "brand_colour", "#006400"); await press(c, "Publish changes"); await toast(c, "Published"); await worn(c, "#006400");
   await tick.check(); await press(c, "Publish changes"); await toast(c, "Published"); await worn(c, "#73182c");
+  await makeUser(mail("huearya"), "arya", "arya_admin"); const a = await open(mail("huearya")); await twoStep(a); await go(a, `/org/${id("arya")}/website`); assert.equal(await brand(a), "#00843d", "ARYA's screens are green");
+  await a.frameLocator(".frame iframe").locator("body.statesite[style*='--brand:#00843d'] h1").first().waitFor(); assert.equal(await a.getByText("Clubs that have not picked").count(), 0); assert.ok(await a.getByRole("button", { name: "Publish changes" }).isDisabled());
   await colour(s, "brand_colour", was[0]); await press(s, "Publish changes"); await toast(s, "Published"); sql(`update public.club_site set brand_colour = default, published = published || '{"brand_colour":"#0f3550"}' where club_id = '${club}'`);
 });
 test("a new person signs up by email, and an invitation waits for them", async () => {

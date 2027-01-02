@@ -31,7 +31,7 @@ export function pages(data, cfg) {
   const abs = (p) => cfg.origin + u(p);
   const classBy = Object.fromEntries(data.classes.map((c) => [c.code, c]));
   const stateBy = Object.fromEntries(data.states.map((s) => [s.slug, s]));
-  const stateLook = Object.fromEntries((data.stateSites ?? []).map((s) => [data.states.find((x) => x.id === s.state_id)?.slug, s.published]));
+  const stateLook = Object.fromEntries((data.looks ?? []).map((s) => [data.states.find((x) => x.id === s.org_id)?.slug, s.published])), nationalLook = data.looks?.find((s) => s.type === "national")?.published;
   const clubState = Object.fromEntries(data.clubs.map((c) => [c.id, c.state_slug]));
   const siteBy = Object.fromEntries(data.sites.map((s) => [s.club_id, inState(s.published, stateLook[clubState[s.club_id]])]));
   const by = (list, key) => list.reduce((m, x) => ((m[x[key]] ??= []).push(x), m), {});
@@ -80,7 +80,7 @@ ${others.length > 0 && html`<details class="more"><summary>${others.length === 1
 
   function layout({ title, path, nav, body, club, desc, noindex, script }) {
     const c = club && siteBy[club.id];
-    const own = !c && stateLook[nav?.state], t = c ? look(c) : own && look(own);   // a State's pages take its look, and so do its events and the clubs with no look
+    const own = !c && (nav?.state ? stateLook[nav.state] : nationalLook), t = c ? look(c) : own && look(own);   // a State's pages take its look, and so do its events and its clubs with no look. The rest are ARYA's.
     const link = (href, text, on) => html`<a href="${u(href)}"${on && raw(' aria-current="page"')}>${text}</a>`;
     const st = nav?.state && stateBy[nav.state];
     const menu = club && c?.mode === "full"

@@ -86,7 +86,7 @@ export async function clubData(o) {
 // ------------------------------------------------------------ website
 const PLAIN = "A web address that starts with https://.";
 export async function website(o) {
-  const [[site], [joining], [st], [spot], states] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id)), run(db.from("venues").select("id").eq("org_id", o.id).eq("active", true).not("lat", "is", null).not("lng", "is", null).limit(1)), run(db.from("state_sites_public").select("published").eq("state_id", o.state_id))]), v = site ?? { mode: "listing", tiers: [] };
+  const [[site], [joining], [st], [spot], states] = await Promise.all([run(db.from("club_site").select("*").eq("club_id", o.id)), run(db.from("membership_settings").select("is_open").eq("org_id", o.id)), run(db.from("states_public").select("slug").eq("id", o.state_id)), run(db.from("venues").select("id").eq("org_id", o.id).eq("active", true).not("lat", "is", null).not("lng", "is", null).limit(1)), run(db.from("org_looks_public").select("published").eq("org_id", o.state_id))]), v = site ?? { mode: "listing", tiers: [] };
   // Read from the public view: a club's own admin cannot open the State's record. No row means the State is not on the public site yet.
   const url = st && `${location.origin}${base}/${st.slug}/c/${o.slug}/`;
   let saved = site, before, added;   // before: what the form held when it was last the same as the draft

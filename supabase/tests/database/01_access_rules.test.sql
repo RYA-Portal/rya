@@ -46,7 +46,7 @@ exception when others then return sqlstate; end $$;
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity), 0, 'every table has RLS on');
 select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon' and privilege_type <> 'SELECT'), 0, 'anonymous visitors can write nothing');
 select is((select array_agg(distinct table_name::text order by table_name::text) from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon'),
-  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','join_public','key_dates_public','nor_public','officials_public','privacy_public','ranking_lines_public','rankings_public','result_lines_public','results_public','season_nor_public','series_lines_public','series_public','state_sites_public','states_public','venues_public'], 'anonymous visitors read the public views only');
+  array['calendar_public','classes_public','club_sites_public','clubs_public','help_public','join_public','key_dates_public','nor_public','officials_public','org_looks_public','privacy_public','ranking_lines_public','rankings_public','result_lines_public','results_public','season_nor_public','series_lines_public','series_public','states_public','venues_public'], 'anonymous visitors read the public views only');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and p.prosecdef and not coalesce(p.proconfig::text like '%search_path=%', false)), 0, 'every definer function fixes its search_path');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app') and has_function_privilege('anon', p.oid, 'execute')), 0, 'anonymous visitors can call no functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'svc\_%' and has_function_privilege('authenticated', p.oid, 'execute')), 0, 'signed-in users cannot call service functions');
@@ -64,18 +64,18 @@ select pg_temp.logout();
 
 -- ------------------------------------------------------------ State colours
 select set_config('role', 'anon', true);
-select is(pg_temp.try('select 1 from public.state_site'), '42501', 'anon cannot read a State''s draft colours');
+select is(pg_temp.try('select 1 from public.org_look'), '42501', 'anon cannot read a State''s draft colours');
 select pg_temp.logout(); select pg_temp.login('clubA');
-select is((select count(*)::int from state_site), 0, 'nor can a club admin');
-select is(pg_temp.try(format('update state_site set brand_colour = %L where org_id = %L', '#ffffff', pg_temp.o('nsw'))), '0', 'or change them');
-select is(pg_temp.try(format('insert into state_site (org_id) values (%L)', pg_temp.o('test-a'))), '42501', 'a club has no State colours');
-select is(pg_temp.try(format('select publish_state_site(%L)', pg_temp.o('nsw'))), '42501', 'a club admin cannot publish them');
+select is((select count(*)::int from org_look), 0, 'nor can a club admin');
+select is(pg_temp.try(format('update org_look set brand_colour = %L where org_id = %L', '#ffffff', pg_temp.o('nsw'))), '0', 'or change them');
+select is(pg_temp.try(format('insert into org_look (org_id) values (%L)', pg_temp.o('test-a'))), '42501', 'a club has no State colours');
+select is(pg_temp.try(format('select publish_org_look(%L)', pg_temp.o('nsw'))), '42501', 'a club admin cannot publish them');
 select pg_temp.logout(); select pg_temp.login('nsw', 'aal1');
-select is(pg_temp.try(format('update state_site set brand_colour = %L where org_id = %L', '#ffffff', pg_temp.o('nsw'))), '0', 'nor can a State admin without two-step login');
+select is(pg_temp.try(format('update org_look set brand_colour = %L where org_id = %L', '#ffffff', pg_temp.o('nsw'))), '0', 'nor can a State admin without two-step login');
 select pg_temp.logout(); select pg_temp.login('nsw', 'aal2');
-select is(pg_temp.try(format('update state_site set brand_colour = %L where org_id = %L', '#112233', pg_temp.o('nsw'))), '1', 'a State admin changes the State''s colours');
-select is(pg_temp.try(format('update state_site set brand_colour = %L where org_id = %L', '#112233', pg_temp.o('wa'))), '0', 'but not another State''s');
-select is(pg_temp.try(format('select publish_state_site(%L)', pg_temp.o('wa'))), '42501', 'and cannot publish another State''s');
+select is(pg_temp.try(format('update org_look set brand_colour = %L where org_id = %L', '#112233', pg_temp.o('nsw'))), '1', 'a State admin changes the State''s colours');
+select is(pg_temp.try(format('update org_look set brand_colour = %L where org_id = %L', '#112233', pg_temp.o('wa'))), '0', 'but not another State''s');
+select is(pg_temp.try(format('select publish_org_look(%L)', pg_temp.o('wa'))), '42501', 'and cannot publish another State''s');
 select pg_temp.logout();
 
 -- ------------------------------------------------------------ club admin
