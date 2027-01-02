@@ -4149,6 +4149,41 @@
    "published_at": "2026-12-22T07:43:16.224114+00:00"
   }
  ],
+ "looks": [
+  {
+   "org_id": "00000000-0000-4000-8000-000000000001",
+   "type": "national",
+   "published": {
+    "appearance": "dark",
+    "font": "saira",
+    "brand_colour": "#00843d",
+    "accent_colour": "#ffcd00"
+   },
+   "published_at": "2026-12-22T07:43:19.008Z"
+  },
+  {
+   "org_id": "ab6cc11c-4dac-4787-aacb-8227bbf092fa",
+   "type": "state",
+   "published": {
+    "appearance": "dark",
+    "font": "saira",
+    "brand_colour": "#7cc4ec",
+    "accent_colour": "#14275a"
+   },
+   "published_at": "2026-12-22T07:43:19.008Z"
+  },
+  {
+   "org_id": "e8f73211-350c-4810-99d7-537758cf06ac",
+   "type": "state",
+   "published": {
+    "appearance": "dark",
+    "font": "saira",
+    "brand_colour": "#1c1c1c",
+    "accent_colour": "#ffd100"
+   },
+   "published_at": "2026-12-22T07:43:19.008Z"
+  }
+ ],
  "help": [
   {
    "slug": "signing-in",

@@ -63,7 +63,21 @@ test("a club chooses its theme, its sections and their order, and its pages", as
   assert.ok(out[`${path}about/index.html`]); assert.ok(!out[`${path}events/index.html`] && !out[`${path}join/index.html`]);
   // A page that is off has no links to it. The privacy link stays on every page.
   for (const [p, h] of Object.entries(out)) if (p.startsWith(path)) { assert.ok(!h.includes(`href="/rya${path}events/"`) && !h.includes(`href="/rya${path}join/"`), p); assert.match(h, /href="\/rya\/privacy\/"/); }
-  assert.ok(!out["/index.html"].includes("clubsite"), "national pages keep their own look");
+  assert.ok(!out["/index.html"].includes(`data-theme="clubhouse"`), "national pages keep their own look");
+});
+test("a State's colours are on its pages and events, and at clubs that have not picked their own", async () => {
+  const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), nsw = data.states.find((x) => x.slug === "nsw"), c = data.clubs.find((x) => x.slug === "smmc"), site = data.sites.find((x) => x.club_id === c.id).published;
+  const make = () => pages(data, { base: "/rya", site: "https://x.example/rya", today: "2026-12-22", builtAt: "2026-12-22T09:00:00" }).out, tag = (h) => h.match(/<body[^>]*>/)[0], smmc = `/nsw/c/smmc/index.html`;
+  data.looks = []; let out = make(); assert.equal(tag(out["/nsw/index.html"]), "<body>", "with no colours a State keeps the standard look"); assert.match(tag(out[smmc]), /--brand:#0f3550/);
+  data.looks = [{ org_id: nsw.id, type: "state", published: { appearance: "light", font: "saira", brand_colour: "#73182c", accent_colour: "#f5b82e" } }]; site.mode = "full"; out = make();
+  const other = data.clubs.find((x) => x.state_slug === "nsw" && x.id !== c.id), e = data.events.find((x) => x.tier === "state" && x.state_slug === "nsw"), big = data.events.find((x) => x.tier === "national" && !x.state_slug);
+  for (const p of ["/nsw/index.html", "/nsw/clubs/index.html", "/nsw/events/index.html", `/nsw/c/${other.slug}/index.html`, `/events/${e.id}/index.html`]) assert.match(tag(out[p]), /class="clubsite statesite" data-theme="harbour" data-appearance="light" data-font="saira" style="[^"]*--brand:#73182c/, p);
+  assert.match(tag(out[smmc]), /class="clubsite" [^>]*data-appearance="dark" data-font="kedebideri" style="[^"]*--brand:#73182c/, "a club takes the two colours, and keeps the rest of its look");
+  Object.assign(site, { state_colours: false, brand_colour: "#006400" }); assert.match(tag(make()[smmc]), /--brand:#006400/, "a club that has picked its own keeps them");
+  for (const p of ["/index.html", "/wa/index.html", "/clubs/index.html", ...(big ? [`/events/${big.id}/index.html`] : [])]) assert.equal(tag(out[p]), "<body>", p);
+  data.looks.push({ org_id: "arya", type: "national", published: { appearance: "dark", font: "saira", brand_colour: "#00843d", accent_colour: "#ffcd00" } }); out = make();
+  for (const p of ["/index.html", "/events/index.html", "/clubs/index.html", "/help/index.html", "/404.html", ...(big ? [`/events/${big.id}/index.html`] : [])]) assert.match(tag(out[p]), /class="clubsite statesite" [^>]*--brand:#00843d/, `${p} is ARYA's`);
+  assert.match(tag(out["/nsw/index.html"]), /--brand:#73182c/); assert.equal(tag(out["/wa/index.html"]), "<body>", "a State with no colours does not take ARYA's");
 });
 test("a club that ticks wind and weather shows its forecast, once there is one", async () => {
   const { pages } = await import("../scripts/lib/pages.mjs"), data = JSON.parse(await readFile(root + "data/preview.json", "utf8")), c = data.clubs.find((x) => x.slug === "smmc"), site = data.sites.find((x) => x.club_id === c.id);

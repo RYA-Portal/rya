@@ -22,6 +22,7 @@ import { applications } from "./views/applications.js";
 import { wording } from "./views/wording.js";
 import { fees } from "./views/fees.js";
 import { loadLook, wear, logoAddress } from "./views/look.js";
+import { stateWebsite } from "./views/state-look.js";
 import { inbox } from "./views/inbox.js";
 import { notices, maySend } from "./views/notices.js";
 import { reports, seesReports } from "./views/reports.js";
@@ -47,7 +48,7 @@ const SCREENS = {
   keydates: ["Key dates", keyDates, (o) => o.type === "state" && canCalendar(o)],
   notices: ["Notices", notices, (o) => o.type !== "national" && maySend(o)],
   reports: ["Reports", reports, seesReports],
-  website: ["Website", website, (o) => o.type === "club" && canEdit(o) && showing(o, "website")],
+  website: ["Website", (o) => (o.type === "club" ? website(o) : stateWebsite(o)), (o) => o.type !== "class" && canEdit(o) && showing(o, "website")],
   details: ["Details", details, (o) => canEdit(o)],
   contacts: ["Contacts", contacts, (o) => o.type !== "club" && seesContacts(o)],
   officials: ["Committee and roles", officials, (o) => o.type !== "class" && seesContacts(o)],
@@ -119,8 +120,8 @@ async function route() {
   opened(false);
   for (const d of document.querySelectorAll("dialog")) d.close();
   try {
-    // A club's screens, and its form to join, take the look the club has published.
-    const clubId = bits[0] === "join" ? bits[1] : bits[0] === "org" && org(bits[1])?.type === "club" && bits[1], look = await loadLook(clubId);
+    // A club's screens, and its form to join, take the look the club has published. The screens of a State or ARYA take its own.
+    const look = bits[0] === "join" ? await loadLook({ type: "club", id: bits[1] }) : bits[0] === "org" ? await loadLook(org(bits[1])) : null;
     if (me !== turn) return;
     wear(look);
     // Someone who comes from a club's page to join signs in first, perhaps through an email, and then carries on.

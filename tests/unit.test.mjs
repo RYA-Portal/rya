@@ -8,7 +8,7 @@ import { md } from "../site/assets/md.js";
 import { norDoc, seasonDoc } from "../site/assets/nor.js";
 import { fromJurySheet, fromMsr, fromMsrTable, fromRaceDay, fromTable, readCell } from "../site/assets/results-file.js";
 import { clock, offsetStep, overlay, specOf, starts } from "../site/assets/race-day.js";
-import { classIcon, CLASS_HUES, contrast, look, settings, DEFAULTS } from "../site/assets/theme.js";
+import { classIcon, CLASS_HUES, contrast, inState, look, settings, DEFAULTS } from "../site/assets/theme.js";
 
 const base = { id: "e1", name: "Champs; day 1, heat", start_date: "2027-02-06", end_date: "2027-02-07", start_time: null, end_time: null, time_zone: "Australia/Sydney", status: "sanctioned", sequence: 3, updated_at: "2026-12-22T00:00:00.123Z", venue_label: "Lake", venue_address: null, venue_lat: null, venue_lng: null, classes: ["IOM"], host_name: "Club", description: "Line 1\nLine 2" };
 const make = (e) => ics([{ ...base, ...e }], { name: "Test", url: (x) => `https://x.example/events/${x.id}/` });
@@ -46,6 +46,12 @@ test("theme: text can be read with any colours a club picks", () => {
     for (const [t, b, least] of pairs) if (!(contrast(vars[t], vars[b]) >= least)) poor.push(`${brand_colour} ${accent_colour} ${appearance}: ${t} on ${b}`);
   }
   assert.deepEqual(poor.slice(0, 5), []);
+});
+test("theme: a club has its State's two colours until it picks its own", () => {
+  const state = { appearance: "light", font: "serif", brand_colour: "#73182c", accent_colour: "#f5b82e" }, own = { theme: "regatta", brand_colour: "#006400", accent_colour: "#ffffff" };
+  assert.deepEqual(inState({ ...own, state_colours: true }, state), { ...own, state_colours: true, brand_colour: "#73182c", accent_colour: "#f5b82e" }, "the colours only: the rest stays the club's");
+  assert.equal(inState({ ...own, state_colours: false }, state).brand_colour, "#006400"); assert.equal(inState(own, undefined), own, "a State with no colours changes nothing"); assert.equal(inState(undefined, undefined), undefined);
+  assert.equal(look(inState(undefined, state)).vars.brand, "#73182c", "a club that has published nothing has them too");
 });
 test("theme: missing or unknown settings fall back, and nothing else gets into the style", () => {
   assert.deepEqual(settings({}), DEFAULTS); assert.deepEqual(settings(null), DEFAULTS);

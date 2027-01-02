@@ -27,6 +27,7 @@ select pg_temp.login('admin');
 insert into club_site (club_id) values (pg_temp.t('look-a'));
 select is((select theme || ' ' || appearance || ' ' || font || ' ' || spacing || ' ' || icons || ' ' || home_sections::text || ' ' || pages::text from club_site where club_id = pg_temp.t('look-a')), 'harbour dark kedebideri compact filled {events,results,membership} {events,join,about}', 'a new club has the standard look');
 select is(pg_temp.put($$theme = 'regatta', appearance = 'light', font = 'serif', spacing = 'roomy', icons = 'outline', home_layout = 'c', home_sections = '{venue,events}', pages = '{}'$$), '1', 'a club admin changes it');
+select is(pg_temp.put($$state_colours = false, brand_colour = '#800000'$$), '1', 'and picks its own colours in place of the State''s');
 select is(pg_temp.put($$theme = 'red;background:url(x)'$$), '23514', 'only a theme on the list');
 select is(pg_temp.put($$font = 'Comic Sans'$$), '23514', 'only a font on the list');
 select is(pg_temp.put($$font = 'saira'$$), '1', 'the old standard lettering is still a choice');
@@ -46,7 +47,7 @@ select pg_temp.login('other');
 select is(pg_temp.put($$theme = 'harbour'$$), '0', 'nor can another club');
 select throws_ok(format('select publish_club_site(%L)', pg_temp.t('look-a')), '42501', null, 'or publish it');
 select set_config('role', 'anon', true);
-select is((select (published ->> 'theme') || ' ' || (published ->> 'spacing') || ' ' || (published ->> 'icons') || (published ->> 'home_sections') from club_sites_public where club_id = pg_temp.t('look-a')), 'regatta roomy outline["venue", "events"]', 'visitors see the published look, in the club''s order');
+select is((select (published ->> 'theme') || ' ' || (published ->> 'spacing') || ' ' || (published ->> 'icons') || ' ' || (published ->> 'state_colours') || (published ->> 'home_sections') from club_sites_public where club_id = pg_temp.t('look-a')), 'regatta roomy outline false["venue", "events"]', 'visitors see the published look, in the club''s order');
 select pg_temp.logout();
 -- Publishing, or changing a venue, asks for a site build. Saving a draft does not.
 select pg_temp.logout();
